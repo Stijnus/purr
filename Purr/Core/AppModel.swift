@@ -240,6 +240,7 @@ final class AppModel: ObservableObject {
     // MARK: Navigation
 
     func select(_ module: ModuleID) {
+        if module != .uninstaller { uninstaller.showLeftovers = false }
         selectedModule = module
         searchText = ""
         if module == .health, health.snapshot == nil {

@@ -6,7 +6,6 @@ struct UninstallerView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
     @State private var detailItem: ScanItem?
-    @State private var showLeftovers = false
 
     private var visibleApps: [AppRecord] {
         let query = app.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -41,7 +40,7 @@ struct UninstallerView: View {
                         Button(L("Remove from scan") + ": " + PathDisplay.short(folder)) { model.removeAppFolder(folder) }
                     }
                     Divider()
-                    Button(L("Scan for leftovers…")) { showLeftovers = true }
+                    Button(L("Scan for leftovers…")) { model.showLeftovers = true }
                     Button(L("Rescan after uninstaller")) { model.startScan() }
                 }
             }
@@ -142,7 +141,7 @@ struct UninstallerView: View {
         }
         .sheet(item: $model.outcome) { outcome in OutcomeSheet(outcome: outcome) }
         .sheet(item: $detailItem) { item in ItemDetailView(item: item) }
-        .sheet(isPresented: $showLeftovers) {
+        .sheet(isPresented: $model.showLeftovers) {
             LeftoversSheet(model: model)
                 .environmentObject(app)
         }
@@ -456,6 +455,7 @@ struct LeftoversSheet: View {
     @ObservedObject var model: UninstallerModel
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppModel
+    @Environment(\.colorScheme) private var scheme
     @State private var detailItem: ScanItem?
 
     private var confirmedItems: [ScanItem] {
@@ -472,7 +472,7 @@ struct LeftoversSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("Leftovers from removed apps")).font(.system(size: 20, weight: .bold, design: .rounded))
                     Text(model.deepScanLeftovers
-                         ? L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Select All never selects them, and removed items always move to the Trash.")
+                         ? L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Nothing is selected until you tick an item or choose Select All. Removed items always move to the Trash.")
                          : L("Removed apps leave a receipt only if they were installed by an installer. Purr confirms a leftover only when an identifier is clearly unowned and appears in two or more standard locations."))
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -518,7 +518,7 @@ struct LeftoversSheet: View {
                             } header: {
                                 Text(L("Deep scan candidates")).font(.system(size: 11.5, weight: .semibold)).textCase(nil)
                             } footer: {
-                                Text(L("Deep scan candidates are never selected automatically. Review each path before moving it to the Trash."))
+                                Text(L("Select All includes these candidates. Review each path before moving it to the Trash."))
                                     .font(.system(size: 10)).foregroundStyle(.secondary)
                             }
                         }
@@ -537,6 +537,16 @@ struct LeftoversSheet: View {
                         .controlSize(.regular)
                 }
                 Spacer()
+                if !model.isScanningLeftovers, !model.leftoverItems.isEmpty {
+                    Button(model.allLeftoversSelected ? L("Deselect All") : L("Select All")) {
+                        model.toggleAllLeftovers()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .help(model.allLeftoversSelected
+                          ? L("Deselect all listed leftovers (⌘⇧A)")
+                          : L("Select all listed leftovers (⌘A)"))
+                }
                 Button(L("Move to Trash…")) {
                     dismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -549,6 +559,7 @@ struct LeftoversSheet: View {
             }
             .padding(16)
         }
+        .background(Palette.background(scheme))
         .frame(width: 720, height: 560)
         .sheet(item: $detailItem) { item in ItemDetailView(item: item) }
         .task {
