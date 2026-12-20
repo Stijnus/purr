@@ -62,6 +62,9 @@ enum AppPreview {
         var sheet: Bool?
         /// Development only: selects the first updater result and opens Review.
         var review: Bool?
+        /// Development only: shows a sample Security check-up ("attention" or "clear")
+        /// so Overview states can be reviewed without changing this Mac's settings.
+        var securityPreview: String?
     }
 
     static func installIfRequested() {
@@ -95,6 +98,10 @@ enum AppPreview {
             }
             AppModel.current?.select(module)
             if module == .health { AppModel.current?.health.page = page }
+            if let style = request?.securityPreview, let app = AppModel.current {
+                app.security.cancelRefresh()
+                app.security.snapshot = previewSecuritySnapshot(attention: style == "attention")
+            }
             if request?.scan == true { AppModel.current?.scanCurrentOrAll() }
             if request?.review == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.8) {
@@ -157,6 +164,7 @@ enum AppPreview {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + (request?.delay ?? (showMenuBar ? 4.2 : 3.2))) {
             writeLog("stage2 windows=\(NSApp.windows.count)")
+            writeLog("stage2 module=\(AppModel.current?.selectedModule.rawValue ?? "nil") scanning=\(AppModel.current?.isGlobalScanning ?? false)")
             for window in NSApp.windows {
                 writeLog("window class=\(type(of: window)) title=\(window.title) size=\(window.frame.size) canMain=\(window.canBecomeMain) panel=\(window is NSPanel) visible=\(window.isVisible)")
             }
@@ -222,4 +230,39 @@ enum AppPreview {
         guard let index = CommandLine.arguments.firstIndex(of: "--preview-page"), index + 1 < CommandLine.arguments.count else { return .overview }
         return HealthPage(rawValue: CommandLine.arguments[index + 1]) ?? .overview
     }
+
+    /// A deterministic check-up for visual review. Attention mode shows the
+    /// firewall off and automatic security updates off; clear mode shows the
+    /// same checks healthy. It never touches a real setting.
+    private static func previewSecuritySnapshot(attention: Bool) -> SecuritySnapshot {
+        let now = Date()
+        let updates = SecurityReader.updateChecks(
+            softwareUpdate: attention ? ["CriticalUpdateInstall": false] : nil,
+            commerce: nil
+        )
+        let checks: [SecurityCheck] = [
+            SecurityReader.firewallCheck(.init(isOn: !attention, blocksAll: false)),
+            SecurityReader.stealthCheck(false, firewallOn: !attention),
+            SecurityReader.signedCheck((builtIn: true, downloaded: true)),
+            SecurityReader.fileVaultCheck(.on),
+            SecurityReader.sipCheck(.enabled),
+            SecurityReader.gatekeeperCheck(true),
+            SecurityReader.xprotectCheck(
+                definitions: .init(version: "5377", modified: now.addingTimeInterval(-3 * 86_400)),
+                remediator: .init(version: "171", modified: now),
+                now: now
+            )
+        ] + updates + [SecurityReader.sharingCheck([], openPorts: [])]
+        return SecuritySnapshot(
+            checks: checks,
+            firewallApps: [],
+            listeners: [],
+            connections: [],
+            sharingPorts: [],
+            readAt: now,
+            networkReadAt: now,
+            notes: []
+        )
+    }
+
 }

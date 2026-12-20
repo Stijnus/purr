@@ -23,8 +23,30 @@ enum SecurityReader {
     // MARK: Full read
 
     static func read() -> SecuritySnapshot {
+        guard let snapshot = read(progress: nil, cancelled: { false }) else {
+            preconditionFailure("SecurityReader.read() cannot be cancelled")
+        }
+        return snapshot
+    }
+
+    /// Reads the same snapshot while reporting progress and checking for
+    /// cancellation between probes. Returns nil when cancelled before a
+    /// complete reading exists, so callers never replace a good snapshot with
+    /// a partial one.
+    static func read(
+        progress: (@Sendable (Double, String) -> Void)?,
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> SecuritySnapshot? {
         var notes: [String] = []
         var checks: [SecurityCheck] = []
+
+        func checkpoint(_ fraction: Double, _ message: String) -> Bool {
+            guard !cancelled() else { return false }
+            progress?(fraction, message)
+            return true
+        }
+
+        guard checkpoint(0.04, L("Checking firewall and stealth mode…")) else { return nil }
 
         // Firewall
         let global = Shell.run(firewallTool, ["--getglobalstate"], timeout: 8)
@@ -40,6 +62,8 @@ enum SecurityReader {
         let firewallApps = list.succeeded ? parseFirewallApps(list.stdout) : []
         if !list.succeeded { notes.append(L("The firewall's app list could not be read.")) }
 
+        guard checkpoint(0.28, L("Checking FileVault, SIP and Gatekeeper…")) else { return nil }
+
         // Disk, system and app protections
         let fde = Shell.run(fdesetupPath, ["status"], timeout: 8)
         checks.append(fileVaultCheck(fde.succeeded ? parseFileVault(fde.stdout) : nil))
@@ -47,6 +71,8 @@ enum SecurityReader {
         checks.append(sipCheck(csr.succeeded ? parseSIP(csr.stdout) : nil))
         let gatekeeper = Shell.run(spctlPath, ["--status"], timeout: 8)
         checks.append(gatekeeperCheck(parseGatekeeper(gatekeeper.combined)))
+
+        guard checkpoint(0.50, L("Checking XProtect and automatic updates…")) else { return nil }
 
         // XProtect
         let definitions = bundleInfo(xprotectBundle)
@@ -62,15 +88,20 @@ enum SecurityReader {
             softwareUpdateUnreadable: updateRead.unreadable
         ))
 
+        guard checkpoint(0.70, L("Checking sharing services and network activity…")) else { return nil }
+
         // Network
         let network = readNetwork()
+        guard !cancelled() else { return nil }
         if let error = network.error { notes.append(error) }
         let sharingPorts = probeSharingPorts()
+        guard !cancelled() else { return nil }
         checks.append(sharingCheck(network.listeners, openPorts: sharingPorts))
 
         notes.append(L("Purr is not an antivirus. macOS scans apps with XProtect and Gatekeeper; Purr shows their status and never changes a security setting."))
         notes.append(L("Network activity lists TCP sockets of apps running as you. System services are not shown without administrator rights; Purr never asks for them."))
 
+        progress?(1, L("Security check-up complete"))
         return SecuritySnapshot(
             checks: checks,
             firewallApps: firewallApps,

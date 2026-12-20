@@ -132,10 +132,19 @@ final class AppModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Only the attention count feeds the sidebar badge and Overview card,
-        // so live socket refreshes do not redraw the whole window.
+        // Only the attention result feeds the sidebar badge and Overview
+        // check-up, so live socket refreshes do not redraw the whole window.
         security.$snapshot
-            .map { $0?.attentionCount }
+            .map { snapshot in
+                guard let snapshot else { return "" }
+                let ids = snapshot.attentionChecks.map(\.id).joined(separator: ",")
+                return "\(snapshot.attentionCount)|\(ids)"
+            }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        security.$isReading
             .removeDuplicates()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -296,14 +305,18 @@ final class AppModel: ObservableObject {
         case .privacy: privacy.cancel()
         case .extensions: extensions.cancel()
         case .loginItems: loginItems.cancel()
+        case .security: security.cancelRefresh()
         default: break
         }
+        // The Security check-up can also be started from Overview's automatic
+        // status read, so Stop Scan should never leave it running.
+        if security.isReading { security.cancelRefresh() }
     }
 
     // MARK: Global scan
 
     var isAnyModuleScanning: Bool {
-        disk.isScanning || optimize.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || privacy.isScanning || extensions.isScanning || loginItems.isScanning
+        disk.isScanning || optimize.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || privacy.isScanning || extensions.isScanning || loginItems.isScanning || security.isReading
     }
 
     func startGlobalScan() {
@@ -319,15 +332,15 @@ final class AppModel: ObservableObject {
         privacy.startScan()
         extensions.startScan()
         loginItems.startScan()
+        security.beginRefresh()
         Task { await power.refresh() }
-        Task { await security.refresh() }
         Task { await health.refreshNow() }
         globalTask?.cancel()
         globalTask = Task {
             while isAnyModuleScanning {
                 if Task.isCancelled { break }
-                let phases = [disk.isScanning ? disk.phase : "", optimize.isScanning ? optimize.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : ""].filter { !$0.isEmpty }
-                let values: [Double] = [disk.isScanning ? disk.progress : 1, optimize.isScanning ? optimize.progress : 1, maintenance.isScanning ? maintenance.progress : 1, uninstaller.isScanning ? uninstaller.progress : 1, updater.isScanning ? updater.progress : 1, privacy.isScanning ? privacy.progress : 1, extensions.isScanning ? extensions.progress : 1, loginItems.isScanning ? loginItems.progress : 1]
+                let phases = [disk.isScanning ? disk.phase : "", optimize.isScanning ? optimize.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : "", security.isReading ? security.phase : ""].filter { !$0.isEmpty }
+                let values: [Double] = [disk.isScanning ? disk.progress : 1, optimize.isScanning ? optimize.progress : 1, maintenance.isScanning ? maintenance.progress : 1, uninstaller.isScanning ? uninstaller.progress : 1, updater.isScanning ? updater.progress : 1, privacy.isScanning ? privacy.progress : 1, extensions.isScanning ? extensions.progress : 1, loginItems.isScanning ? loginItems.progress : 1, security.isReading ? security.progress : 1]
                 globalProgress = values.reduce(0, +) / Double(max(1, values.count))
                 if let current = phases.first { globalPhase = current }
                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -361,6 +374,7 @@ final class AppModel: ObservableObject {
         privacy.cancel()
         extensions.cancel()
         loginItems.cancel()
+        security.cancelRefresh()
         globalTask?.cancel()
         isGlobalScanning = false
         globalProgress = 0
@@ -402,7 +416,7 @@ final class AppModel: ObservableObject {
             ModuleSummary(id: .health, bytes: 0, itemCount: health.activeAlerts.count, lastScan: health.snapshot?.readAt, note: health.snapshot == nil ? L("Reading this Mac…") : (health.activeAlerts.isEmpty ? L("All clear") : health.statusHeadline)),
             ModuleSummary(id: .extensions, bytes: 0, itemCount: extensions.records.count, lastScan: extensions.lastScan, note: extensions.lastScan == nil ? L("No scan results yet.") : nil),
             ModuleSummary(id: .loginItems, bytes: 0, itemCount: loginItems.records.count, lastScan: loginItems.lastScan, note: loginItems.lastScan == nil ? L("No scan results yet.") : (loginItems.readableBackgroundItems ? nil : L("Partial scan"))),
-            ModuleSummary(id: .security, bytes: 0, itemCount: security.snapshot?.attentionCount ?? 0, lastScan: security.snapshot?.readAt, note: security.snapshot.map { $0.attentionCount == 0 ? L("All protections on") : ($0.attentionCount == 1 ? L("1 protection needs attention") : L("%d protections need attention", $0.attentionCount)) } ?? L("Read-only")),
+            ModuleSummary(id: .security, bytes: 0, itemCount: security.snapshot?.attentionCount ?? 0, lastScan: security.snapshot?.readAt, note: security.isReading ? L("Checking…") : (security.snapshot?.attentionSummary ?? L("Not checked yet"))),
             ModuleSummary(id: .power, bytes: 0, itemCount: power.snapshot?.settings.count ?? 0, lastScan: power.snapshot?.readAt, note: power.snapshot == nil ? L("Read-only") : nil),
             ModuleSummary(id: .permanentDelete, bytes: permanentDelete.totalBytes, itemCount: permanentDelete.items.count, lastScan: nil, note: permanentDelete.items.isEmpty ? L("A separate, deliberate erase.") : nil),
         ]

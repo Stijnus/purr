@@ -554,6 +554,85 @@ enum SelfTest {
             return "\(summary); \(network.listeners.count) listeners, \(network.connections.count) connections"
         }
 
+        runner.test("security check-up summary names the items that need attention") {
+            let previous = L10n.languageCode
+            defer { L10n.languageCode = previous }
+            L10n.languageCode = "en"
+            var attentionChecks: [SecurityCheck] = [
+                SecurityReader.firewallCheck(.init(isOn: false, blocksAll: false)),
+                SecurityReader.fileVaultCheck(.on)
+            ]
+            attentionChecks.append(contentsOf: SecurityReader.updateChecks(
+                softwareUpdate: ["CriticalUpdateInstall": false],
+                commerce: nil
+            ))
+            let snapshot = SecuritySnapshot(
+                checks: attentionChecks,
+                firewallApps: [],
+                listeners: [],
+                connections: [],
+                sharingPorts: [],
+                readAt: Date(),
+                networkReadAt: Date(),
+                notes: []
+            )
+            try expect(snapshot.attentionCount == 2, "attention count was \(snapshot.attentionCount)")
+            try expect(snapshot.attentionSummary == "2 security items need attention", "summary was \(snapshot.attentionSummary)")
+            try expect(snapshot.attentionDetail == "Firewall · Automatic security updates", "detail was \(snapshot.attentionDetail)")
+
+            let one = SecuritySnapshot(
+                checks: [SecurityReader.fileVaultCheck(.off)],
+                firewallApps: [],
+                listeners: [],
+                connections: [],
+                sharingPorts: [],
+                readAt: Date(),
+                networkReadAt: Date(),
+                notes: []
+            )
+            try expect(one.attentionSummary == "1 security item needs attention", "single summary was \(one.attentionSummary)")
+
+            let clear = SecuritySnapshot(
+                checks: [
+                    SecurityReader.firewallCheck(.init(isOn: true, blocksAll: false)),
+                    SecurityReader.fileVaultCheck(.on)
+                ],
+                firewallApps: [],
+                listeners: [],
+                connections: [],
+                sharingPorts: [],
+                readAt: Date(),
+                networkReadAt: Date(),
+                notes: []
+            )
+            try expect(clear.attentionCount == 0, "clear state reported attention")
+            try expect(clear.attentionSummary == "All protections on", "clear summary was \(clear.attentionSummary)")
+
+            L10n.languageCode = "nl"
+            try expect(snapshot.attentionSummary == "2 beveiligingen vragen aandacht", "Dutch summary was \(snapshot.attentionSummary)")
+            try expect(one.attentionSummary == "1 beveiliging vraagt aandacht", "Dutch single summary was \(one.attentionSummary)")
+
+            let cancelledRead = SecurityReader.read(progress: nil, cancelled: { true })
+            try expect(cancelledRead == nil, "cancelled security read returned a partial snapshot")
+            return "attention names, all-clear and cancellation verified"
+        }
+
+        runner.test("security refresh cancellation clears the busy state and discards late work") {
+            let state = runOnMainActor { () -> (wasReading: Bool, isReading: Bool, hasSnapshot: Bool, phaseCancelled: Bool) in
+                let model = SecurityModel()
+                let task = model.beginRefresh()
+                let wasReading = model.isReading
+                model.cancelRefresh()
+                await task.value
+                return (wasReading, model.isReading, model.snapshot != nil, model.phase == L("Scan cancelled"))
+            }
+            try expect(state.wasReading, "refresh did not mark the model as reading")
+            try expect(!state.isReading, "cancelled refresh left the model busy")
+            try expect(!state.hasSnapshot, "cancelled refresh applied a partial snapshot")
+            try expect(state.phaseCancelled, "cancelled refresh did not update its phase")
+            return "busy state cleared and late result discarded"
+        }
+
         runner.test("history persists and reports outcomes") {
             let historyURL = paths.home.appendingPathComponent("Library/Application Support/Purr/test-history.json")
             try? FileManager.default.createDirectory(at: historyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
