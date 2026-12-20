@@ -111,9 +111,24 @@ struct SecuritySnapshot: Sendable {
     var networkReadAt: Date
     var notes: [String]
 
-    var attentionCount: Int { checks.filter { $0.status == .attention }.count }
+    var attentionChecks: [SecurityCheck] { checks.filter { $0.status == .attention } }
+    var attentionCount: Int { attentionChecks.count }
     var goodCount: Int { checks.filter { $0.status == .good }.count }
     var networkListeners: [NetworkSocket] { listeners.filter { $0.exposure != .thisMac } }
+
+    /// The shared wording for a check-up that found something to review.
+    var attentionSummary: String {
+        switch attentionCount {
+        case 0: return L("All protections on")
+        case 1: return L("1 security item needs attention")
+        default: return L("%d security items need attention", attentionCount)
+        }
+    }
+
+    /// Names of the checks that need attention, ready for a concise list.
+    var attentionDetail: String {
+        attentionChecks.map(\.title).joined(separator: " · ")
+    }
 }
 
 // MARK: - Model
@@ -122,21 +137,80 @@ struct SecuritySnapshot: Sendable {
 final class SecurityModel: ObservableObject {
     @Published var snapshot: SecuritySnapshot?
     @Published var isReading = false
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var phase: String = ""
     @Published var isLive = true
     /// Listener keys that appeared after the first reading in this session.
     @Published private(set) var newListenerKeys: Set<String> = []
 
     private var knownListenerKeys: Set<String>?
     private var liveTask: Task<Void, Never>?
+    private var activeFlag: CancelFlag?
+    private var refreshTask: Task<Void, Never>?
     static let liveInterval: UInt64 = 5
 
     func refresh() async {
-        guard !isReading else { return }
+        await beginRefresh().value
+    }
+
+    /// Starts a reading synchronously so a global scan can include it in its
+    /// active-work check before the first await. A second caller joins the
+    /// reading that is already in flight.
+    @discardableResult
+    func beginRefresh() -> Task<Void, Never> {
+        if let refreshTask { return refreshTask }
+        let flag = CancelFlag()
+        activeFlag = flag
         isReading = true
-        let result = await Task.detached(priority: .userInitiated) { SecurityReader.read() }.value
+        progress = 0
+        phase = L("Checking firewall and stealth mode…")
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performRefresh(flag: flag)
+        }
+        refreshTask = task
+        return task
+    }
+
+    private func performRefresh(flag: CancelFlag) async {
+        let onProgress: @Sendable (Double, String) -> Void = { [weak self] fraction, message in
+            Task { @MainActor [weak self] in
+                guard let self, self.activeFlag === flag, !flag.isCancelled else { return }
+                guard fraction >= self.progress else { return }
+                self.progress = min(1, fraction)
+                self.phase = message
+            }
+        }
+        let result = await Task.detached(priority: .userInitiated) {
+            SecurityReader.read(
+                progress: onProgress,
+                cancelled: { flag.isCancelled }
+            )
+        }.value
+        guard activeFlag === flag else { return }
+        activeFlag = nil
+        refreshTask = nil
+        isReading = false
+        guard let result, !flag.isCancelled else {
+            progress = 0
+            return
+        }
         noteListeners(result.listeners)
         snapshot = result
+        progress = 1
+        phase = L("Security check-up complete")
+    }
+
+    /// Stops a reading in progress. A late result from the cancelled reading
+    /// is ignored, so the previous complete snapshot stays in place.
+    func cancelRefresh() {
+        guard isReading else { return }
+        activeFlag?.cancel()
+        activeFlag = nil
+        refreshTask = nil
         isReading = false
+        progress = 0
+        phase = L("Scan cancelled")
     }
 
     func refreshNetwork() async {

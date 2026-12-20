@@ -242,6 +242,7 @@ struct SidebarView: View {
         case .privacy: return app.privacy.isScanning
         case .extensions: return app.extensions.isScanning
         case .loginItems: return app.loginItems.isScanning
+        case .security: return app.security.isReading
         default: return false
         }
     }

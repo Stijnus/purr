@@ -92,7 +92,7 @@ The name is the promise: a healthy Mac, well looked after, purrs.
 
 | Module | What it does |
 | --- | --- |
-| **Overview** | Disk usage, the live Mac Health strip, last scan and results by module. One **Scan** action, and a clear separation between estimated removable bytes, bytes moved to the Trash and macOS's reported free space. When a scan could not read something, Overview says so and the module shows the skipped path and reason. |
+| **Overview** | Disk usage, the live Mac Health strip, a read-only Security check-up strip, last scan and results by module. One **Scan** action, and a clear separation between estimated removable bytes, bytes moved to the Trash and macOS's reported free space. When a scan could not read something, Overview says so and the module shows the skipped path and reason. |
 | **Disk Cleanup** | User caches, old logs, crash reports, temporary files and the current user's Trash, grouped by category and location. A separate large-file view scans folders you choose. Trash is emptied only through its own confirmed action. |
 | **Optimize (Speed Up & Optimize)** | Checks real laptop bottlenecks — memory pressure and swap, CPU and thermal throttling (including Spotlight/Time Machine activity), Low Power Mode, disk headroom and local Time Machine snapshots, startup agents, caches and uptime — then lets you review and run safe, non-admin optimizations: quit heavy background apps, reversibly disable user LaunchAgents, move caches and broken startup plists to the Trash, and optionally refresh user Quick Look and Directory Service caches. Verified broken personal LaunchAgents move to the Trash automatically by default (toggle in Settings). Measures memory and free space before and after. |
 | **Maintenance** | Broken user-owned aliases, invalid personal LaunchAgents, broken preference lists and confirmed leftovers from removed apps. Every finding carries evidence; uncertain items stay informational. |
@@ -103,7 +103,7 @@ The name is the promise: a healthy Mac, well looked after, purrs.
 | **Login Items** | User LaunchAgents with reversible enable/disable through `launchctl`, plus the macOS background items `sfltool` can report. System daemons are never modified. |
 | **Privacy** | Browser cache, cookies/site data, browsing history and download history by browser and profile, with sign-out explanations. Download files are preserved and passwords are never read. |
 | **Sleep & Power** | A read-only `pmset` view of battery and power-adapter settings, differences, sleep/recovery files, a link to the live Battery page and routes into System Settings. |
-| **Security** | A read-only check of the firewall (state, stealth mode, app rules), FileVault, System Integrity Protection, Gatekeeper, XProtect versions and automatic security updates, plus sharing services and a live view of your apps' listening ports and TCP connections. Each item links to its System Settings page. Purr is not an antivirus and never changes a security setting. |
+| **Security** | A read-only check of the firewall (state, stealth mode, app rules), FileVault, System Integrity Protection, Gatekeeper, XProtect versions and automatic security updates, plus sharing services and a live view of your apps' listening ports and TCP connections. Each item links to its System Settings page. The same check-up runs in every Scan, and Overview calls out the security items that need attention. Purr is not an antivirus and never changes a security setting. |
 | **Permanent Delete** | A separate drag-and-drop screen: exact paths and sizes, a typed confirmation, per-item results, and a clear warning about SSD wear levelling, APFS snapshots, backups and cloud copies. |
 | **Menu bar** | A popover with live readings, Scan, Quit Selected Apps, Eject All, settings and an at-a-glance battery/drive/busiest-process summary. Background mode keeps Purr available after the window closes. |
 
@@ -144,11 +144,14 @@ network shows counters, addresses and live rates.
 
 A read-only security check-up. Purr shows what macOS already protects and links
 straight to the System Settings page for anything that is off. It never changes a
-setting, needs no administrator password, and is not an antivirus.
+setting, needs no administrator password, and is not an antivirus. It also runs
+as part of every **Scan**, with progress shown on Overview; the Overview strip
+names the security items that need attention and links to the full Security page.
 
 <a href="docs/screenshots/security.webp"><img src="docs/screenshots/security.webp" alt="Security page: all protections on, built-in protections grid and network activity" width="100%"></a>
 
 - **Firewall** — on/off, stealth mode, signed-software allowance and per-app allow/block rules.
+- **Part of Scan and Overview** — Scan waits for the Security check-up alongside the other modules. Overview shows a Security check-up strip with reading progress, the checks that need attention, and an all-clear summary with Firewall, FileVault and Gatekeeper at a glance.
 - **FileVault, System Integrity Protection and Gatekeeper** — each with a plain explanation.
 - **XProtect** — definitions and Remediator versions and when they last updated; flagged after 90 days without an update.
 - **Automatic updates** — security responses, macOS updates and App Store updates.
@@ -158,7 +161,9 @@ setting, needs no administrator password, and is not an antivirus.
 Why no virus scanner: macOS already runs XProtect, XProtect Remediator and
 Gatekeeper, and real-time file scanning or per-app traffic filtering needs Apple's
 Endpoint Security and Network Extension entitlements. Purr reports the built-in
-protection honestly instead of adding a second, weaker one.
+protection honestly instead of adding a second, weaker one. It also does not scan
+links for phishing or issue app-signature verdicts; the check-up reports macOS's
+own protection state only.
 
 ## App Updater
 

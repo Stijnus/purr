@@ -304,6 +304,46 @@ enum IntegrationTest {
                     failures.append("could not create the disposable disk image: \(create.combined)")
                 }
 
+                // Global Scan includes the read-only Security check-up and waits
+                // for it before reporting completion.
+                app.security.snapshot = nil
+                app.select(.overview)
+                let cancelledSecurityTask = app.security.beginRefresh()
+                app.cancelCurrentScan()
+                await cancelledSecurityTask.value
+                check(!app.security.isReading, "cancelling from Overview left the Security check-up running")
+                check(app.security.snapshot == nil, "cancelling from Overview applied a partial Security snapshot")
+
+                // Run a global Scan, then stop the other modules once they are
+                // active. Security is left running on its own so this proves the
+                // global scan both includes it and waits for it to finish,
+                // without waiting on macOS's slow background-item dump.
+                app.startGlobalScan()
+                check(app.security.isReading, "global Scan did not start the Security check-up")
+                await waitUntil({ app.loginItems.isScanning }, timeout: 3)
+                app.disk.cancel()
+                app.optimize.cancel()
+                app.maintenance.cancel()
+                app.uninstaller.cancel()
+                app.updater.cancel()
+                app.privacy.cancel()
+                app.extensions.cancel()
+                app.loginItems.cancel()
+                let otherScansStopped = !app.disk.isScanning && !app.optimize.isScanning
+                    && !app.maintenance.isScanning && !app.uninstaller.isScanning
+                    && !app.updater.isScanning && !app.privacy.isScanning
+                    && !app.extensions.isScanning && !app.loginItems.isScanning
+                check(otherScansStopped && app.security.isReading, "test setup: only the Security check-up should remain active")
+                check(app.isAnyModuleScanning, "Security check-up is not counted as active scan work")
+                await waitUntil({ !app.isGlobalScanning }, timeout: 20)
+                check(!app.isGlobalScanning, "global Scan did not wait for and finish after the Security check-up")
+                check(app.security.snapshot != nil, "global scan did not run the Security check-up")
+                check(!app.security.isReading, "Security check-up was still reading after the global scan finished")
+                check(app.selectedModule == .overview, "global scan changed the selected module")
+                if let snapshot = app.security.snapshot {
+                    check(app.summary(for: .security).note == snapshot.attentionSummary, "Overview security summary does not match the check-up")
+                }
+
                 app.setBackgroundMode(true)
                 check(app.settings.backgroundMode && app.settings.menuBarEnabled, "background mode did not keep the menu bar available")
                 app.setBackgroundMode(false)

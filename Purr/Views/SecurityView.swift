@@ -43,7 +43,7 @@ struct SecurityView: View {
                     if snapshot.attentionCount > 0 {
                         BannerView(
                             icon: "exclamationmark.shield.fill",
-                            title: snapshot.attentionCount == 1 ? L("1 protection needs attention") : L("%d protections need attention", snapshot.attentionCount),
+                            title: snapshot.attentionSummary,
                             message: L("Each item below explains what is off and opens the System Settings page where you can turn it on."),
                             tint: Palette.amber
                         )

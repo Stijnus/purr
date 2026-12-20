@@ -15,6 +15,12 @@ release, where the disk image, update ZIP and signed update feed are published.
   downloads, verifies and installs it, then relaunches Purr. The published feed URL
   and pinned Ed25519 public key now ship in Info.plist, so local and official builds
   can check out of the box.
+- **Security check-up in Overview and Scan**: every global Scan now runs the
+  read-only Security check-up, includes its progress and waits for it before
+  finishing. Overview has a Security check-up strip that shows reading progress,
+  names the security items that need attention, and gives a compact all-clear
+  summary with direct access to the full Security page. Purr still does not scan
+  files, block traffic or act as an antivirus.
 
 ## [1.6.4] - 2026-12-20
 
