@@ -132,13 +132,14 @@ final class AppModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Only the attention result feeds the sidebar badge and Overview
-        // check-up, so live socket refreshes do not redraw the whole window.
+        // Only the attention/unreadable result feeds the sidebar badge and
+        // module summaries, so live socket refreshes do not redraw the window.
         security.$snapshot
             .map { snapshot in
                 guard let snapshot else { return "" }
-                let ids = snapshot.attentionChecks.map(\.id).joined(separator: ",")
-                return "\(snapshot.attentionCount)|\(ids)"
+                let attentionIDs = snapshot.attentionChecks.map(\.id).joined(separator: ",")
+                let unknownIDs = snapshot.unknownChecks.map(\.id).joined(separator: ",")
+                return "\(snapshot.attentionCount)|\(snapshot.unknownCount)|\(attentionIDs)|\(unknownIDs)"
             }
             .removeDuplicates()
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -416,7 +417,7 @@ final class AppModel: ObservableObject {
             ModuleSummary(id: .health, bytes: 0, itemCount: health.activeAlerts.count, lastScan: health.snapshot?.readAt, note: health.snapshot == nil ? L("Reading this Mac…") : (health.activeAlerts.isEmpty ? L("All clear") : health.statusHeadline)),
             ModuleSummary(id: .extensions, bytes: 0, itemCount: extensions.records.count, lastScan: extensions.lastScan, note: extensions.lastScan == nil ? L("No scan results yet.") : nil),
             ModuleSummary(id: .loginItems, bytes: 0, itemCount: loginItems.records.count, lastScan: loginItems.lastScan, note: loginItems.lastScan == nil ? L("No scan results yet.") : (loginItems.readableBackgroundItems ? nil : L("Partial scan"))),
-            ModuleSummary(id: .security, bytes: 0, itemCount: security.snapshot?.attentionCount ?? 0, lastScan: security.snapshot?.readAt, note: security.isReading ? L("Checking…") : (security.snapshot?.attentionSummary ?? L("Not checked yet"))),
+            ModuleSummary(id: .security, bytes: 0, itemCount: security.snapshot?.attentionCount ?? 0, lastScan: security.snapshot?.readAt, note: security.isReading ? L("Checking…") : (security.snapshot?.checkupSummary ?? L("Not checked yet"))),
             ModuleSummary(id: .power, bytes: 0, itemCount: power.snapshot?.settings.count ?? 0, lastScan: power.snapshot?.readAt, note: power.snapshot == nil ? L("Read-only") : nil),
             ModuleSummary(id: .permanentDelete, bytes: permanentDelete.totalBytes, itemCount: permanentDelete.items.count, lastScan: nil, note: permanentDelete.items.isEmpty ? L("A separate, deliberate erase.") : nil),
         ]

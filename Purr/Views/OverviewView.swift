@@ -27,7 +27,7 @@ struct OverviewView: View {
                     header
                     heroCard
                     healthStrip
-                    securityStrip
+                    SecurityOverviewStrip(security: app.security)
                     resultsByModule
                     HStack(alignment: .top, spacing: 16) {
                         historyCard
@@ -49,7 +49,7 @@ struct OverviewView: View {
             Text(L("Completed cleanups and removals appear here."))
         }
         .task {
-            if app.security.snapshot == nil && !app.security.isReading {
+            if app.security.needsRefresh() {
                 await app.security.refresh()
             }
         }
@@ -230,132 +230,6 @@ struct OverviewView: View {
         .frame(minWidth: 94, alignment: .leading)
     }
 
-    /// The read-only security check-up as part of the Overview care strip.
-    /// It shows progress while a scan reads macOS protections, then either the
-    /// checks that need attention or a compact all-clear summary.
-    private var securityStrip: some View {
-        let snapshot = app.security.snapshot
-        let reading = app.security.isReading
-        let attention = !reading && (snapshot?.attentionCount ?? 0) > 0
-
-        return HStack(spacing: 10) {
-            IconTile(
-                symbol: reading ? "shield.lefthalf.filled" : (attention ? "exclamationmark.shield.fill" : "checkmark.shield.fill"),
-                tint: reading ? Palette.blue : (attention ? Palette.amber : Palette.green),
-                size: 28
-            )
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(L("Security check-up"))
-                    .font(.system(size: 12, weight: .semibold))
-                securityStatus(snapshot: snapshot, reading: reading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if reading {
-                HStack(spacing: 7) {
-                    ProgressView(value: max(0.02, min(0.99, app.security.progress)))
-                        .progressViewStyle(.linear)
-                        .tint(Palette.accent)
-                        .frame(width: 120)
-                    Text(Fmt.percent(app.security.progress))
-                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 34, alignment: .trailing)
-                }
-            } else if let snapshot {
-                if attention {
-                    Button(L("Review Security")) { app.select(.security) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                } else {
-                    HStack(spacing: 0) {
-                        securityMini(snapshot, id: "firewall", label: L("Firewall"))
-                        Divider().frame(height: 24).opacity(0.45)
-                        securityMini(snapshot, id: "filevault", label: L("FileVault"))
-                        Divider().frame(height: 24).opacity(0.45)
-                        securityMini(snapshot, id: "gatekeeper", label: L("Gatekeeper"))
-                    }
-                    Button(L("Open Security")) { app.select(.security) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-            } else {
-                Button(L("Check Now")) {
-                    Task { await app.security.refresh() }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(attention ? Palette.amber.opacity(scheme == .dark ? 0.10 : 0.08) : Palette.card(scheme))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(
-                            attention ? Palette.amber.opacity(scheme == .dark ? 0.32 : 0.30) : Palette.stroke(scheme),
-                            lineWidth: 1
-                        )
-                )
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.18 : 0.045), radius: 12, y: 4)
-        )
-    }
-
-    @ViewBuilder
-    private func securityStatus(snapshot: SecuritySnapshot?, reading: Bool) -> some View {
-        if reading {
-            Text(app.security.phase.isEmpty ? L("Checking…") : app.security.phase)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        } else if let snapshot {
-            if snapshot.attentionCount > 0 {
-                HStack(spacing: 5) {
-                    Text(snapshot.attentionSummary)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    if !snapshot.attentionDetail.isEmpty {
-                        Text("· \(snapshot.attentionDetail)")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-            } else {
-                Text(snapshot.attentionSummary)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        } else {
-            Text(L("Not checked yet"))
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-    }
-
-    private func securityMini(_ snapshot: SecuritySnapshot, id: String, label: String) -> some View {
-        let check = snapshot.checks.first { $0.id == id }
-        let dotTint: Color = check?.status == .good ? Palette.green : (check?.status == .attention ? Palette.amber : Color.secondary)
-        return HStack(spacing: 6) {
-            Circle().fill(dotTint).frame(width: 6, height: 6)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
-                Text(check?.value ?? "—")
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
-                    .lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 8)
-        .frame(minWidth: 78, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
     private var resultsByModule: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -520,6 +394,145 @@ struct OverviewView: View {
             }
         }
         .card(padding: 16, radius: 16)
+    }
+}
+
+/// Observes `SecurityModel` directly so reading progress, phase and check values
+/// refresh without redrawing the rest of Overview for every live socket update.
+private struct SecurityOverviewStrip: View {
+    @ObservedObject var security: SecurityModel
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let snapshot = security.snapshot
+        let reading = security.isReading
+        let attention = !reading && (snapshot?.attentionCount ?? 0) > 0
+        let unreadable = !reading && !attention && (snapshot?.unknownCount ?? 0) > 0
+
+        HStack(spacing: 10) {
+            IconTile(
+                symbol: reading ? "shield.lefthalf.filled"
+                    : (attention ? "exclamationmark.shield.fill"
+                    : (unreadable ? "questionmark.circle.fill"
+                    : (snapshot == nil ? "shield" : "checkmark.shield.fill"))),
+                tint: reading ? Palette.blue
+                    : (attention ? Palette.amber
+                    : (unreadable ? Palette.blue
+                    : (snapshot == nil ? Color.secondary : Palette.green))),
+                size: 28
+            )
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(L("Security check-up"))
+                    .font(.system(size: 12, weight: .semibold))
+                status(snapshot: snapshot, reading: reading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if reading {
+                HStack(spacing: 7) {
+                    let fraction = max(0.02, min(0.99, security.progress))
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                        .tint(Palette.accent)
+                        .frame(width: 120)
+                    Text(Fmt.percent(fraction))
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 34, alignment: .trailing)
+                }
+            } else if let snapshot {
+                if attention || unreadable {
+                    Button(L("Review Security")) { app.select(.security) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                } else {
+                    HStack(spacing: 0) {
+                        securityMini(snapshot, id: "firewall", label: L("Firewall"))
+                        Divider().frame(height: 24).opacity(0.45)
+                        securityMini(snapshot, id: "filevault", label: L("FileVault"))
+                        Divider().frame(height: 24).opacity(0.45)
+                        securityMini(snapshot, id: "gatekeeper", label: L("Gatekeeper"))
+                    }
+                    Button(L("Open Security")) { app.select(.security) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            } else {
+                Button(L("Check Now")) {
+                    Task { await security.refresh() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(attention ? Palette.amber.opacity(scheme == .dark ? 0.10 : 0.08) : Palette.card(scheme))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(
+                            attention ? Palette.amber.opacity(scheme == .dark ? 0.32 : 0.30) : Palette.stroke(scheme),
+                            lineWidth: 1
+                        )
+                )
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0.18 : 0.045), radius: 12, y: 4)
+        )
+    }
+
+    @ViewBuilder
+    private func status(snapshot: SecuritySnapshot?, reading: Bool) -> some View {
+        if reading {
+            Text(security.phase.isEmpty ? L("Checking…") : security.phase)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        } else if let snapshot {
+            if snapshot.attentionCount > 0 || snapshot.unknownCount > 0 {
+                HStack(spacing: 5) {
+                    Text(snapshot.checkupSummary)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if !snapshot.checkupDetail.isEmpty {
+                        Text("· \(snapshot.checkupDetail)")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+            } else {
+                Text(snapshot.checkupSummary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        } else {
+            Text(L("Not checked yet"))
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func securityMini(_ snapshot: SecuritySnapshot, id: String, label: String) -> some View {
+        let check = snapshot.checks.first { $0.id == id }
+        let dotTint: Color = check?.status == .good ? Palette.green : (check?.status == .attention ? Palette.amber : Color.secondary)
+        return HStack(spacing: 6) {
+            Circle().fill(dotTint).frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+                Text(check?.value ?? "—")
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(minWidth: 78, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 

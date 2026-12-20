@@ -324,7 +324,7 @@ enum IntegrationTest {
                 check(!app.security.isReading, "Security check-up was still reading after the global scan finished")
                 check(app.selectedModule == .overview, "global scan changed the selected module")
                 if let snapshot = app.security.snapshot {
-                    check(app.summary(for: .security).note == snapshot.attentionSummary, "Overview security summary does not match the check-up")
+                    check(app.summary(for: .security).note == snapshot.checkupSummary, "Overview security summary does not match the check-up")
                 }
 
                 app.setBackgroundMode(true)

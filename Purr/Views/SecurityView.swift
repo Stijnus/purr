@@ -31,10 +31,16 @@ struct SecurityView: View {
                     .controlSize(.large)
                     .disabled(model.isReading)
                 }
-                if model.isReading && model.snapshot == nil {
+                if model.isReading {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(L("Reading %@…", L("Security"))).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(model.phase.isEmpty ? L("Reading %@…", L("Security")) : model.phase)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(Fmt.percent(max(0.02, min(0.99, model.progress))))
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 4)
                 }
@@ -69,7 +75,7 @@ struct SecurityView: View {
         }
         .background(Palette.background(scheme))
         .task {
-            if model.snapshot == nil { await model.refresh() }
+            if model.needsRefresh() { await model.refresh() }
             guard !Task.isCancelled else { return }
             model.startLive()
         }
@@ -81,10 +87,25 @@ struct SecurityView: View {
     private func summary(_ snapshot: SecuritySnapshot) -> some View {
         let firewall = snapshot.checks.first { $0.id == "firewall" }
         let fileVault = snapshot.checks.first { $0.id == "filevault" }
+        let value: String
+        if snapshot.attentionCount > 0 {
+            value = L("%d to review", snapshot.attentionCount)
+        } else if snapshot.unknownCount > 0 {
+            value = L("Partially read")
+        } else {
+            value = L("All on")
+        }
+        let assessedCount = snapshot.checks.filter {
+            $0.status == .good || $0.status == .attention || $0.status == .unknown
+        }.count
+        let onCount = L("%d of %d checks are on", snapshot.goodCount, assessedCount)
+        let caption = snapshot.unknownCount > 0
+            ? onCount + " · " + snapshot.unknownSummary
+            : onCount
         return SummaryCard(
             label: L("Protection"),
-            value: snapshot.attentionCount == 0 ? L("All on") : L("%d to review", snapshot.attentionCount),
-            caption: L("%d of %d checks are on", snapshot.goodCount, snapshot.checks.filter { $0.status == .good || $0.status == .attention }.count),
+            value: value,
+            caption: caption,
             facts: [
                 SummaryFact(icon: "flame", label: L("Firewall"), value: firewall?.value ?? "—", tint: tint(firewall?.status ?? .unknown), action: { model.open(.firewall) }),
                 SummaryFact(icon: "lock.fill", label: L("FileVault"), value: fileVault?.value ?? "—", tint: tint(fileVault?.status ?? .unknown), action: { model.open(.fileVault) }),

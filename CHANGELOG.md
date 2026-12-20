@@ -11,9 +11,17 @@ release, where the disk image, update ZIP and signed update feed are published.
 - **Security check-up in Overview and Scan**: every global Scan now runs the
   read-only Security check-up, includes its progress and waits for it before
   finishing. Overview has a Security check-up strip that shows reading progress,
-  names the security items that need attention, and gives a compact all-clear
-  summary with direct access to the full Security page. Purr still does not scan
-  files, block traffic or act as an antivirus.
+  names the security items that need attention, reports checks that could not be
+  read instead of claiming an all-clear, and gives a compact summary with direct
+  access to the full Security page. It also reads when Overview opens without a
+  cached result or when that result is over a minute old. Purr still does not
+  scan files, block traffic or act as an antivirus.
+
+### Fixed
+
+- Security check-up cancellation now stops the underlying system-tool probes.
+- An unreadable socket table or an unknown protection check is reported as
+  unreadable instead of producing an "All protections on" all-clear.
 
 ## [1.6.4] - 2026-12-20
 

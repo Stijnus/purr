@@ -49,27 +49,27 @@ enum SecurityReader {
         guard checkpoint(0.04, L("Checking firewall and stealth mode…")) else { return nil }
 
         // Firewall
-        let global = Shell.run(firewallTool, ["--getglobalstate"], timeout: 8)
+        let global = Shell.run(firewallTool, ["--getglobalstate"], timeout: 8, cancelled: cancelled)
         let firewall = global.succeeded ? parseFirewallState(global.stdout) : nil
         checks.append(firewallCheck(firewall))
-        let stealth = Shell.run(firewallTool, ["--getstealthmode"], timeout: 8)
+        let stealth = Shell.run(firewallTool, ["--getstealthmode"], timeout: 8, cancelled: cancelled)
         checks.append(stealthCheck(stealth.succeeded ? parseStealthMode(stealth.stdout) : nil, firewallOn: firewall?.isOn ?? false))
-        let signed = Shell.run(firewallTool, ["--getallowsigned"], timeout: 8)
+        let signed = Shell.run(firewallTool, ["--getallowsigned"], timeout: 8, cancelled: cancelled)
         if signed.succeeded {
             checks.append(signedCheck(parseAllowSigned(signed.stdout)))
         }
-        let list = Shell.run(firewallTool, ["--listapps"], timeout: 10)
+        let list = Shell.run(firewallTool, ["--listapps"], timeout: 10, cancelled: cancelled)
         let firewallApps = list.succeeded ? parseFirewallApps(list.stdout) : []
         if !list.succeeded { notes.append(L("The firewall's app list could not be read.")) }
 
         guard checkpoint(0.28, L("Checking FileVault, SIP and Gatekeeper…")) else { return nil }
 
         // Disk, system and app protections
-        let fde = Shell.run(fdesetupPath, ["status"], timeout: 8)
+        let fde = Shell.run(fdesetupPath, ["status"], timeout: 8, cancelled: cancelled)
         checks.append(fileVaultCheck(fde.succeeded ? parseFileVault(fde.stdout) : nil))
-        let csr = Shell.run(csrutilPath, ["status"], timeout: 8)
+        let csr = Shell.run(csrutilPath, ["status"], timeout: 8, cancelled: cancelled)
         checks.append(sipCheck(csr.succeeded ? parseSIP(csr.stdout) : nil))
-        let gatekeeper = Shell.run(spctlPath, ["--status"], timeout: 8)
+        let gatekeeper = Shell.run(spctlPath, ["--status"], timeout: 8, cancelled: cancelled)
         checks.append(gatekeeperCheck(parseGatekeeper(gatekeeper.combined)))
 
         guard checkpoint(0.50, L("Checking XProtect and automatic updates…")) else { return nil }
@@ -91,12 +91,12 @@ enum SecurityReader {
         guard checkpoint(0.70, L("Checking sharing services and network activity…")) else { return nil }
 
         // Network
-        let network = readNetwork()
+        let network = readNetwork(cancelled: cancelled)
         guard !cancelled() else { return nil }
         if let error = network.error { notes.append(error) }
-        let sharingPorts = probeSharingPorts()
+        let sharingPorts = probeSharingPorts(cancelled: cancelled)
         guard !cancelled() else { return nil }
-        checks.append(sharingCheck(network.listeners, openPorts: sharingPorts))
+        checks.append(sharingCheck(network.listeners, openPorts: sharingPorts, networkUnreadable: network.error != nil))
 
         notes.append(L("Purr is not an antivirus. macOS scans apps with XProtect and Gatekeeper; Purr shows their status and never changes a security setting."))
         notes.append(L("Network activity lists TCP sockets of apps running as you. System services are not shown without administrator rights; Purr never asks for them."))
@@ -120,10 +120,16 @@ enum SecurityReader {
     /// socket table to `netstat` when it runs on behalf of an app that is not
     /// signed by Apple. Without administrator rights `lsof` sees the current
     /// user's processes, which is what Purr reports.
-    static func readNetwork() -> (listeners: [NetworkSocket], connections: [NetworkSocket], error: String?) {
-        let result = Shell.run(lsofPath, ["-nP", "-iTCP", "-FpcntT"], timeout: 8)
-        // lsof exits with 1 when nothing matches.
-        guard !result.timedOut, result.status == 0 || (result.status == 1 && result.stdout.isEmpty) else {
+    static func readNetwork(
+        cancelled: @escaping @Sendable () -> Bool = { false }
+    ) -> (listeners: [NetworkSocket], connections: [NetworkSocket], error: String?) {
+        let result = Shell.run(lsofPath, ["-nP", "-iTCP", "-FpcntT"], timeout: 8, cancelled: cancelled)
+        // lsof exits with 1 and prints nothing when no socket matches. A
+        // non-empty stderr is an error/warning, not an all-clear.
+        let silentNoMatch = result.status == 1
+            && result.stdout.isEmpty
+            && result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard !result.timedOut, result.status == 0 || silentNoMatch else {
             return ([], [], L("Network sockets could not be read.") + (result.timedOut ? " (timeout)" : ""))
         }
         var names: [Int32: String] = [:]
@@ -148,11 +154,19 @@ enum SecurityReader {
     /// Connects to each sharing port on the loopback address. A port that
     /// accepts is served by a sharing service. Only run on a full refresh, so
     /// the services' own logs are not filled by the live view.
-    static func probeSharingPorts(timeoutMilliseconds: Int32 = 250) -> [String] {
-        sharingProbePorts.filter { port in
-            guard let number = UInt16(port) else { return false }
-            return loopbackAccepts(port: number, timeoutMilliseconds: timeoutMilliseconds)
+    static func probeSharingPorts(
+        timeoutMilliseconds: Int32 = 250,
+        cancelled: @escaping @Sendable () -> Bool = { false }
+    ) -> [String] {
+        var open: [String] = []
+        for port in sharingProbePorts {
+            if cancelled() { break }
+            guard let number = UInt16(port) else { continue }
+            if loopbackAccepts(port: number, timeoutMilliseconds: timeoutMilliseconds) {
+                open.append(port)
+            }
         }
+        return open
     }
 
     static let sharingProbePorts = ["22", "445", "548", "5900", "3283", "3031"]
@@ -563,10 +577,26 @@ enum SecurityReader {
         return [security, macOSCheck, storeCheck]
     }
 
-    static func sharingCheck(_ listeners: [NetworkSocket], openPorts: [String]) -> SecurityCheck {
+    static func sharingCheck(
+        _ listeners: [NetworkSocket],
+        openPorts: [String],
+        networkUnreadable: Bool = false
+    ) -> SecurityCheck {
         let services = (openPorts + listeners.filter { $0.exposure != .thisMac }.map(\.localPort))
             .compactMap { sharingService(port: $0) }
         let unique = Array(NSOrderedSet(array: services)).compactMap { $0 as? String }
+        if networkUnreadable {
+            return SecurityCheck(
+                id: "sharing",
+                title: L("Sharing services"),
+                value: unique.isEmpty ? L("Unknown") : unique.joined(separator: ", "),
+                detail: unique.isEmpty
+                    ? L("The network socket table could not be read, so sharing services could not be verified.")
+                    : L("These sharing services answered locally, but the network socket table could not be read. Check General → Sharing for the full picture."),
+                status: .unknown,
+                route: .sharing
+            )
+        }
         if unique.isEmpty {
             return SecurityCheck(id: "sharing", title: L("Sharing services"), value: L("None listening"), detail: L("No Remote Login, Screen Sharing or File Sharing port is open to the network."), status: .good, route: .sharing)
         }
