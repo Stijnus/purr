@@ -6,6 +6,12 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+### Fixed
+
+- The preference-migration self-test no longer creates real
+  `purr.migration.<UUID>.plist` files in Preferences. Legacy empty migration
+  artifacts are also removed on launch and excluded from Maintenance.
+
 ## [1.6.8] - 2026-12-20
 
 ### Fixed

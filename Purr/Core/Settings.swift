@@ -42,14 +42,24 @@ final class AppSettings: ObservableObject {
 
     /// Earlier Fettle builds used the same defaults domain but wrote `fettle.*`
     /// keys. Copy those values to the `purr.*` keys; existing Purr values win.
-    nonisolated static func migrateLegacyDefaultsIfNeeded(_ defaults: UserDefaults) {
+    nonisolated static func migrateLegacyDefaults(in values: [String: Any]) -> [String: Any] {
         let legacyPrefix = "fettle."
         let currentPrefix = "purr."
-        for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix(legacyPrefix) {
+        var migrated = values
+        for (key, value) in values where key.hasPrefix(legacyPrefix) {
             let currentKey = currentPrefix + String(key.dropFirst(legacyPrefix.count))
-            if defaults.object(forKey: currentKey) == nil {
-                defaults.set(value, forKey: currentKey)
+            if migrated[currentKey] == nil {
+                migrated[currentKey] = value
             }
+        }
+        return migrated
+    }
+
+    nonisolated static func migrateLegacyDefaultsIfNeeded(_ defaults: UserDefaults) {
+        let original = defaults.dictionaryRepresentation()
+        let migrated = migrateLegacyDefaults(in: original)
+        for (key, value) in migrated where original[key] == nil {
+            defaults.set(value, forKey: key)
         }
     }
 
@@ -455,13 +465,15 @@ enum AppPaths {
 
     /// Self-test runs used to create temporary UserDefaults suites in the real
     /// preferences folder. macOS kept an empty plist after the test removed its
-    /// domain. Only empty files with this exact UUID domain name are artifacts.
+    /// domain. Only empty files with one of these exact UUID domain names are artifacts.
     static func isLegacySelfTestPreference(_ url: URL) -> Bool {
-        let prefix = "purr.startup-update."
         guard url.pathExtension.lowercased() == "plist" else { return false }
         let stem = url.deletingPathExtension().lastPathComponent
-        guard stem.hasPrefix(prefix) else { return false }
-        return UUID(uuidString: String(stem.dropFirst(prefix.count))) != nil
+        for prefix in ["purr.startup-update.", "purr.migration."] {
+            guard stem.hasPrefix(prefix) else { continue }
+            if UUID(uuidString: String(stem.dropFirst(prefix.count))) != nil { return true }
+        }
+        return false
     }
 
     static func cleanUpLegacySelfTestPreferences() {

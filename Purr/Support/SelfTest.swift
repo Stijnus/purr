@@ -894,22 +894,25 @@ enum SelfTest {
             let fm = FileManager.default
             try fm.createDirectory(at: AppPaths.preferences, withIntermediateDirectories: true)
             let emptyArtifact = AppPaths.preferences.appendingPathComponent("purr.startup-update.\(UUID().uuidString).plist")
+            let migrationArtifact = AppPaths.preferences.appendingPathComponent("purr.migration.\(UUID().uuidString).plist")
             let nonEmptyArtifact = AppPaths.preferences.appendingPathComponent("purr.startup-update.\(UUID().uuidString).plist")
             let nonUUID = AppPaths.preferences.appendingPathComponent("purr.startup-update.keep.plist")
             let ordinary = AppPaths.preferences.appendingPathComponent("com.example.unrelated.plist")
             let emptyData = try PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0)
             let nonEmptyData = try PropertyListSerialization.data(fromPropertyList: ["x": true] as [String: Any], format: .binary, options: 0)
             try emptyData.write(to: emptyArtifact)
+            try emptyData.write(to: migrationArtifact)
             try nonEmptyData.write(to: nonEmptyArtifact)
             try emptyData.write(to: nonUUID)
             try emptyData.write(to: ordinary)
             defer {
-                for url in [emptyArtifact, nonEmptyArtifact, nonUUID, ordinary] {
+                for url in [emptyArtifact, migrationArtifact, nonEmptyArtifact, nonUUID, ordinary] {
                     try? fm.removeItem(at: url)
                 }
             }
             AppPaths.cleanUpLegacySelfTestPreferences()
             try expect(!fm.fileExists(atPath: emptyArtifact.path), "empty legacy self-test artifact was not removed")
+            try expect(!fm.fileExists(atPath: migrationArtifact.path), "migration self-test artifact was not removed")
             try expect(fm.fileExists(atPath: nonEmptyArtifact.path), "non-empty preference was removed")
             try expect(fm.fileExists(atPath: nonUUID.path), "non-UUID preference was removed")
             try expect(fm.fileExists(atPath: ordinary.path), "unrelated preference was removed")
@@ -2222,19 +2225,17 @@ enum SelfTest {
             try fm.createDirectory(at: legacy, withIntermediateDirectories: true)
             try expect(!AppPaths.migrateLegacySupportIfNeeded(legacy: legacy, current: current), "existing Purr folder must not be overwritten")
 
-            let suiteName = "purr.migration.\(UUID().uuidString)"
-            guard let defaults = UserDefaults(suiteName: suiteName) else { throw TestFailure.failed("test defaults unavailable") }
-            defer { defaults.removePersistentDomain(forName: suiteName) }
-            defaults.set("dutch", forKey: "fettle.language")
-            defaults.set("dark", forKey: "fettle.appearance")
-            try MainActor.assumeIsolated {
-                AppSettings.migrateLegacyDefaultsIfNeeded(defaults)
-                try expect(defaults.string(forKey: "purr.language") == "dutch", "legacy language was not migrated")
-                try expect(defaults.string(forKey: "purr.appearance") == "dark", "legacy appearance was not migrated")
-                defaults.set("light", forKey: "fettle.appearance")
-                AppSettings.migrateLegacyDefaultsIfNeeded(defaults)
-                try expect(defaults.string(forKey: "purr.appearance") == "dark", "existing Purr value was overwritten")
-            }
+            let migrated = AppSettings.migrateLegacyDefaults(in: [
+                "fettle.language": "dutch",
+                "fettle.appearance": "dark"
+            ])
+            try expect(migrated["purr.language"] as? String == "dutch", "legacy language was not migrated")
+            try expect(migrated["purr.appearance"] as? String == "dark", "legacy appearance was not migrated")
+            let preserved = AppSettings.migrateLegacyDefaults(in: [
+                "fettle.appearance": "light",
+                "purr.appearance": "dark"
+            ])
+            try expect(preserved["purr.appearance"] as? String == "dark", "existing Purr value was overwritten")
             return "support folder moved without overwrite; defaults copied once"
         }
     }
