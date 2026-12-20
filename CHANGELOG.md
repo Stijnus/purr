@@ -6,6 +6,8 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-20
+
 ### Added
 
 - **Startup update checks for Purr**: every launch now checks Purr's signed release
