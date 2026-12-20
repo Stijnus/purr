@@ -6,6 +6,8 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.6.7] - 2026-12-20
+
 ### Added
 
 - **Select All on every selectable list**: Maintenance's Select All now includes
