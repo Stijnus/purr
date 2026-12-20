@@ -44,7 +44,9 @@ struct OptimizeView: View {
                                 title: snapshot.attentionCount == 1
                                     ? L("1 performance check needs attention")
                                     : L("%d performance checks need attention", snapshot.attentionCount),
-                                message: L("Review the findings below and tick only the optimizations you want Purr to apply. Selections always start empty."),
+                                message: app.settings.autoCleanBrokenStartupAgents
+                                    ? L("Broken personal startup agents are cleaned automatically. Review the other findings and tick only what you want Purr to apply.")
+                                    : L("Review the findings below and tick only the optimizations you want Purr to apply. Selections always start empty."),
                                 tint: Palette.amber
                             )
                         }
@@ -68,7 +70,9 @@ struct OptimizeView: View {
                 EmptyStateView(
                     icon: "speedometer",
                     title: L("Check what is slowing your Mac down."),
-                    message: L("Read-only check across memory pressure, CPU and thermals, Low Power Mode, disk headroom, startup agents and caches. Nothing changes until you confirm."),
+                    message: app.settings.autoCleanBrokenStartupAgents
+                        ? L("Check memory pressure, CPU and thermals, Low Power Mode, disk headroom, startup agents and caches. Broken personal startup agents are cleaned automatically; everything else waits for your confirmation.")
+                        : L("Read-only check across memory pressure, CPU and thermals, Low Power Mode, disk headroom, startup agents and caches. Nothing changes until you confirm."),
                     actionTitle: L("Check performance"),
                     action: { model.startScan() }
                 )

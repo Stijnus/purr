@@ -92,9 +92,9 @@ The name is the promise: a healthy Mac, well looked after, purrs.
 
 | Module | What it does |
 | --- | --- |
-| **Overview** | Disk usage, the live Mac Health strip, last scan and results by module. One read-only **Scan** action, and a clear separation between estimated removable bytes, bytes moved to the Trash and macOS's reported free space. When a scan could not read something, Overview says so and the module shows the skipped path and reason. |
+| **Overview** | Disk usage, the live Mac Health strip, last scan and results by module. One **Scan** action, and a clear separation between estimated removable bytes, bytes moved to the Trash and macOS's reported free space. When a scan could not read something, Overview says so and the module shows the skipped path and reason. |
 | **Disk Cleanup** | User caches, old logs, crash reports, temporary files and the current user's Trash, grouped by category and location. A separate large-file view scans folders you choose. Trash is emptied only through its own confirmed action. |
-| **Optimize (Speed Up & Optimize)** | Checks real laptop bottlenecks — memory pressure and swap, CPU and thermal throttling (including Spotlight/Time Machine activity), Low Power Mode, disk headroom and local Time Machine snapshots, startup agents, caches and uptime — then lets you review and run safe, non-admin optimizations: quit heavy background apps, reversibly disable user LaunchAgents, move caches and broken startup plists to the Trash, and optionally refresh user Quick Look and Directory Service caches. Measures memory and free space before and after. |
+| **Optimize (Speed Up & Optimize)** | Checks real laptop bottlenecks — memory pressure and swap, CPU and thermal throttling (including Spotlight/Time Machine activity), Low Power Mode, disk headroom and local Time Machine snapshots, startup agents, caches and uptime — then lets you review and run safe, non-admin optimizations: quit heavy background apps, reversibly disable user LaunchAgents, move caches and broken startup plists to the Trash, and optionally refresh user Quick Look and Directory Service caches. Verified broken personal LaunchAgents move to the Trash automatically by default (toggle in Settings). Measures memory and free space before and after. |
 | **Maintenance** | Broken user-owned aliases, invalid personal LaunchAgents, broken preference lists and confirmed leftovers from removed apps. Every finding carries evidence; uncertain items stay informational. |
 | **Uninstaller** | Apps from `/Applications`, `~/Applications` and folders you add. Associated files are matched by exact bundle identifier only, including the `SDMHelpData` and Adobe AIR `ELS` leftover roots. Shared containers are excluded. A separate leftover scan covers apps that were already removed. |
 | **App Updater** | Reads the update feed each app publishes (Sparkle appcast) and recognises App Store and Apple apps. Shows current and latest versions, source, release date, update size and release notes, with a **Review** sheet to choose which updates to open. Purr never downloads or runs an installer. |
@@ -177,10 +177,17 @@ final step always belongs to the vendor, the App Store or Software Update.
 
 ## Settings
 
-Everything here is local, reversible and off by default when it could get in your way.
+Everything here is local and reversible. Options that could get in your way
+default to off; the narrow cleanup of verified broken personal LaunchAgents
+defaults on and can be turned off.
 
 - A persistent ignore list, live monitoring on/off with a sample interval, and
   seven-day numeric activity history.
+- **Clean up broken startup agents automatically** (on by default): during a
+  scan, only verified broken personal LaunchAgents directly inside
+  `~/Library/LaunchAgents` move to the Trash. The definition is re-verified
+  right before it is moved. Active agents, system daemons, ignored items,
+  unreadable definitions and programs on disconnected volumes stay untouched.
 - Menu bar visibility and CPU percentage, background mode, and Open at Login through
   the supported macOS login-item API.
 - Opt-in cleanup and Trash reminders at 3/7/14/30-day intervals, with a 2 GB default.
@@ -193,7 +200,11 @@ Everything here is local, reversible and off by default when it could get in you
 ## Safety model
 
 - Scans only read metadata — names, sizes, dates. Contents are never uploaded.
-- Selections start empty. Every change is shown and confirmed first.
+- Selections start empty. Every change is shown and confirmed first, except
+  verified broken personal LaunchAgents: those move to the Trash automatically
+  by default (restorable from the Trash, and the setting can be turned off).
+  They are re-verified immediately before the move; active jobs, ambiguous
+  definitions and programs on disconnected volumes are never auto-cleaned.
 - Ordinary cleanup and app removal use the Trash. Emptying the Trash and Permanent
   Delete are separate confirmed actions.
 - Each item is rechecked immediately before acting; changed, missing or out-of-scope
@@ -214,7 +225,7 @@ Everything here is local, reversible and off by default when it could get in you
 1. Download the latest **`Purr-<version>.dmg`** from
    [Releases](https://github.com/Stijnus/purr/releases/latest).
 2. Open it and drag **Purr** into **Applications**.
-3. Launch it. The first scan is read-only; nothing is selected until you review it.
+3. Launch it. The first scan checks this Mac; apart from the default-on automatic cleanup of verified broken personal LaunchAgents, nothing changes until you review and confirm it.
 
 The release build is signed ad hoc, not notarised, so Gatekeeper asks once. If macOS
 blocks the app, right-click it → **Open**, or run:

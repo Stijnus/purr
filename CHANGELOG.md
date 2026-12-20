@@ -6,6 +6,28 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-20
+
+### Added
+
+- **Clean up broken startup agents automatically** (on by default): Optimize and
+  Maintenance now move verified broken personal LaunchAgents — definitions with
+  no valid Label or usable program directly inside `~/Library/LaunchAgents` —
+  to the Trash during a scan, unload them first and record the automatic
+  cleanup in history. Each definition is re-verified right before acting.
+  Active agents, system daemons, ignored items, symlinks, unreadable or
+  ambiguous definitions and programs on disconnected volumes stay untouched.
+  The toggle is in Settings → General.
+
+### Fixed
+
+- The scan, Settings and Help screens now say when verified broken startup
+  agents are moved automatically, instead of promising that every change waits
+  for confirmation.
+- Automatic startup cleanup re-verifies the definition immediately before
+  acting, skips loaded agents, and leaves ambiguous or disconnected-volume
+  paths for review.
+
 ## [1.6.3] - 2026-12-15
 
 ### Changed
@@ -80,6 +102,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.6.4]: https://github.com/Stijnus/purr/releases/tag/v1.6.4
 [1.6.3]: https://github.com/Stijnus/purr/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Stijnus/purr/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Stijnus/purr/releases/tag/v1.6.1

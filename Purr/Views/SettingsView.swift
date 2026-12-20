@@ -140,7 +140,7 @@ struct SettingsView: View {
 
     private var general: some View {
         VStack(alignment: .leading, spacing: 18) {
-            settingsTitle(L("General"), L("Appearance, language and scan limits."))
+            settingsTitle(L("General"), L("Appearance, language, scan limits and automatic cleanup."))
             settingsCard {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
@@ -219,12 +219,25 @@ struct SettingsView: View {
                 }
             }
             settingsCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    settingsToggle(
+                        title: L("Clean up broken startup agents automatically"),
+                        subtitle: L("Moves personal LaunchAgents with no valid label or working program to the Trash during a scan. Unreadable definitions are left for review. Restore anything you need from the Trash."),
+                        isOn: $settings.autoCleanBrokenStartupAgents
+                    )
+                    Text(L("Only files directly inside ~/Library/LaunchAgents are affected. Active agents, system daemons and ignored items are never touched."))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            settingsCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L("Local only")).font(.system(size: 12, weight: .semibold))
                     Text(L("Purr has no account and sends no scan data anywhere. Update checks contact only Purr's own release feed and, when you run App Updater, each app's own update feed."))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 14) {
-                        Label(L("Read-only scans"), systemImage: "eye")
+                        Label(L("Local scans"), systemImage: "eye")
                         Label(L("No admin password"), systemImage: "lock")
                         Label(L("Trash first"), systemImage: "trash")
                     }
@@ -743,7 +756,7 @@ struct SettingsView: View {
             settingsCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L("How Purr works")).font(.system(size: 12, weight: .semibold))
-                    Text(L("Purr keeps scans on your Mac, starts with nothing selected, and asks before every change. Mac Health adds live readings and a menu bar popover; Quit Selected Apps only asks apps to quit."))
+                    Text(L("Purr keeps scans on your Mac. Apart from verified broken personal LaunchAgents cleaned automatically when enabled, changes wait for your confirmation. Mac Health adds live readings and a menu bar popover; Quit Selected Apps only asks apps to quit."))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(L("Purr is an original, independent utility for keeping your Mac in good shape."))
                         .font(.system(size: 9.5)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)

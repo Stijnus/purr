@@ -92,7 +92,9 @@ struct MaintenanceView: View {
                     InfoNote(
                         icon: "shield.lefthalf.filled",
                         title: L("Repair covers your broken aliases, damaged preferences, invalid personal LaunchAgents and confirmed leftovers."),
-                        message: L("System files, live preferences and security settings are never changed.")
+                        message: app.settings.autoCleanBrokenStartupAgents
+                            ? L("Verified broken personal startup agents move to the Trash automatically during a scan. Everything else waits for your confirmation.")
+                            : L("System files, live preferences and security settings are never changed.")
                     )
                     .padding(.horizontal, Layout.horizontalPadding)
                     .contentColumn()
@@ -125,7 +127,9 @@ struct MaintenanceView: View {
                 EmptyStateView(
                     icon: "wrench.and.screwdriver",
                     title: L("Check for broken aliases, damaged preferences, invalid startup agents and confirmed leftovers."),
-                    message: L("Scans are read-only. Nothing is selected until you choose a finding to repair."),
+                    message: app.settings.autoCleanBrokenStartupAgents
+                        ? L("Verified broken personal startup agents are cleaned up automatically. Other findings wait for you to select them for repair.")
+                        : L("Scans are read-only. Nothing is selected until you choose a finding to repair."),
                     actionTitle: L("Run maintenance check"),
                     action: { model.startScan() }
                 )

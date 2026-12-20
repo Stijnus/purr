@@ -1390,6 +1390,193 @@ enum SelfTest {
             return "deduplication, ignore list, Trash separation and safe selection guards verified"
         }
 
+        runner.test("automatic startup cleanup only moves verified broken personal LaunchAgents") {
+            let fm = FileManager.default
+            let root = AppPaths.launchAgents
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            let stamp = UUID().uuidString
+            let badURL = root.appendingPathComponent("com.purr.auto.\(stamp).plist")
+            let ignoredURL = root.appendingPathComponent("com.purr.auto.ignored.\(stamp).plist")
+            let linkURL = root.appendingPathComponent("com.purr.auto.link.\(stamp).plist")
+            let outsideURL = paths.home.appendingPathComponent("Documents/com.purr.auto.outside.\(stamp).plist")
+            let validURL = root.appendingPathComponent("com.purr.auto.valid.\(stamp).plist")
+            let bundleURL = root.appendingPathComponent("com.purr.auto.bundle.\(stamp).plist")
+            let relativeURL = root.appendingPathComponent("com.purr.auto.relative.\(stamp).plist")
+            let externalURL = root.appendingPathComponent("com.purr.auto.external.\(stamp).plist")
+            let missingURL = root.appendingPathComponent("com.purr.auto.missing.\(stamp).plist")
+            let zeroURL = root.appendingPathComponent("com.purr.auto.zero.\(stamp).plist")
+            let activeURL = root.appendingPathComponent("com.purr.auto.active.\(stamp).plist")
+            let emptyPlist = try PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .xml, options: 0)
+            let validPlist = try PropertyListSerialization.data(fromPropertyList: [
+                "Label": "com.purr.auto.valid.\(stamp)",
+                "Program": "/bin/ls"
+            ], format: .xml, options: 0)
+            let bundlePlist = try PropertyListSerialization.data(fromPropertyList: [
+                "Label": "com.purr.auto.bundle.\(stamp)",
+                "BundleProgram": "Contents/MacOS/Helper"
+            ], format: .xml, options: 0)
+            let relativePlist = try PropertyListSerialization.data(fromPropertyList: [
+                "Label": "com.purr.auto.relative.\(stamp)",
+                "ProgramArguments": ["purr-auto-relative-command"]
+            ], format: .xml, options: 0)
+            let externalPlist = try PropertyListSerialization.data(fromPropertyList: [
+                "Label": "com.purr.auto.external.\(stamp)",
+                "Program": "/Volumes/PurrAutoTestMissing/bin/helper"
+            ], format: .xml, options: 0)
+            let missingPlist = try PropertyListSerialization.data(fromPropertyList: [
+                "Label": "com.purr.auto.missing.\(stamp)",
+                "Program": paths.home.appendingPathComponent("Documents/purr-auto-missing-\(stamp)").path
+            ], format: .xml, options: 0)
+            let activePlist = try PropertyListSerialization.data(fromPropertyList: [
+                "Label": "com.purr.auto.active.\(stamp)",
+                "Program": paths.home.appendingPathComponent("Documents/purr-auto-active-missing-\(stamp)").path
+            ], format: .xml, options: 0)
+            try emptyPlist.write(to: badURL)
+            try emptyPlist.write(to: ignoredURL)
+            try emptyPlist.write(to: outsideURL)
+            try validPlist.write(to: validURL)
+            try bundlePlist.write(to: bundleURL)
+            try relativePlist.write(to: relativeURL)
+            try externalPlist.write(to: externalURL)
+            try missingPlist.write(to: missingURL)
+            try Data().write(to: zeroURL)
+            try activePlist.write(to: activeURL)
+            try fm.createSymbolicLink(atPath: linkURL.path, withDestinationPath: outsideURL.path)
+            defer {
+                for url in [badURL, ignoredURL, linkURL, outsideURL, validURL, bundleURL, relativeURL, externalURL, missingURL, zeroURL, activeURL] {
+                    try? fm.removeItem(at: url)
+                }
+            }
+            guard let badFP = FileSafety.fingerprint(of: badURL),
+                  let ignoredFP = FileSafety.fingerprint(of: ignoredURL),
+                  let linkFP = FileSafety.fingerprint(of: linkURL),
+                  let outsideFP = FileSafety.fingerprint(of: outsideURL),
+                  let validFP = FileSafety.fingerprint(of: validURL),
+                  let bundleFP = FileSafety.fingerprint(of: bundleURL),
+                  let relativeFP = FileSafety.fingerprint(of: relativeURL),
+                  let externalFP = FileSafety.fingerprint(of: externalURL),
+                  let activeFP = FileSafety.fingerprint(of: activeURL)
+            else { throw TestFailure.failed("could not fingerprint auto-clean fixtures") }
+            let bad = ScanItem.make(url: badURL, category: .invalidLaunchAgent, size: badFP.size, fingerprint: badFP, location: "LaunchAgents", scope: .maintenance)
+            let ignored = ScanItem.make(url: ignoredURL, category: .invalidLaunchAgent, size: ignoredFP.size, fingerprint: ignoredFP, location: "LaunchAgents", scope: .maintenance)
+            let link = ScanItem.make(url: linkURL, category: .invalidLaunchAgent, size: linkFP.size, fingerprint: linkFP, location: "LaunchAgents", scope: .maintenance)
+            let outside = ScanItem.make(url: outsideURL, category: .invalidLaunchAgent, size: outsideFP.size, fingerprint: outsideFP, location: "Documents", scope: .maintenance)
+            let valid = ScanItem.make(url: validURL, category: .invalidLaunchAgent, size: validFP.size, fingerprint: validFP, location: "LaunchAgents", scope: .maintenance)
+            let bundle = ScanItem.make(url: bundleURL, category: .invalidLaunchAgent, size: bundleFP.size, fingerprint: bundleFP, location: "LaunchAgents", scope: .maintenance)
+            let relative = ScanItem.make(url: relativeURL, category: .invalidLaunchAgent, size: relativeFP.size, fingerprint: relativeFP, location: "LaunchAgents", scope: .maintenance)
+            let external = ScanItem.make(url: externalURL, category: .invalidLaunchAgent, size: externalFP.size, fingerprint: externalFP, location: "LaunchAgents", scope: .maintenance)
+            let active = ScanItem.make(url: activeURL, category: .invalidLaunchAgent, size: activeFP.size, fingerprint: activeFP, location: "LaunchAgents", scope: .maintenance)
+            let informational = ScanItem.make(url: badURL, category: .invalidLaunchAgent, size: badFP.size, fingerprint: badFP, location: "LaunchAgents", informational: true, scope: .maintenance)
+            let protected = ScanItem.make(url: badURL, category: .invalidLaunchAgent, size: badFP.size, fingerprint: badFP, location: "LaunchAgents", isProtected: true, scope: .maintenance)
+
+            let filtered = StartupAgentAutoCleanup.candidates(
+                from: [bad, ignored, link, outside, valid, bundle, relative, external, informational, protected],
+                ignoreList: [ignoredURL.path]
+            )
+            try expect(filtered.map(\.path) == [badURL.path], "auto-clean policy accepted a non-qualifying item: \(filtered.map(\.path))")
+            try expect(StartupAgentAutoCleanup.isDefinitelyInvalid(at: missingURL), "a missing local program should still prove an agent broken")
+            try expect(!StartupAgentAutoCleanup.isDefinitelyInvalid(at: zeroURL), "an unreadable empty plist must stay for review")
+
+            // A loaded label or a cancelled scan must leave the plist alone.
+            let activeOutcome = StartupAgentAutoCleanup.clean([active], ignoreList: [], isLoaded: { _ in true })
+            try expect(activeOutcome.successCount == 0 && fm.fileExists(atPath: activeURL.path), "an active startup agent was cleaned")
+            let cancelledOutcome = StartupAgentAutoCleanup.clean([bad], ignoreList: [], shouldContinue: { false })
+            try expect(cancelledOutcome.successCount == 0 && fm.fileExists(atPath: badURL.path), "automatic cleanup ignored cancellation")
+
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                try expect(settings.autoCleanBrokenStartupAgents, "automatic broken-startup cleanup should be on by default")
+                let ignore = IgnoreListStore()
+                let history = HistoryStore()
+                let health = HealthModel(settings: settings, cleanupHistory: history, activity: HealthHistoryStore())
+                let model = OptimizeModel(settings: settings, ignoreList: ignore, history: history, health: health)
+                let snapshot = OptimizeSnapshot(
+                    scannedAt: Date(),
+                    duration: 0,
+                    checks: [],
+                    heavyApps: [],
+                    startupAgents: [],
+                    cleanupItems: [bad, ignored, link, outside, valid, bundle, relative, external, informational, protected],
+                    trashBytes: 0,
+                    trashCount: 0,
+                    localSnapshotCount: 0,
+                    systemTasks: [],
+                    skipped: [],
+                    notes: [],
+                    healthReading: nil
+                )
+                model.snapshot = snapshot
+                runOnMainActor { await model.cleanBrokenStartupAgentsAutomatically(ignoreList: [ignoredURL.path]) }
+                let remaining = Set(model.snapshot?.cleanupItems.map(\.path) ?? [])
+                try expect(!fm.fileExists(atPath: badURL.path), "verified broken LaunchAgent was not moved")
+                try expect(fm.fileExists(atPath: validURL.path), "valid LaunchAgent was touched")
+                try expect(!remaining.contains(badURL.path), "cleaned item remained in the Optimize report")
+                try expect(remaining.contains(ignoredURL.path), "ignored LaunchAgent was removed from the Optimize report")
+                try expect(remaining.contains(linkURL.path), "symlinked LaunchAgent was removed from the Optimize report")
+                try expect(remaining.contains(outsideURL.path), "outside LaunchAgent was removed from the Optimize report")
+                try expect(model.snapshot?.notes.contains(L("1 broken startup agent was moved to the Trash automatically.")) == true, "automatic cleanup result was not explained")
+                try expect(model.history.events.first?.action == "Automatic startup cleanup", "automatic cleanup was not recorded in history")
+                try expect(model.history.events.first?.itemCount == 1, "automatic cleanup history count is wrong")
+
+                // Maintenance runs the same narrow policy and finishes the
+                // automatic step inside its scan lifecycle.
+                let maintenanceURL = root.appendingPathComponent("com.purr.auto.maintenance.\(stamp).plist")
+                try emptyPlist.write(to: maintenanceURL)
+                defer { try? fm.removeItem(at: maintenanceURL) }
+                guard let maintenanceFP = FileSafety.fingerprint(of: maintenanceURL) else {
+                    throw TestFailure.failed("could not fingerprint Maintenance cleanup fixture")
+                }
+                let maintenanceItem = ScanItem.make(
+                    url: maintenanceURL,
+                    category: .invalidLaunchAgent,
+                    size: maintenanceFP.size,
+                    fingerprint: maintenanceFP,
+                    location: "LaunchAgents",
+                    scope: .maintenance
+                )
+                let maintenance = MaintenanceModel(settings: settings, ignoreList: ignore, history: history)
+                let maintenanceReport = ScanReport(
+                    scannedAt: Date().addingTimeInterval(0.5),
+                    items: [maintenanceItem],
+                    skipped: []
+                )
+                maintenance.report = maintenanceReport
+                let maintenanceHistoryCount = history.events.count
+                runOnMainActor { await maintenance.didFinishScan(maintenanceReport) }
+                try expect(!fm.fileExists(atPath: maintenanceURL.path), "Maintenance did not clean its verified broken LaunchAgent")
+                try expect(maintenance.report?.items.isEmpty == true, "Maintenance cleanup finding stayed in the report")
+                try expect(history.events.count == maintenanceHistoryCount + 1, "Maintenance automatic cleanup was not recorded in history")
+                try expect(history.events.first?.action == "Automatic startup cleanup", "Maintenance automatic cleanup history action is wrong")
+
+                // A concurrent module may already have moved an agent after this
+                // scan read it. The stale finding must disappear without a
+                // second history event or a false failure.
+                let staleURL = root.appendingPathComponent("com.purr.auto.stale.\(stamp).plist")
+                let staleFP = FileFingerprint(size: Int64(emptyPlist.count), modified: nil, isDirectory: false)
+                let stale = ScanItem.make(url: staleURL, category: .invalidLaunchAgent, size: staleFP.size, fingerprint: staleFP, location: "LaunchAgents", scope: .maintenance)
+                let historyCount = model.history.events.count
+                model.snapshot = OptimizeSnapshot(
+                    scannedAt: Date().addingTimeInterval(1),
+                    duration: 0,
+                    checks: [],
+                    heavyApps: [],
+                    startupAgents: [],
+                    cleanupItems: [stale],
+                    trashBytes: 0,
+                    trashCount: 0,
+                    localSnapshotCount: 0,
+                    systemTasks: [],
+                    skipped: [],
+                    notes: [],
+                    healthReading: nil
+                )
+                runOnMainActor { await model.cleanBrokenStartupAgentsAutomatically(ignoreList: []) }
+                try expect(model.snapshot?.cleanupItems.isEmpty == true, "stale vanished agent remained in the report")
+                try expect(model.history.events.count == historyCount, "stale vanished agent created a history event")
+            }
+            return "only the verified broken personal agent moved; informational, protected, ignored, symlinked and outside items stayed"
+        }
+
         runner.test("self-updater verifies checksums, bundle identity, in-place guards and atomic swap") {
             let fm = FileManager.default
             let sandbox = paths.home.appendingPathComponent("self-update-test-\(UUID().uuidString)", isDirectory: true)
@@ -1742,6 +1929,19 @@ func runAsync<T>(_ operation: @escaping () async -> T) -> T {
     let semaphore = DispatchSemaphore(value: 0)
     let box = AsyncBox<T>()
     Task {
+        box.value = await operation()
+        semaphore.signal()
+    }
+    while semaphore.wait(timeout: .now() + 0.02) == .timedOut {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    return box.value!
+}
+
+func runOnMainActor<T>(_ operation: @escaping @MainActor () async -> T) -> T {
+    let semaphore = DispatchSemaphore(value: 0)
+    let box = AsyncBox<T>()
+    Task { @MainActor in
         box.value = await operation()
         semaphore.signal()
     }

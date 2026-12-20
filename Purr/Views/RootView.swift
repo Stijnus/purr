@@ -446,7 +446,7 @@ struct AboutView: View {
                     .font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
             VStack(alignment: .leading, spacing: 8) {
-                bullet("lock.shield.fill", L("Purr keeps scans on your Mac, starts with nothing selected, and asks before every change."))
+                bullet("lock.shield.fill", L("Purr keeps scans on your Mac. Apart from verified broken personal LaunchAgents cleaned automatically when enabled, changes wait for your confirmation."))
                 bullet("waveform.path.ecg", L("Mac Health shows live CPU, memory, disk, battery and network readings, with a menu bar popover for quick actions."))
                 bullet("arrow.triangle.2.circlepath", L("App Updater reads each app's own update feed and opens the vendor's page; Purr never installs an update itself."))
                 bullet("internaldrive.fill", L("Scans only read file names, sizes and dates. No file contents are uploaded."))
@@ -498,7 +498,7 @@ struct HelpView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    helpSection(icon: "shield.lefthalf.filled", title: L("Every destructive action shows what will change, asks for confirmation, and rechecks each path right before acting. Items that changed are skipped."))
+                    helpSection(icon: "shield.lefthalf.filled", title: L("Destructive actions show what will change, ask for confirmation, and recheck each path right before acting. The exception is verified broken personal LaunchAgents: with automatic startup cleanup on, they move to the Trash during a scan and can be restored from it."))
                     helpSection(icon: "trash", title: L("Routine cleanup and app removal use the Trash. Emptying the Trash and Permanent Delete are separate, explicit actions."))
                     helpSection(icon: "lock", title: L("Purr never asks for an administrator password and never bypasses macOS privacy protections."))
                     helpSection(icon: "waveform.path.ecg", title: L("Mac Health reads live values from Apple-supported interfaces. Quit Selected Apps asks apps to quit; it never forces a system-wide purge. The Accessibility check is opt-in and used only for the responsiveness check."))

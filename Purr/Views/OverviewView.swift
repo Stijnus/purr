@@ -62,7 +62,7 @@ struct OverviewView: View {
             Spacer()
             HStack(spacing: 6) {
                 Pill(text: L("Local only"), icon: "lock.fill", tint: Palette.accent)
-                Pill(text: L("Read-only"), icon: "eye", tint: Palette.blue)
+                Pill(text: L("Trash first"), icon: "trash", tint: Palette.blue)
             }
             .padding(.top, 8)
         }

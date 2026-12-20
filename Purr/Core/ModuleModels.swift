@@ -123,13 +123,16 @@ class BaseScanModel: ObservableObject {
         report = final
         settings.lastScan = final.scannedAt
         selectedIDs = []
+        // Let a module finish any narrowly automatic follow-up work before the
+        // scan counts as complete. Optimize does the same inside its own scan.
+        await didFinishScan(final)
+        guard flag === cancelFlag, !flag.isCancelled else { return }
         isScanning = false
         progress = 1
         phase = L("Scan complete")
-        didFinishScan(final)
     }
 
-    func didFinishScan(_ report: ScanReport) {}
+    func didFinishScan(_ report: ScanReport) async {}
 
     func cancel() {
         guard isScanning else { return }
@@ -430,6 +433,102 @@ final class MaintenanceModel: BaseScanModel {
                 progress: progress,
                 cancelled: cancelled
             )
+        }
+    }
+
+    override func didFinishScan(_ report: ScanReport) async {
+        guard settings.autoCleanBrokenStartupAgents else { return }
+        let flag = cancelFlag
+        discardVanishedInvalidAgents()
+        let ignore = ignoreList.paths
+        let candidates = StartupAgentAutoCleanup.candidates(from: self.report?.items ?? report.items, ignoreList: ignore)
+        guard !candidates.isEmpty else { return }
+        let outcome = await Task.detached(priority: .userInitiated) {
+            StartupAgentAutoCleanup.clean(
+                candidates,
+                ignoreList: ignore,
+                shouldContinue: { !flag.isCancelled }
+            )
+        }.value
+        // A newer scan owns the report now. If this report is still current,
+        // apply whatever was already moved, even if the user cancelled the
+        // remainder of the cleanup.
+        guard self.report?.scannedAt == report.scannedAt else { return }
+        applyAutomaticStartupCleanup(outcome, candidates: candidates)
+    }
+
+    /// Optimize and Maintenance run together in a global scan. Drop findings
+    /// whose file the other module already moved while this scan was finishing.
+    private func discardVanishedInvalidAgents() {
+        guard var current = report else { return }
+        let vanishedIDs = Set(current.items.filter { item in
+            item.category == .invalidLaunchAgent && item.scope == .maintenance
+                && !FileSafety.existsIncludingSymlink(item.url)
+        }.map(\.id))
+        guard !vanishedIDs.isEmpty else { return }
+        current.items.removeAll { vanishedIDs.contains($0.id) }
+        report = current
+        selectedIDs.subtract(vanishedIDs)
+    }
+
+    /// Removes auto-cleaned broken agents from the report after the narrow
+    /// policy in `StartupAgentAutoCleanup` has moved them to the Trash.
+    private func applyAutomaticStartupCleanup(_ outcome: OperationOutcome, candidates: [ScanItem]) {
+        guard var current = report else { return }
+        // A concurrent Optimize scan may have moved a candidate first. Treat
+        // anything no longer on disk as handled, without claiming its move.
+        let gonePaths = Set(candidates.filter { !FileSafety.existsIncludingSymlink($0.url) }.map(\.path))
+        guard !gonePaths.isEmpty else {
+            if outcome.failureCount > 0 {
+                toast(L("Some broken startup agents could not be moved to the Trash."))
+            }
+            return
+        }
+        let removedIDs = Set(current.items.filter { gonePaths.contains($0.path) }.map(\.id))
+        current.items.removeAll { gonePaths.contains($0.path) }
+
+        let moved = outcome.results.filter { $0.success && gonePaths.contains($0.path) }
+        guard !moved.isEmpty else {
+            report = current
+            selectedIDs.subtract(removedIDs)
+            let remainingFailure = outcome.results.contains { result in
+                !result.success && !result.skipped && FileSafety.existsIncludingSymlink(URL(fileURLWithPath: result.path))
+            }
+            if remainingFailure {
+                toast(L("Some broken startup agents could not be moved to the Trash."))
+            }
+            return
+        }
+
+        let message = moved.count == 1
+            ? L("1 broken startup agent was moved to the Trash automatically.")
+            : L("%d broken startup agents were moved to the Trash automatically.", moved.count)
+        let movedBytes = moved.reduce(Int64(0)) { $0 + $1.bytes }
+        let movedOutcome = OperationOutcome(
+            title: L("Automatic startup cleanup"),
+            message: message,
+            results: moved,
+            bytes: movedBytes
+        )
+        current.notes.append(message)
+        report = current
+        selectedIDs.subtract(removedIDs)
+        history.record(
+            module: module,
+            actionKey: "Automatic startup cleanup",
+            outcome: movedOutcome,
+            detail: L("%d items", moved.count),
+            movedToTrash: true
+        )
+        toast(moved.count == 1
+            ? L("Moved 1 broken startup agent to the Trash.")
+            : L("Moved %d broken startup agents to the Trash.", moved.count))
+
+        let remainingFailure = outcome.results.contains { result in
+            !result.success && !result.skipped && FileSafety.existsIncludingSymlink(URL(fileURLWithPath: result.path))
+        }
+        if remainingFailure {
+            toast(L("Some broken startup agents could not be moved to the Trash."))
         }
     }
 

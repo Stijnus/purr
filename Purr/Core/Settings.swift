@@ -122,6 +122,9 @@ final class AppSettings: ObservableObject {
     @Published var autoCheckAppUpdates: Bool { didSet { defaults.set(autoCheckAppUpdates, forKey: Keys.autoCheckAppUpdates) } }
     @Published var appUpdatesInGlobalScan: Bool { didSet { defaults.set(appUpdatesInGlobalScan, forKey: Keys.appUpdatesInGlobalScan) } }
     @Published var lastScan: Date? { didSet { defaults.set(lastScan, forKey: Keys.lastScan) } }
+    /// Broken personal LaunchAgents are the one cleanup class Purr may apply
+    /// without a click: they cannot start, and Trash keeps the file restorable.
+    @Published var autoCleanBrokenStartupAgents: Bool { didSet { defaults.set(autoCleanBrokenStartupAgents, forKey: Keys.autoCleanBrokenStartupAgents) } }
 
     // Mac health and menu bar
     @Published var healthMonitoring: Bool { didSet { defaults.set(healthMonitoring, forKey: Keys.healthMonitoring) } }
@@ -160,6 +163,7 @@ final class AppSettings: ObservableObject {
         static let autoCheckAppUpdates = "purr.autoCheckAppUpdates"
         static let appUpdatesInGlobalScan = "purr.appUpdatesInGlobalScan"
         static let lastScan = "purr.lastScan"
+        static let autoCleanBrokenStartupAgents = "purr.autoCleanBrokenStartupAgents"
         static let healthMonitoring = "purr.healthMonitoring"
         static let sampleIntervalSeconds = "purr.sampleIntervalSeconds"
         static let activityHistoryEnabled = "purr.activityHistoryEnabled"
@@ -197,6 +201,7 @@ final class AppSettings: ObservableObject {
         autoCheckAppUpdates = false
         appUpdatesInGlobalScan = false
         lastScan = nil
+        autoCleanBrokenStartupAgents = true
         healthMonitoring = true
         sampleIntervalSeconds = 3
         activityHistoryEnabled = true
@@ -234,6 +239,7 @@ final class AppSettings: ObservableObject {
         autoCheckAppUpdates = defaults.object(forKey: Keys.autoCheckAppUpdates) as? Bool ?? false
         appUpdatesInGlobalScan = defaults.object(forKey: Keys.appUpdatesInGlobalScan) as? Bool ?? false
         lastScan = defaults.object(forKey: Keys.lastScan) as? Date
+        autoCleanBrokenStartupAgents = defaults.object(forKey: Keys.autoCleanBrokenStartupAgents) as? Bool ?? true
         healthMonitoring = defaults.object(forKey: Keys.healthMonitoring) as? Bool ?? true
         sampleIntervalSeconds = defaults.object(forKey: Keys.sampleIntervalSeconds) as? Int ?? 3
         activityHistoryEnabled = defaults.object(forKey: Keys.activityHistoryEnabled) as? Bool ?? true

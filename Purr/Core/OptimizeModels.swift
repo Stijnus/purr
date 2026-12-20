@@ -193,6 +193,127 @@ struct OptimizeOutcome: Identifiable, Sendable {
     var failureCount: Int { results.filter { !$0.success && !$0.skipped }.count }
 }
 
+// MARK: - Safe automatic cleanup for broken personal LaunchAgents
+
+/// A deliberately narrow, testable policy for the one cleanup class Purr may
+/// apply without a click. Only a non-informational personal LaunchAgent that
+/// the scanner proved cannot start, is a regular direct child of
+/// `~/Library/LaunchAgents`, and still matches its scan fingerprint qualifies.
+/// Active agents, app-owned paths, system daemons and ignored files never do.
+enum StartupAgentAutoCleanup {
+    static func candidates(from items: [ScanItem], ignoreList: [String]) -> [ScanItem] {
+        let root = FileSafety.canonicalPath(AppPaths.launchAgents.path)
+        return items.filter { item in
+            guard item.category == .invalidLaunchAgent,
+                  item.scope == .maintenance,
+                  !item.isInformational,
+                  !item.isProtected,
+                  item.url.pathExtension.lowercased() == "plist",
+                  !FileSafety.isSymbolicLink(item.url)
+            else { return false }
+            let parent = FileSafety.canonicalPath(item.url.deletingLastPathComponent().path)
+            guard parent == root else { return false }
+            guard FileSafety.validate(item, scope: .maintenance, ignoreList: ignoreList) == nil else { return false }
+            // Re-read the definition instead of trusting the scan verdict: a
+            // program on an unmounted volume or an app-bundle-relative
+            // BundleProgram is not proof that the agent is broken.
+            return isDefinitelyInvalid(at: item.url)
+        }
+    }
+
+    /// Re-evaluates the narrow "cannot start" verdict right before automatic
+    /// action. Anything ambiguous stays for manual review.
+    static func isDefinitelyInvalid(at url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url),
+              let parsed = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let plist = parsed as? [String: Any]
+        else { return false }
+        let label = (plist["Label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if label.isEmpty { return true }
+        // SMAppService agents may locate their executable relative to an app
+        // bundle. Without the bundle we cannot prove the path is missing.
+        if let bundleProgram = plist["BundleProgram"] as? String,
+           !bundleProgram.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return false
+        }
+        let program = (plist["Program"] as? String)
+            ?? ((plist["ProgramArguments"] as? [String])?.first)
+        guard let program, !program.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return true
+        }
+        let expanded = (program as NSString).expandingTildeInPath
+        // A relative ProgramArguments path is resolved through the standard
+        // executable search path, so its absence is not proof of breakage.
+        guard expanded.hasPrefix("/") else { return false }
+        let resolved = URL(fileURLWithPath: expanded).standardizedFileURL.path
+        if FileManager.default.fileExists(atPath: resolved) { return false }
+        // A missing path below a volume or network mount may simply mean that
+        // the volume is disconnected. Leave it in the report for review.
+        for root in ["/Volumes", "/Network", "/net"]
+        where resolved == root || resolved.hasPrefix(root + "/") {
+            return false
+        }
+        // Only clean up a missing program on the startup volume's ordinary
+        // install locations. An unfamiliar mount point cannot tell us whether
+        // its volume is simply disconnected.
+        let canonical = FileSafety.canonicalPath(resolved)
+        let trustedRoots = ["/Applications", "/Library", "/System", "/usr", "/bin", "/sbin", "/opt", "/private", "/Users"]
+        guard trustedRoots.contains(where: { canonical == $0 || canonical.hasPrefix($0 + "/") }) else {
+            return false
+        }
+        // An app that is reinstalling and still has its bundle on disk owns
+        // this missing path. The scanner treats it as informational already;
+        // recheck here in case the bundle reappeared after the scan.
+        if let bundle = MaintenanceScanner.enclosingAppBundle(resolved),
+           FileManager.default.fileExists(atPath: bundle.path) {
+            return false
+        }
+        return true
+    }
+
+    /// Active jobs and a job registered from another plist with the same label
+    /// are never touched. `bootout` takes a label, not a path, so an active
+    /// label must stop the automatic path completely.
+    static func isLoadedUserAgent(at url: URL) -> Bool {
+        guard ProcessInfo.processInfo.environment["PURR_HOME"] == nil else { return false }
+        guard let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let label = (plist["Label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !label.isEmpty
+        else { return false }
+        return LoginItemsScanner.launchctlLoaded(label: label)
+    }
+
+    /// Best-effort unload first, as the manual Optimize path does, then move
+    /// only candidates that still pass every check to the Trash. Trash keeps
+    /// them restorable.
+    static func clean(
+        _ candidates: [ScanItem],
+        ignoreList: [String],
+        isLoaded: @escaping @Sendable (URL) -> Bool = { StartupAgentAutoCleanup.isLoadedUserAgent(at: $0) },
+        shouldContinue: @escaping @Sendable () -> Bool = { true }
+    ) -> OperationOutcome {
+        var eligible: [ScanItem] = []
+        for item in candidates {
+            guard shouldContinue() else { break }
+            guard !FileSafety.isSymbolicLink(item.url),
+                  FileSafety.validate(item, scope: .maintenance, ignoreList: ignoreList) == nil,
+                  isDefinitelyInvalid(at: item.url),
+                  !isLoaded(item.url)
+            else { continue }
+            eligible.append(item)
+        }
+        var prepared: [ScanItem] = []
+        for item in eligible {
+            guard shouldContinue() else { break }
+            guard FileSafety.validate(item, scope: .maintenance, ignoreList: ignoreList) == nil else { continue }
+            LoginItemsScanner.unloadUserLaunchAgent(at: item.url)
+            prepared.append(item)
+        }
+        return FileSafety.moveToTrash(prepared, scope: .maintenance, ignoreList: ignoreList)
+    }
+}
+
 // MARK: - Model
 
 @MainActor
@@ -288,9 +409,112 @@ final class OptimizeModel: ObservableObject {
         settings.lastScan = result.scannedAt
         // Selections always start empty.
         deselectAll()
+        if settings.autoCleanBrokenStartupAgents {
+            await cleanBrokenStartupAgentsAutomatically(ignoreList: ignore, shouldContinue: { !flag.isCancelled })
+        }
+        guard cancelFlag === flag, !flag.isCancelled else { return }
         isScanning = false
         progress = 1
         phase = L("Check complete")
+    }
+
+    /// Applies only the narrow `StartupAgentAutoCleanup` policy. The regular
+    /// review-first flow is unchanged for apps, active agents, caches and logs.
+    func cleanBrokenStartupAgentsAutomatically(
+        ignoreList: [String],
+        shouldContinue: @escaping @Sendable () -> Bool = { true }
+    ) async {
+        guard var current = snapshot else { return }
+        // Optimize and Maintenance run together in a global scan. A file may
+        // already have been moved by the other module after this scan read it.
+        let vanishedPaths = Set(current.cleanupItems.filter { item in
+            item.category == .invalidLaunchAgent && item.scope == .maintenance
+                && !FileSafety.existsIncludingSymlink(item.url)
+        }.map(\.path))
+        if !vanishedPaths.isEmpty {
+            current.cleanupItems.removeAll { vanishedPaths.contains($0.path) }
+        }
+        let candidates = StartupAgentAutoCleanup.candidates(from: current.cleanupItems, ignoreList: ignoreList)
+        guard !candidates.isEmpty else {
+            if !vanishedPaths.isEmpty {
+                recomputeDiagnostics(&current)
+                snapshot = current
+            }
+            return
+        }
+        let outcome = await Task.detached(priority: .userInitiated) {
+            StartupAgentAutoCleanup.clean(candidates, ignoreList: ignoreList, shouldContinue: shouldContinue)
+        }.value
+        guard snapshot?.scannedAt == current.scannedAt else { return }
+
+        // A concurrent Maintenance scan may already have moved a candidate.
+        // Treat a candidate that is gone as handled, without claiming its move.
+        let gone = candidates.filter { !FileSafety.existsIncludingSymlink($0.url) }
+        let gonePaths = Set(gone.map(\.path))
+        guard !gonePaths.isEmpty else {
+            if !vanishedPaths.isEmpty {
+                recomputeDiagnostics(&current)
+                snapshot = current
+            }
+            if outcome.failureCount > 0 {
+                toast(L("Some broken startup agents could not be moved to the Trash."))
+            }
+            return
+        }
+
+        current.cleanupItems.removeAll { gonePaths.contains($0.path) }
+        let moved = outcome.results.filter { $0.success && gonePaths.contains($0.path) }
+        if !moved.isEmpty {
+            let movedBytes = moved.reduce(Int64(0)) { $0 + $1.bytes }
+            current.trashBytes += movedBytes
+            current.trashCount += moved.count
+            current.notes.append(moved.count == 1
+                ? L("1 broken startup agent was moved to the Trash automatically.")
+                : L("%d broken startup agents were moved to the Trash automatically.", moved.count))
+            let movedOutcome = OperationOutcome(
+                title: L("Automatic startup cleanup"),
+                message: moved.count == 1
+                    ? L("1 broken startup agent was moved to the Trash automatically.")
+                    : L("%d broken startup agents were moved to the Trash automatically.", moved.count),
+                results: moved,
+                bytes: movedBytes
+            )
+            history.record(
+                module: .optimize,
+                actionKey: "Automatic startup cleanup",
+                outcome: movedOutcome,
+                detail: L("%d items", moved.count),
+                movedToTrash: true
+            )
+            toast(moved.count == 1
+                ? L("Moved 1 broken startup agent to the Trash.")
+                : L("Moved %d broken startup agents to the Trash.", moved.count))
+        }
+        recomputeDiagnostics(&current)
+        snapshot = current
+
+        let remainingFailure = outcome.results.contains { result in
+            !result.success && !result.skipped && FileSafety.existsIncludingSymlink(URL(fileURLWithPath: result.path))
+        }
+        if remainingFailure {
+            toast(L("Some broken startup agents could not be moved to the Trash."))
+        }
+    }
+
+    private func recomputeDiagnostics(_ current: inout OptimizeSnapshot) {
+        let invalidCount = current.cleanupItems.filter { $0.category == .invalidLaunchAgent }.count
+        current.checks = OptimizeScanner.evaluateChecks(OptimizeScanner.DiagnosticInput(
+            health: current.healthReading ?? health.snapshot,
+            isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermalState: ProcessInfo.processInfo.thermalState,
+            uptime: ProcessInfo.processInfo.systemUptime,
+            enabledUserAgents: current.startupAgents.count,
+            invalidAgents: invalidCount,
+            reclaimableBytes: current.reclaimableBytes,
+            trashBytes: current.trashBytes,
+            localSnapshotCount: current.localSnapshotCount,
+            heavyApps: current.heavyApps
+        ))
     }
 
     func cancel() {
@@ -616,19 +840,7 @@ final class OptimizeModel: ObservableObject {
                 current.startupAgents.removeAll { execution.disabledAgentIDs.contains($0.id) }
                 current.cleanupItems.removeAll { execution.trashedPaths.contains($0.path) }
                 current.healthReading = health.snapshot
-                let invalidCount = current.cleanupItems.filter { $0.category == .invalidLaunchAgent }.count
-                current.checks = OptimizeScanner.evaluateChecks(OptimizeScanner.DiagnosticInput(
-                    health: health.snapshot,
-                    isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                    thermalState: ProcessInfo.processInfo.thermalState,
-                    uptime: ProcessInfo.processInfo.systemUptime,
-                    enabledUserAgents: current.startupAgents.count,
-                    invalidAgents: invalidCount,
-                    reclaimableBytes: current.reclaimableBytes,
-                    trashBytes: current.trashBytes,
-                    localSnapshotCount: current.localSnapshotCount,
-                    heavyApps: current.heavyApps
-                ))
+                recomputeDiagnostics(&current)
                 snapshot = current
             }
 

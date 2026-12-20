@@ -8,7 +8,7 @@ final class HealthHistoryStore: ObservableObject {
     private let fileURL: URL
     private let retention: TimeInterval = 7 * 24 * 60 * 60
     private let limit = 10_080
-    private static let ioQueue = DispatchQueue(label: "com.fettle.health-history", qos: .utility)
+    private static let ioQueue = DispatchQueue(label: "com.purr.health-history", qos: .utility)
 
     init(fileURL: URL = AppPaths.healthHistoryFile) {
         self.fileURL = fileURL
