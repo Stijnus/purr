@@ -6,6 +6,13 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+### Fixed
+
+- Purr's startup-update self-test no longer leaves empty
+  `purr.startup-update.<UUID>.plist` files in Preferences. On launch Purr also
+  removes legacy empty test artifacts, and Maintenance never lists them as
+  leftovers.
+
 ## [1.6.7] - 2026-12-20
 
 ### Added

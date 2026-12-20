@@ -442,6 +442,7 @@ enum MaintenanceScanner {
             guard FileManager.default.fileExists(atPath: root.path) else { continue }
             for url in listChildren(of: root, category: .leftover, skipped: &skipped) {
                 if cancelled() { break }
+                if AppPaths.isLegacySelfTestPreference(url) { continue }
                 let name = url.lastPathComponent
                 guard let identifier = normalizer(name),
                       FileSafety.isBundleIdentifierLike(identifier),

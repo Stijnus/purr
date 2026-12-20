@@ -883,22 +883,37 @@ enum SelfTest {
                 isEnabled: true, feedURL: "not a url", publicKeyBase64: key, alreadyCheckedThisLaunch: false
             ), "invalid feed URL was treated as configured")
 
-            let suiteName = "purr.startup-update.\(UUID().uuidString)"
-            guard let defaults = UserDefaults(suiteName: suiteName) else {
-                throw TestFailure.failed("test defaults unavailable")
-            }
-            defaults.set(false, forKey: "purr.autoCheckUpdates")
-            let previousSuite = ProcessInfo.processInfo.environment["PURR_DEFAULTS_SUITE"]
-            setenv("PURR_DEFAULTS_SUITE", suiteName, 1)
-            defer {
-                setenv("PURR_DEFAULTS_SUITE", previousSuite ?? "memory", 1)
-                defaults.removePersistentDomain(forName: suiteName)
-            }
             try MainActor.assumeIsolated {
-                let settings = AppSettings()
+                let settings = AppSettings(memoryDefaults: ["purr.autoCheckUpdates": false])
                 try expect(!settings.autoCheckUpdates, "explicit startup-check opt-out was not preserved")
             }
             return "default on, configured-only, once per launch, opt-out preserved"
+        }
+
+        runner.test("legacy self-test preference artifacts are cleaned safely") {
+            let fm = FileManager.default
+            try fm.createDirectory(at: AppPaths.preferences, withIntermediateDirectories: true)
+            let emptyArtifact = AppPaths.preferences.appendingPathComponent("purr.startup-update.\(UUID().uuidString).plist")
+            let nonEmptyArtifact = AppPaths.preferences.appendingPathComponent("purr.startup-update.\(UUID().uuidString).plist")
+            let nonUUID = AppPaths.preferences.appendingPathComponent("purr.startup-update.keep.plist")
+            let ordinary = AppPaths.preferences.appendingPathComponent("com.example.unrelated.plist")
+            let emptyData = try PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0)
+            let nonEmptyData = try PropertyListSerialization.data(fromPropertyList: ["x": true] as [String: Any], format: .binary, options: 0)
+            try emptyData.write(to: emptyArtifact)
+            try nonEmptyData.write(to: nonEmptyArtifact)
+            try emptyData.write(to: nonUUID)
+            try emptyData.write(to: ordinary)
+            defer {
+                for url in [emptyArtifact, nonEmptyArtifact, nonUUID, ordinary] {
+                    try? fm.removeItem(at: url)
+                }
+            }
+            AppPaths.cleanUpLegacySelfTestPreferences()
+            try expect(!fm.fileExists(atPath: emptyArtifact.path), "empty legacy self-test artifact was not removed")
+            try expect(fm.fileExists(atPath: nonEmptyArtifact.path), "non-empty preference was removed")
+            try expect(fm.fileExists(atPath: nonUUID.path), "non-UUID preference was removed")
+            try expect(fm.fileExists(atPath: ordinary.path), "unrelated preference was removed")
+            return "empty UUID self-test artifacts removed; other preferences preserved"
         }
 
         runner.test("app updater parses an appcast and orders versions") {

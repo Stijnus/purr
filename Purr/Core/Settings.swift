@@ -55,9 +55,14 @@ final class AppSettings: ObservableObject {
 
     private final class DefaultsBox {
         private let userDefaults: UserDefaults?
-        private var memory: [String: Any] = [:]
+        private var memory: [String: Any]
 
-        init() {
+        init(seed: [String: Any]? = nil) {
+            self.memory = seed ?? [:]
+            if seed != nil {
+                self.userDefaults = nil
+                return
+            }
             if let suite = ProcessInfo.processInfo.environment["PURR_DEFAULTS_SUITE"], !suite.isEmpty {
                 if suite == "memory" {
                     self.userDefaults = nil
@@ -96,7 +101,7 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    private let defaults = DefaultsBox()
+    private let defaults: DefaultsBox
 
     @Published var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: Keys.language); L10n.apply(language: language); objectWillChange.send() } }
     @Published var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
@@ -216,7 +221,8 @@ final class AppSettings: ObservableObject {
         externalDriveAlert = false
     }
 
-    init() {
+    init(memoryDefaults: [String: Any]? = nil) {
+        defaults = DefaultsBox(seed: memoryDefaults)
         language = AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system
         appearance = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system
         cleanupReminders = defaults.object(forKey: Keys.cleanupReminders) as? Bool ?? false
@@ -446,6 +452,36 @@ enum AppPaths {
     }
     static var launchAgents: URL { library.appendingPathComponent("LaunchAgents", isDirectory: true) }
     static var preferences: URL { library.appendingPathComponent("Preferences", isDirectory: true) }
+
+    /// Self-test runs used to create temporary UserDefaults suites in the real
+    /// preferences folder. macOS kept an empty plist after the test removed its
+    /// domain. Only empty files with this exact UUID domain name are artifacts.
+    static func isLegacySelfTestPreference(_ url: URL) -> Bool {
+        let prefix = "purr.startup-update."
+        guard url.pathExtension.lowercased() == "plist" else { return false }
+        let stem = url.deletingPathExtension().lastPathComponent
+        guard stem.hasPrefix(prefix) else { return false }
+        return UUID(uuidString: String(stem.dropFirst(prefix.count))) != nil
+    }
+
+    static func cleanUpLegacySelfTestPreferences() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(
+            at: preferences,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        for url in files where isLegacySelfTestPreference(url) {
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true,
+                  values.isSymbolicLink != true,
+                  let data = try? Data(contentsOf: url),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+                  plist.isEmpty else { continue }
+            try? fm.removeItem(at: url)
+        }
+    }
+
     static var applicationSupport: URL { library.appendingPathComponent("Application Support", isDirectory: true) }
     static var applicationScripts: URL { library.appendingPathComponent("Application Scripts", isDirectory: true) }
     static var savedState: URL { library.appendingPathComponent("Saved Application State", isDirectory: true) }
