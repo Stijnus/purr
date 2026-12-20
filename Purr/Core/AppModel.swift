@@ -102,6 +102,7 @@ final class AppModel: ObservableObject {
 
     init() {
         AppPaths.migrateLegacySupportIfNeeded()
+        AppPaths.cleanUpLegacySelfTestPreferences()
         let settings = AppSettings()
         let ignore = IgnoreListStore()
         let history = HistoryStore()
