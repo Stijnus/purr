@@ -6,6 +6,8 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.6.8] - 2026-12-20
+
 ### Fixed
 
 - Purr's startup-update self-test no longer leaves empty
