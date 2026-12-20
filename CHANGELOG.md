@@ -6,6 +6,8 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.6.9] - 2026-12-20
+
 ### Fixed
 
 - The preference-migration self-test no longer creates real
