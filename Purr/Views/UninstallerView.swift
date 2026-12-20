@@ -8,13 +8,7 @@ struct UninstallerView: View {
     @State private var detailItem: ScanItem?
 
     private var visibleApps: [AppRecord] {
-        let query = app.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return model.apps }
-        return model.apps.filter {
-            $0.name.localizedCaseInsensitiveContains(query)
-                || $0.bundleID.localizedCaseInsensitiveContains(query)
-                || $0.version.localizedCaseInsensitiveContains(query)
-        }
+        model.apps(matching: app.searchText)
     }
 
     var body: some View {
@@ -154,7 +148,7 @@ struct UninstallerView: View {
     }
 
     private var stats: some View {
-        let selectableIDs = Set(visibleApps.filter { model.isSelectable($0) }.map(\.id))
+        let selectableIDs = Set(model.selectableApps(in: visibleApps).map(\.id))
         let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedAppIDs)
         return SummaryCard(
             label: L("Apps"),
@@ -165,9 +159,14 @@ struct UninstallerView: View {
                 SummaryFact(icon: "folder", label: L("Scanned folders"), value: "\(2 + model.appFolders.count)", tint: Palette.violet, help: (["/Applications", "~/Applications"] + model.appFolders).joined(separator: ", "))
             ]
         ) {
-            SelectionSummary(count: model.selectedApps.count, bytes: model.selectedBytes, allSelected: allSelected) {
+            SelectionSummary(
+                count: model.selectedApps.count,
+                bytes: model.selectedBytes,
+                allSelected: allSelected,
+                isEnabled: !selectableIDs.isEmpty
+            ) {
                 if allSelected {
-                    model.selectedAppIDs.subtract(selectableIDs)
+                    model.deselectVisibleApps(visibleApps)
                 } else {
                     model.selectAllApps(visibleApps)
                 }
@@ -295,11 +294,8 @@ struct UninstallerReviewSheet: View {
     @ObservedObject var model: UninstallerModel
     var onClose: () -> Void
     @EnvironmentObject private var app: AppModel
+    @Environment(\.colorScheme) private var scheme
     @State private var detailItem: ScanItem?
-
-    private var allAssociationsForSelected: [ScanItem] {
-        model.reviewAssociations
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -331,18 +327,16 @@ struct UninstallerReviewSheet: View {
             }
             Divider()
             HStack(spacing: 8) {
-                Button(L("Select All")) {
-                    model.reviewAppIDs = Set(model.reviewApps.map { $0.id })
-                    model.selectAllAssociations(includeData: false)
-                }
+                Button(L("Select All")) { model.selectAllReview() }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
-                Button(L("Deselect All")) {
-                    model.reviewAppIDs.removeAll()
-                    model.reviewAssociationIDs.removeAll()
-                }
+                .disabled(model.reviewApps.isEmpty || model.allReviewSelected)
+                .help(L("Select all apps and their associated files, including app data (⌘A)"))
+                Button(L("Deselect All")) { model.deselectAllReview() }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
+                .disabled(model.reviewAppIDs.isEmpty && model.reviewAssociationIDs.isEmpty)
+                .help(L("Deselect all apps and associated files (⌘⇧A)"))
                 Spacer()
                 Text("\(model.reviewAppIDs.count) " + L("Apps") + " · " + Fmt.associatedFiles(model.reviewAssociationIDs.count))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
@@ -358,6 +352,7 @@ struct UninstallerReviewSheet: View {
             }
             .padding(16)
         }
+        .background(Palette.background(scheme))
         .frame(width: 760, height: 620)
         .sheet(item: $detailItem) { item in ItemDetailView(item: item) }
     }
@@ -399,6 +394,9 @@ struct UninstallerReviewSheet: View {
                 BannerView(icon: "exclamationmark.triangle.fill", title: L("Running"), message: L("This app is still running. Quit it and rescan before removing it."), tint: Palette.amber)
             }
             let associations = model.reviewAssociations.filter { $0.bundleID == appRecord.bundleID }
+            let bundleSelected = model.reviewApps.contains {
+                $0.bundleID == appRecord.bundleID && model.reviewAppIDs.contains($0.id)
+            }
             if associations.isEmpty {
                 Text(L("No associated files were found. Only the app itself will be removed."))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
@@ -407,9 +405,11 @@ struct UninstallerReviewSheet: View {
                     ForEach(Array(associations.enumerated()), id: \.element.id) { index, item in
                         HStack(spacing: 9) {
                             Button { model.toggleReviewAssociation(item) } label: {
-                                CheckCircle(selected: model.reviewAssociationIDs.contains(item.id))
+                                CheckCircle(selected: bundleSelected && model.reviewAssociationIDs.contains(item.id),
+                                            enabled: bundleSelected)
                             }
                             .buttonStyle(.plain)
+                            .disabled(!bundleSelected)
                             IconTile(symbol: item.category.symbol, tint: Palette.tint(for: item.category), size: 24)
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(spacing: 5) {
@@ -535,6 +535,7 @@ struct LeftoversSheet: View {
                     Button(L("Scan Again")) { model.startLeftoverScan() }
                         .buttonStyle(.bordered)
                         .controlSize(.regular)
+                        .disabled(model.isScanningLeftovers)
                 }
                 Spacer()
                 if !model.isScanningLeftovers, !model.leftoverItems.isEmpty {
@@ -555,7 +556,7 @@ struct LeftoversSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.coral)
-                .disabled(model.leftoverSelectedIDs.isEmpty)
+                .disabled(model.leftoverSelectedIDs.isEmpty || model.isScanningLeftovers)
             }
             .padding(16)
         }

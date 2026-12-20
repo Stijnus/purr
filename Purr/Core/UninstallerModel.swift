@@ -29,7 +29,9 @@ final class UninstallerModel: ObservableObject {
     @Published var leftoverReport: ScanReport?
     @Published var leftoverSelectedIDs: Set<String> = []
     @Published var deepScanLeftovers = false
-    @Published var showLeftovers = false
+    @Published var showLeftovers = false {
+        didSet { if showLeftovers { leftoverSelectedIDs = [] } }
+    }
     @Published var isScanningLeftovers = false
     @Published var leftoverProgress: Double = 0
     @Published var leftoverPhase = ""
@@ -156,13 +158,36 @@ final class UninstallerModel: ObservableObject {
     }
 
     func toggleReviewAssociation(_ item: ScanItem) {
+        guard let bundleID = item.bundleID,
+              reviewApps.contains(where: { $0.bundleID == bundleID && reviewAppIDs.contains($0.id) }) else { return }
         if reviewAssociationIDs.contains(item.id) { reviewAssociationIDs.remove(item.id) } else { reviewAssociationIDs.insert(item.id) }
+    }
+
+    var allReviewSelected: Bool {
+        let appIDs = Set(reviewApps.map(\.id))
+        let activeBundleIDs = Set(reviewApps.filter { reviewAppIDs.contains($0.id) }.map(\.bundleID))
+        let associationIDs = Set(reviewAssociations.filter { item in
+            item.bundleID.map { activeBundleIDs.contains($0) } ?? false
+        }.map(\.id))
+        return !appIDs.isEmpty
+            && appIDs.isSubset(of: reviewAppIDs)
+            && associationIDs.isSubset(of: reviewAssociationIDs)
+    }
+
+    func selectAllReview() {
+        reviewAppIDs = Set(reviewApps.map(\.id))
+        selectAllAssociations(includeData: true)
+    }
+
+    func deselectAllReview() {
+        reviewAppIDs.removeAll()
+        reviewAssociationIDs.removeAll()
     }
 
     func selectAllAssociations(includeData: Bool) {
         let activeBundleIDs = Set(reviewApps.filter { reviewAppIDs.contains($0.id) }.map(\.bundleID))
         reviewAssociationIDs = Set(reviewAssociations.filter { item in
-            (includeData || !item.isAppData) && (item.bundleID.map { activeBundleIDs.contains($0) } ?? true)
+            (includeData || !item.isAppData) && (item.bundleID.map { activeBundleIDs.contains($0) } ?? false)
         }.map { $0.id })
     }
 
@@ -273,23 +298,36 @@ final class UninstallerModel: ObservableObject {
         }
     }
 
+    func apps(matching query: String) -> [AppRecord] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return apps }
+        return apps.filter {
+            $0.name.localizedCaseInsensitiveContains(q)
+                || $0.bundleID.localizedCaseInsensitiveContains(q)
+                || $0.version.localizedCaseInsensitiveContains(q)
+                || $0.bundleURL.path.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    func selectableApps(in apps: [AppRecord]) -> [AppRecord] {
+        apps.filter { isSelectable($0) }
+    }
+
     func selectAllApps(_ apps: [AppRecord]? = nil) {
         let pool = apps ?? availableApps
-        selectedAppIDs = Set(pool.filter { isSelectable($0) }.map { $0.id })
+        selectedAppIDs.formUnion(pool.filter { isSelectable($0) }.map(\.id))
+    }
+
+    func deselectVisibleApps(_ apps: [AppRecord]) {
+        selectedAppIDs.subtract(apps.filter { isSelectable($0) }.map(\.id))
     }
 
     func selectAllApps(query: String) {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else {
-            selectAllApps()
-            return
-        }
-        let matching = availableApps.filter {
-            $0.name.localizedCaseInsensitiveContains(q)
-                || $0.bundleID.localizedCaseInsensitiveContains(q)
-                || $0.bundleURL.path.localizedCaseInsensitiveContains(q)
-        }
-        selectedAppIDs = Set(matching.map(\.id))
+        selectedAppIDs.formUnion(selectableApps(in: apps(matching: query)).map(\.id))
+    }
+
+    func deselectVisibleApps(query: String) {
+        selectedAppIDs.subtract(selectableApps(in: apps(matching: query)).map(\.id))
     }
 
     func cancelLeftoverScan() {
@@ -368,6 +406,7 @@ final class UninstallerModel: ObservableObject {
     }
 
     func selectAllLeftovers() {
+        guard !isScanningLeftovers else { return }
         leftoverSelectedIDs = Set(leftoverItems.map(\.id))
     }
 
@@ -376,6 +415,7 @@ final class UninstallerModel: ObservableObject {
     }
 
     func toggleAllLeftovers() {
+        guard !isScanningLeftovers else { return }
         if allLeftoversSelected {
             deselectAllLeftovers()
         } else {
@@ -394,6 +434,7 @@ final class UninstallerModel: ObservableObject {
 
     func startLeftoverScan() {
         leftoverTask?.cancel()
+        leftoverSelectedIDs = []
         leftoverTask = Task {
             isScanningLeftovers = true
             leftoverProgress = 0
@@ -428,6 +469,7 @@ final class UninstallerModel: ObservableObject {
     }
 
     func requestLeftoverRemoval() {
+        guard !isScanningLeftovers else { return }
         guard let report = leftoverReport else { return }
         let chosen = report.items.filter { leftoverSelectedIDs.contains($0.id) }
         guard !chosen.isEmpty else {

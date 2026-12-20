@@ -163,22 +163,23 @@ final class UpdaterModel: ObservableObject {
 
     func selectAll(_ records: [AppUpdateRecord]? = nil) {
         let pool = records ?? availableRecords
-        selectedIDs = Set(pool.filter { $0.status == .available }.map { $0.id })
+        selectedIDs.formUnion(pool.filter { $0.status == .available }.map(\.id))
+    }
+
+    func matchingAvailableRecords(query: String) -> [AppUpdateRecord] {
+        availableRecords.filter { $0.matchesSearch(query) }
     }
 
     func selectAll(query: String) {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else {
-            selectAll()
-            return
-        }
-        let matching = availableRecords.filter {
-            $0.appName.localizedCaseInsensitiveContains(q)
-                || $0.bundleID.localizedCaseInsensitiveContains(q)
-                || $0.currentVersion.localizedCaseInsensitiveContains(q)
-                || ($0.latestVersion?.localizedCaseInsensitiveContains(q) ?? false)
-        }
-        selectedIDs = Set(matching.map(\.id))
+        selectedIDs.formUnion(matchingAvailableRecords(query: query).map(\.id))
+    }
+
+    func deselectVisible(_ records: [AppUpdateRecord]) {
+        selectedIDs.subtract(records.filter { $0.status == .available }.map(\.id))
+    }
+
+    func deselectVisible(query: String) {
+        deselectVisible(matchingAvailableRecords(query: query))
     }
 
     func deselectAll() {
@@ -204,6 +205,19 @@ final class UpdaterModel: ObservableObject {
         } else {
             reviewIDs.insert(record.id)
         }
+    }
+
+    var allReviewSelected: Bool {
+        let ids = Set(reviewRecords.map(\.id))
+        return !ids.isEmpty && ids.isSubset(of: reviewIDs)
+    }
+
+    func selectAllReview() {
+        reviewIDs = Set(reviewRecords.map(\.id))
+    }
+
+    func deselectAllReview() {
+        reviewIDs.removeAll()
     }
 
     func requestOpenSelected() {

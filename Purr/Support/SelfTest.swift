@@ -280,6 +280,51 @@ enum SelfTest {
             return "\(app.associations.count) associated items"
         }
 
+        runner.test("uninstaller app and review Select All cover every selectable row") {
+            let result = UninstallerScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            guard let reviewApp = result.apps.first(where: { $0.bundleID == "com.test.app" }) else {
+                throw TestFailure.failed("fake app not found")
+            }
+            try MainActor.assumeIsolated {
+                let previousLanguage = L10n.languageCode
+                defer { L10n.languageCode = previousLanguage }
+                let model = UninstallerModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.apps = result.apps
+                let matching = model.apps(matching: "2.1")
+                try expect(matching.contains { $0.id == reviewApp.id }, "version search did not match the fixture app")
+                model.selectAllApps(query: "2.1")
+                try expect(model.selectedAppIDs.contains(reviewApp.id), "app Select All skipped an eligible search match")
+                let eligibleIDs = Set(matching.filter { model.isSelectable($0) }.map(\.id))
+                try expect(model.selectedAppIDs.isSubset(of: eligibleIDs), "app Select All selected an ineligible app")
+
+                model.selectedAppIDs = [reviewApp.id]
+                model.beginReview()
+                let appDataIDs = Set(reviewApp.associations.filter(\.isAppData).map(\.id))
+                guard let appData = reviewApp.associations.first(where: { $0.isAppData }) else {
+                    throw TestFailure.failed("fixture has no app data association")
+                }
+                try expect(!appDataIDs.isEmpty, "fixture app data IDs missing")
+                try expect(model.reviewAssociationIDs.isDisjoint(with: appDataIDs), "beginReview auto-selected app data")
+
+                model.toggleReviewApp(reviewApp)
+                try expect(model.reviewAppIDs.isEmpty && model.reviewAssociationIDs.isEmpty, "unchecking the app left associations selected")
+                model.toggleReviewAssociation(appData)
+                try expect(!model.reviewAssociationIDs.contains(appData.id), "association under an unselected app was selected")
+
+                model.toggleReviewApp(reviewApp)
+                model.selectAllReview()
+                try expect(model.allReviewSelected, "review Select All did not select everything")
+                try expect(appDataIDs.isSubset(of: model.reviewAssociationIDs), "review Select All skipped app data")
+                try expect(model.reviewAssociationIDs == Set(model.reviewAssociations.map(\.id)), "review Select All missed associated items")
+                model.deselectAllReview()
+                try expect(model.reviewAppIDs.isEmpty && model.reviewAssociationIDs.isEmpty && !model.allReviewSelected,
+                           "review Deselect All left rows selected")
+                model.selectAllReview()
+                try expect(model.allReviewSelected, "review Select All did not restore the full selection")
+            }
+            return "app query parity, review app-data inclusion and parent gating verified"
+        }
+
         runner.test("uninstaller removes the app and selected support files") {
             let result = UninstallerScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
             guard let app = result.apps.first(where: { $0.bundleID == "com.test.app" }) else {
@@ -304,6 +349,58 @@ enum SelfTest {
             try expect(result.items.contains { $0.category == .browsingHistory }, "history missing")
             try expect(result.items.contains { $0.category == .downloadHistory }, "download history missing")
             return "\(result.items.count) items"
+        }
+
+        runner.test("privacy Select All respects filters and keeps hidden picks") {
+            let fingerprint = FileFingerprint(size: 10, modified: nil, isDirectory: false)
+            func makeItem(_ name: String, _ category: ItemCategory, location: String, informational: Bool = false, protected: Bool = false) -> ScanItem {
+                ScanItem.make(
+                    url: URL(fileURLWithPath: "/tmp/purr-privacy-test/\(name)"),
+                    category: category,
+                    size: 10,
+                    fingerprint: fingerprint,
+                    location: location,
+                    informational: informational,
+                    isProtected: protected,
+                    scope: .privacy
+                )
+            }
+            let chromeCache = makeItem("chrome-cache", .browserCache, location: "Chrome")
+            let safariCache = makeItem("safari-cache", .browserCache, location: "Safari")
+            let chromeCookie = makeItem("chrome-cookie", .cookies, location: "Chrome")
+            let protectedCache = makeItem("chrome-protected", .browserCache, location: "Chrome", protected: true)
+            let informationalCache = makeItem("chrome-info", .browserCache, location: "Chrome", informational: true)
+            let recent = makeItem("recent-item", .recentItems, location: "Chrome")
+
+            try MainActor.assumeIsolated {
+                let previousLanguage = L10n.languageCode
+                defer { L10n.languageCode = previousLanguage }
+                let model = PrivacyModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.report = ScanReport(scannedAt: Date(), items: [chromeCache, safariCache, chromeCookie, protectedCache, informationalCache, recent], skipped: [])
+                model.selectAll(query: "Chrome")
+                try expect(model.selectedIDs == Set([chromeCache.id, chromeCookie.id]),
+                           "privacy Select All selected an ineligible row or missed a match")
+
+                model.categoryFilter = .browserCache
+                model.selectAll(query: "Safari")
+                try expect(model.selectedIDs == Set([chromeCache.id, chromeCookie.id, safariCache.id]),
+                           "filtered privacy Select All dropped a hidden selection")
+                model.deselectVisible(query: "Safari")
+                try expect(model.selectedIDs == Set([chromeCache.id, chromeCookie.id]),
+                           "filtered privacy Deselect All cleared a hidden selection")
+                try expect(model.visibleSelectableItems(query: "").map(\.id).sorted() == [chromeCache.id, safariCache.id].sorted(),
+                           "privacy category filter exposed an ineligible row")
+
+                model.selectAll(query: "")
+                try expect(model.selectedIDs == Set([chromeCache.id, chromeCookie.id, safariCache.id]),
+                           "category Select All did not add the remaining visible row")
+                model.deselectVisible(query: "")
+                try expect(model.selectedIDs == Set([chromeCookie.id]),
+                           "category Deselect All did not leave the hidden selection alone")
+                model.deselectAll()
+                try expect(model.selectedIDs.isEmpty, "privacy Clear left rows selected")
+            }
+            return "filtered Select All, hidden selections, and protected/informational exclusions verified"
         }
 
         runner.test("clearing download history keeps downloaded files") {
@@ -903,9 +1000,38 @@ enum SelfTest {
             try expect(appleStore?.actionURL?.scheme == "macappstore", "Apple App Store app route wrong")
             let updatesItself = result.records.first { $0.bundleID == "com.test.selfupdating" }
             try expect(updatesItself?.status == .noChannel, "app without a published feed was checked")
-            try expect(updatesItself?.errorMessage?.contains("updates itself") == true, "self-updating app not explained")
+            try expect(updatesItself?.errorMessage?.contains("updates itself") == true,
+                       "self-updating app not explained: \(updatesItself?.errorMessage ?? "no message")")
             let broken = result.records.first { $0.bundleID == "com.test.broken" }
             try expect(broken?.status == .failed, "broken feed not reported")
+
+            try MainActor.assumeIsolated {
+                let previousLanguage = L10n.languageCode
+                defer { L10n.languageCode = previousLanguage }
+                let model = UpdaterModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.records = result.records
+                let available = model.availableRecords
+                guard let first = available.first else {
+                    throw TestFailure.failed("no available updater fixture for selection")
+                }
+                let query = first.source.title
+                let matching = model.matchingAvailableRecords(query: query)
+                try expect(Set(matching.map(\.id)) == Set(available.map(\.id)),
+                           "source-title query did not match every available fixture")
+                model.selectAll(query: query)
+                try expect(model.selectedIDs == Set(matching.map(\.id)), "updater Select All skipped filtered rows")
+                model.deselectVisible(query: query)
+                try expect(model.selectedIDs.isEmpty, "updater Deselect All left filtered rows selected")
+                model.selectAll(query: query)
+                model.beginReview()
+                try expect(model.showReview && model.allReviewSelected, "updater review did not start fully selected")
+                model.toggleReview(first)
+                try expect(!model.allReviewSelected, "updater review still reported all selected after a toggle")
+                model.deselectAllReview()
+                try expect(model.reviewIDs.isEmpty && !model.allReviewSelected, "updater review Deselect All failed")
+                model.selectAllReview()
+                try expect(model.allReviewSelected, "updater review Select All failed")
+            }
 
             // Same shortVersion (2.0.1) with older build (100 < 201) should offer a build update.
             _ = try makeApp("UpdaterTest", bundleID: "com.test.updater", version: "2.0.1", build: "100", feedURL: feed.absoluteString)
@@ -946,6 +1072,8 @@ enum SelfTest {
             try expect(L("Clearing history removes the list of sites you visited. You stay signed in.") == "Geschiedenis wissen verwijdert de lijst met bezochte websites. Je blijft ingelogd.", "Dutch history note missing")
             try expect(L("Select All includes these candidates. Review each path before moving it to the Trash.").hasPrefix("Alles selecteren neemt deze kandidaten mee."), "Dutch leftover Select All note missing")
             try expect(L("Select all listed leftovers (⌘A)") == "Alle getoonde restanten selecteren (⌘A)", "Dutch leftover Select All help missing")
+            try expect(L("Select all visible items (⌘A)") == "Alle zichtbare items selecteren (⌘A)", "Dutch list Select All help missing")
+            try expect(L("Select all matching apps Purr can quit, including the frontmost app") == "Alle overeenkomende apps selecteren die Purr kan stoppen, inclusief de app op de voorgrond", "Dutch Optimize Select All help missing")
             try expect(Fmt.availableUpdates(1) == "1 update beschikbaar" && Fmt.availableUpdates(0) == "0 updates beschikbaar", "Dutch update count wrong")
             return "both languages resolve"
         }
@@ -973,6 +1101,52 @@ enum SelfTest {
             try expect(HealthSampler.sumStatistic(in: ioreg, key: "Bytes (Read)") == 150, "read sum wrong")
             try expect(HealthSampler.sumStatistic(in: ioreg, key: "Bytes (Write)") == 225, "write sum wrong")
             return "parsers verified"
+        }
+
+        runner.test("free-memory Select All follows eligible apps and resets on open") {
+            try MainActor.assumeIsolated {
+                let previousLanguage = L10n.languageCode
+                defer { L10n.languageCode = previousLanguage }
+                let health = HealthModel(settings: AppSettings(), cleanupHistory: HistoryStore(), activity: HealthHistoryStore())
+                var snapshot = HealthSnapshot()
+                snapshot.applications = [
+                    ProcessReading(pid: 100, name: "First", bundleID: "com.test.first", isApplication: true, memoryBytes: 300, canManage: true),
+                    ProcessReading(pid: 101, name: "Second", bundleID: "com.test.second", isApplication: true, memoryBytes: 200, canManage: true),
+                    ProcessReading(pid: 102, name: "Finder", bundleID: "com.apple.finder", isApplication: true, memoryBytes: 100, canManage: true),
+                    ProcessReading(pid: 103, name: "Locked", bundleID: "com.test.locked", isApplication: true, memoryBytes: 400, canManage: false),
+                    ProcessReading(pid: 104, name: "Purr", bundleID: "com.fettle.app", isApplication: true, memoryBytes: 500, canManage: false, isOwnProcess: true)
+                ]
+                health.snapshot = snapshot
+                try expect(health.freeMemoryCandidates.map(\.pid) == [100, 101], "free-memory candidates include an ineligible app")
+                health.showFreeMemory = false
+                health.freeMemorySelectedPIDs = [100]
+                health.showFreeMemory = true
+                try expect(health.activeFreeMemorySelectedPIDs.isEmpty, "opening free-memory kept a stale selection")
+                health.toggleFreeMemoryCandidate(snapshot.applications[2])
+                try expect(health.activeFreeMemorySelectedPIDs.isEmpty, "Finder became selectable")
+                health.toggleAllFreeMemoryCandidates()
+                try expect(health.allFreeMemoryCandidatesSelected, "free-memory Select All failed")
+                try expect(health.activeFreeMemorySelectedPIDs == [100, 101], "free-memory Select All picked the wrong rows")
+                try expect(health.freeMemorySelectedBytes == 500, "free-memory selected bytes wrong")
+                health.toggleFreeMemoryCandidate(snapshot.applications[0])
+                try expect(!health.allFreeMemoryCandidatesSelected && health.activeFreeMemorySelectedPIDs == [101],
+                           "free-memory row toggle did not clear all-selected state")
+                health.toggleAllFreeMemoryCandidates()
+                try expect(health.allFreeMemoryCandidatesSelected, "free-memory Select All did not restore a partial selection")
+                health.toggleFreeMemoryCandidate(snapshot.applications[0])
+                try expect(health.activeFreeMemorySelectedPIDs == [101] && !health.allFreeMemoryCandidatesSelected,
+                           "free-memory row toggle did not leave one selected row")
+
+                var pruned = snapshot
+                pruned.applications.removeAll { $0.pid == 101 }
+                health.snapshot = pruned
+                health.pruneFreeMemorySelection()
+                try expect(health.activeFreeMemorySelectedPIDs.isEmpty && !health.allFreeMemoryCandidatesSelected,
+                           "free-memory selection was not pruned to current candidates")
+                health.deselectAllFreeMemoryCandidates()
+                try expect(health.freeMemorySelectedPIDs.isEmpty, "free-memory Deselect All left rows selected")
+            }
+            return "candidate eligibility, Select All, partial state, pruning and reset verified"
         }
 
         runner.test("health alerts cover memory, CPU, disk, Trash, drives and external volumes") {
@@ -1354,7 +1528,7 @@ enum SelfTest {
             return "kernelName match and Shell cancellation verified"
         }
 
-        runner.test("safe Deep scan surfaces reviewable leftovers while protecting system, helpers and Select All") {
+        runner.test("safe Deep scan surfaces reviewable leftovers while protecting system and helper paths") {
             let fm = FileManager.default
             // Multi-location plain-name leftover (OldWidget in App Support + Preferences)
             let oldWidgetDir = AppPaths.applicationSupport.appendingPathComponent("OldWidget", isDirectory: true)
@@ -1417,19 +1591,37 @@ enum SelfTest {
             try expect(!MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Applications/ClearSpace.app")), "/Applications app falsely flagged as build artifact")
             try expect(!MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Users/me/Downloads/ClearSpace.app")), "Downloads app falsely flagged as build artifact")
 
-            // Select All must NEVER select Deep scan candidates, while manual toggle works.
+            // Select All includes every selectable row, including Deep scan candidates,
+            // while informational rows remain excluded. Search-scoped selection preserves
+            // selections hidden by the filter.
             try MainActor.assumeIsolated {
                 let model = MaintenanceModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
                 model.deepScan = true
                 model.report = deep
+                let selectableIDs = Set(deep.items.filter { model.isSelectable($0) }.map(\.id))
+                let candidateIDs = Set(deep.items.filter { $0.isDeepScanCandidate && model.isSelectable($0) }.map(\.id))
+                try expect(!candidateIDs.isEmpty, "no selectable Deep scan candidate available")
                 model.selectAll(query: "")
-                let selected = model.selectedItems()
-                try expect(!selected.contains { $0.isDeepScanCandidate }, "Select All must never select Deep scan candidates")
-                if let candidate = deep.items.first(where: { $0.isDeepScanCandidate }) {
+                try expect(model.selectedIDs == selectableIDs, "Select All did not select every eligible row")
+                try expect(candidateIDs.isSubset(of: model.selectedIDs), "Select All skipped Deep scan candidates")
+                try expect(!model.selectedIDs.contains { id in deep.items.contains { $0.id == id && $0.isInformational } },
+                           "Select All selected an informational row")
+
+                let filtered = model.selectableItems(query: "OldWidget")
+                try expect(!filtered.isEmpty && filtered.count < selectableIDs.count, "filtered selection fixture is not narrow enough")
+                model.deselectVisible(query: "OldWidget")
+                let filteredIDs = Set(filtered.map(\.id))
+                try expect(model.selectedIDs.isDisjoint(with: filteredIDs), "Deselect All left a visible row selected")
+                try expect(selectableIDs.subtracting(filteredIDs).isSubset(of: model.selectedIDs),
+                           "Deselect All cleared a hidden selection")
+                model.selectAll(query: "OldWidget")
+                try expect(model.selectedIDs == selectableIDs, "filtered Select All did not restore all eligible rows")
+
+                if let candidate = deep.items.first(where: { $0.isDeepScanCandidate && model.isSelectable($0) }) {
                     model.toggle(candidate)
-                    try expect(model.selectedIDs.contains(candidate.id), "manual selection of Deep scan candidate failed")
-                } else {
-                    throw TestFailure.failed("no deep scan candidate available to toggle")
+                    try expect(!model.selectedIDs.contains(candidate.id), "manual toggle did not clear candidate")
+                    model.toggle(candidate)
+                    try expect(model.selectedIDs.contains(candidate.id), "manual toggle did not restore candidate")
                 }
             }
 
@@ -1472,9 +1664,23 @@ enum SelfTest {
                 model.deselectAllLeftovers()
                 model.toggleAllLeftovers()
                 try expect(model.leftoverSelectedIDs.isEmpty && !model.allLeftoversSelected, "empty leftover list became selected")
+
+                model.selectAllLeftovers()
+                model.showLeftovers = true
+                try expect(model.leftoverSelectedIDs.isEmpty, "opening the sheet kept a stale leftover selection")
+                model.showLeftovers = false
+                model.leftoverReport = deepLeft
+                model.selectAllLeftovers()
+                model.isScanningLeftovers = true
+                model.requestLeftoverRemoval()
+                try expect(model.confirmation == nil, "removal could start while a leftover scan was running")
+                model.deselectAllLeftovers()
+                model.selectAllLeftovers()
+                try expect(model.leftoverSelectedIDs.isEmpty, "Select All worked while a leftover scan was running")
+                model.isScanningLeftovers = false
             }
 
-            return "Deep scan rules, exclusions, build-artifact filter, page Select All guard and sheet Select All verified"
+            return "Deep scan rules, exclusions, build-artifact filter, filtered Select All and sheet Select All verified"
         }
 
         runner.test("optimize diagnostics evaluate memory, thermal, Low Power Mode, disk headroom, startup load, caches and uptime") {
@@ -1605,6 +1811,11 @@ enum SelfTest {
                     ProcessReading(pid: 4242, name: "HeavyBG", bundleID: "com.example.heavy", isApplication: true, isFrontmost: false, cpuPercent: 20, memoryBytes: 800_000_000, canManage: true),
                     ProcessReading(pid: 4243, name: "FrontApp", bundleID: "com.example.front", isApplication: true, isFrontmost: true, cpuPercent: 5, memoryBytes: 300_000_000, canManage: true)
                 ]
+                populated.startupAgents = [
+                    LoginRecord(id: "com.example.agent", name: "Example Agent", publisher: "Example", source: .userLaunchAgent, manageability: .manageable, status: "Enabled", path: nil, identifier: "com.example.agent", detail: nil, enabled: true),
+                    LoginRecord(id: "com.example.system", name: "System Agent", publisher: "Apple", source: .backgroundItem, manageability: .systemManaged, status: "Enabled", path: nil, identifier: "com.example.system", detail: nil, enabled: true)
+                ]
+                populated.systemTasks = OptimizeSystemTask.all
                 model.snapshot = populated
                 try expect(model.selectedCount == 0, "optimize selection must start empty")
                 model.selectSafeCleanup()
@@ -1614,9 +1825,47 @@ enum SelfTest {
                 try expect(model.selectedTaskIDs.isEmpty, "selectSafeCleanup must not auto-select system tasks")
                 model.selectBackgroundApps()
                 try expect(model.selectedAppPIDs == [4242], "selectBackgroundApps should exclude frontmost app")
+
+                model.clearAppSelection()
+                model.selectAllApps()
+                try expect(model.selectedAppPIDs == [4242, 4243], "app Select All should include the frontmost eligible app")
+                try expect(model.allAppsSelected(), "allAppsSelected missed a selected app")
+                model.selectedAppPIDs.remove(4243)
+                model.selectAllApps(query: "Front")
+                try expect(model.selectedAppPIDs == [4242, 4243], "filtered app Select All dropped a hidden selection")
+                try expect(model.allAppsSelected(query: "Front"), "filtered allAppsSelected was false")
+                model.deselectVisibleApps(query: "Front")
+                try expect(model.selectedAppPIDs == [4242], "filtered app Deselect All cleared a hidden selection")
+                model.deselectVisibleApps()
+                try expect(model.selectedAppPIDs.isEmpty, "app Deselect All left rows selected")
+
+                try expect(model.selectableAgents().map(\.id) == ["com.example.agent"], "agent Select All eligibility is wrong")
+                model.selectAllAgents()
+                try expect(model.selectedAgentIDs == ["com.example.agent"] && model.allAgentsSelected(), "agent Select All failed")
+                model.deselectVisibleAgents()
+                try expect(model.selectedAgentIDs.isEmpty, "agent Deselect All left rows selected")
+
+                let allTaskIDs = Set(OptimizeSystemTask.all.map(\.id))
+                model.selectAllTasks()
+                try expect(model.selectedTaskIDs == allTaskIDs && model.allTasksSelected(), "system task Select All failed")
+                let firstTask = OptimizeSystemTask.all[0]
+                let matchingTaskIDs = Set(model.filteredTasks(from: OptimizeSystemTask.all, query: firstTask.title).map(\.id))
+                model.deselectVisibleTasks(query: firstTask.title)
+                try expect(model.selectedTaskIDs == allTaskIDs.subtracting(matchingTaskIDs), "filtered task Deselect All was not visible-scoped")
+                model.selectAllTasks(query: firstTask.title)
+                try expect(model.selectedTaskIDs == allTaskIDs, "filtered task Select All did not restore matching rows")
+                model.clearTaskSelection()
+                try expect(model.selectedTaskIDs.isEmpty && !model.allTasksSelected(), "task Clear failed")
+
+                let optIDs = Set(model.selectableCleanupItems(query: "optcache").map(\.id))
+                try expect(!optIDs.isEmpty, "cleanup filter fixture missing")
+                model.selectSafeCleanup(query: "optcache")
+                try expect(model.allCleanupSelected(query: "optcache"), "filtered cleanup Select All failed")
+                model.deselectVisibleCleanup(query: "optcache")
+                try expect(model.selectedCleanupIDs.isDisjoint(with: optIDs), "filtered cleanup Deselect All left matches selected")
             }
 
-            return "deduplication, ignore list, Trash separation and safe selection guards verified"
+            return "deduplication, ignore list, Trash separation, safe cleanup and per-section Select All verified"
         }
 
         runner.test("automatic startup cleanup only moves verified broken personal LaunchAgents") {

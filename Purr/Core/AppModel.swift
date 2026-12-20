@@ -259,6 +259,16 @@ final class AppModel: ObservableObject {
         return candidates.first { ($0.identifier?.rawValue ?? "").contains("main") } ?? candidates.first
     }
 
+    var isMainWindowKey: Bool {
+        guard let key = NSApp.keyWindow, let main = mainAppWindow() else { return false }
+        return key === main && main.attachedSheet == nil && key.sheetParent == nil
+    }
+
+    var isMainSheetKey: Bool {
+        guard let key = NSApp.keyWindow, let main = mainAppWindow() else { return false }
+        return key.sheetParent === main
+    }
+
     func showMainWindow() {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)

@@ -109,6 +109,16 @@ struct AppUpdateRecord: Identifiable, Hashable, Codable, Sendable {
         return false
     }
 
+    func matchesSearch(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return true }
+        return appName.localizedCaseInsensitiveContains(q)
+            || bundleID.localizedCaseInsensitiveContains(q)
+            || currentVersion.localizedCaseInsensitiveContains(q)
+            || (latestVersion?.localizedCaseInsensitiveContains(q) ?? false)
+            || source.title.localizedCaseInsensitiveContains(q)
+    }
+
     var versionComparison: String {
         guard let latestVersion, !latestVersion.isEmpty else { return currentVersion }
         if VersionOrder.compare(latestVersion, currentVersion) == .orderedSame,

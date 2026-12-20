@@ -114,8 +114,20 @@ final class PrivacyModel: ObservableObject {
         if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
     }
 
+    func visibleSelectableItems(query: String, category: ItemCategory? = nil) -> [ScanItem] {
+        filteredItems(query: query, category: category).filter { isSelectable($0) }
+    }
+
     func selectAll(query: String, category: ItemCategory? = nil) {
-        selectedIDs = Set(filteredItems(query: query, category: category).filter { isSelectable($0) }.map { $0.id })
+        selectedIDs.formUnion(visibleSelectableItems(query: query, category: category).map(\.id))
+    }
+
+    func deselectVisible(query: String, category: ItemCategory? = nil) {
+        selectedIDs.subtract(visibleSelectableItems(query: query, category: category).map(\.id))
+    }
+
+    func deselectAll() {
+        selectedIDs.removeAll()
     }
 
     func requestClear() {

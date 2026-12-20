@@ -6,6 +6,31 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+### Added
+
+- **Select All on every selectable list**: Maintenance's Select All now includes
+  reviewable Deep scan candidates; Optimize has Select All / Deselect All for
+  running apps, startup agents, safe cleanup items and quick user cache resets;
+  Uninstaller review includes app data; and the Health free-memory sheet now
+  supports **⌘A / ⌘⇧A** along with its button.
+- **Consistent selection scope**: Select All and Deselect All now apply to the
+  visible selectable rows in the current search/category filter, preserving
+  selections hidden by a filter. Clear still clears everything. Select All is
+  disabled when no row is selectable.
+- **Sheet-aware Select menu**: **⌘A / ⌘⇧A** now target the active review,
+  leftovers or free-memory sheet, and no longer change selections on a hidden
+  module while another sheet or window is open.
+
+### Fixed
+
+- An association checkbox can no longer be selected under an unchecked app in
+  Uninstaller review.
+- Leftovers selection clears when the sheet opens and resets during a rescan;
+  removal and Select All are disabled while a leftover scan is running.
+- Uninstaller and App Updater Select All now use the same search matching as
+  their screens, and App Updater review has a proper Select All / Deselect All
+  state.
+
 ## [1.6.6] - 2026-12-20
 
 ### Added

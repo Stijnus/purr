@@ -68,6 +68,8 @@ enum AppPreview {
         var deepScanLeftovers: Bool?
         /// Development only: selects every leftover once its scan has finished.
         var selectAllLeftovers: Bool?
+        /// Development only: runs the current module's Select All once its scan is finished.
+        var selectAll: Bool?
         /// Development only: turns on Maintenance Deep scan before the preview scan.
         var maintenanceDeepScan: Bool?
         /// Development only: shows a sample verified Purr update and banner.
@@ -145,6 +147,7 @@ enum AppPreview {
             if let height = request?.height,
                let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
                 let width = request?.width ?? window.frame.width
+                if window.isZoomed { window.zoom(nil) }
                 window.setContentSize(NSSize(width: width, height: height))
             }
             if showSettings, let app = AppModel.current {
@@ -166,6 +169,9 @@ enum AppPreview {
             }
             if request?.freeMemory == true {
                 AppModel.current?.health.showFreeMemory = true
+            }
+            if request?.selectAll == true {
+                Task { @MainActor in await selectAllCurrentWhenReady() }
             }
             if request?.accessibility == true {
                 AppModel.current?.health.accessibilityPrompt = AccessibilityPrompt()
@@ -245,6 +251,45 @@ enum AppPreview {
                   uninstaller.showLeftovers else { return }
             if !uninstaller.isScanningLeftovers, !uninstaller.leftoverItems.isEmpty {
                 AppModel.current?.selectAllCurrent()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
+
+    @MainActor
+    private static func selectAllCurrentWhenReady() async {
+        for _ in 0..<160 {
+            guard let app = AppModel.current else { return }
+            let ready: Bool
+            switch app.selectedModule {
+            case .disk:
+                ready = app.disk.report != nil && !app.disk.isScanning
+            case .optimize:
+                ready = app.optimize.snapshot != nil && !app.optimize.isScanning
+            case .maintenance:
+                ready = app.maintenance.report != nil && !app.maintenance.isScanning
+            case .privacy:
+                ready = app.privacy.report != nil && !app.privacy.isScanning
+            case .uninstaller:
+                ready = app.uninstaller.lastScan != nil && !app.uninstaller.isScanning
+            case .updater:
+                ready = app.updater.lastScan != nil && !app.updater.isScanning
+            case .health:
+                ready = app.health.showFreeMemory
+                    && app.isMainSheetKey
+                    && !app.health.freeMemoryCandidates.isEmpty
+            default:
+                ready = !app.isAnyModuleScanning
+            }
+            if ready {
+                if app.isMainWindowKey, let window = NSApp.keyWindow, window.firstResponder is NSTextView {
+                    window.makeFirstResponder(nil)
+                }
+                writeLog("selectAll ready module=\(app.selectedModule.rawValue) mainKey=\(app.isMainWindowKey) sheetKey=\(app.isMainSheetKey) key=\(NSApp.keyWindow?.title ?? "nil")")
+            }
+            if ready {
+                app.selectAllCurrent()
                 return
             }
             try? await Task.sleep(nanoseconds: 250_000_000)
