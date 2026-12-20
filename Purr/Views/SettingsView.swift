@@ -519,7 +519,7 @@ struct SettingsView: View {
 
     private var updates: some View {
         VStack(alignment: .leading, spacing: 18) {
-            settingsTitle(L("Updates"), L("Manual and opt-in automatic update checks when a signed release feed is configured."))
+            settingsTitle(L("Updates"), L("Startup checks for Purr, verified in-app updates and read-only app update checks."))
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top) {
@@ -560,9 +560,15 @@ struct SettingsView: View {
             }
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Purr updates")).font(.system(size: 12, weight: .semibold))
+                        Text(L("Purr checks its own signed release feed and only installs an update after you approve it."))
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     settingsToggle(
-                        title: L("Automatic update checks"),
-                        subtitle: L("Check for a newer release once a day when a signed feed is configured."),
+                        title: L("Check for updates on startup"),
+                        subtitle: L("Check Purr's signed release feed each time the app launches."),
                         isOn: $settings.autoCheckUpdates
                     )
                     TextField(L("Release feed URL"), text: $settings.feedURL)
@@ -571,6 +577,12 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                     Text(L("Updates are verified with an Ed25519 signature and SHA-256 checksum before installing."))
                         .font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    HStack {
+                        Text(L("Last update check")).font(.system(size: 10)).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(settings.lastUpdateCheck.map { Fmt.dateTime($0) } ?? L("Never checked"))
+                            .font(.system(size: 10)).foregroundStyle(.tertiary)
+                    }
                     HStack(spacing: 10) {
                         Button {
                             Task { await app.checkForUpdates(manual: true) }

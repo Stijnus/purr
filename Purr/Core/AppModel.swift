@@ -83,6 +83,7 @@ final class AppModel: ObservableObject {
     @Published var drivePrompt: VolumeInfo?
     @Published var toast: ToastMessage?
     @Published var updateState: UpdateUIState = .idle
+    @Published var isUpdateBannerDismissed = false
     @Published var diskUsage: VolumeInfo?
     @Published private(set) var trashBytesLive: Int64?
     @Published var hasScannedThisSession = false
@@ -97,6 +98,7 @@ final class AppModel: ObservableObject {
     private var mountObserver: NSObjectProtocol?
     private var unmountObserver: NSObjectProtocol?
     private var cancellables = Set<AnyCancellable>()
+    private var didAutoCheckForUpdatesThisLaunch = false
 
     init() {
         AppPaths.migrateLegacySupportIfNeeded()
@@ -518,13 +520,35 @@ final class AppModel: ObservableObject {
 
     // MARK: Updates
 
+    var shouldShowUpdateBanner: Bool {
+        guard !isUpdateBannerDismissed else { return false }
+        switch updateState {
+        case .available, .downloading, .readyToInstall, .installing:
+            return true
+        default:
+            return false
+        }
+    }
+
     func autoCheckForUpdates() async {
-        guard settings.autoCheckUpdates, !settings.feedURL.isEmpty else { return }
-        if let last = settings.lastUpdateCheck, Date().timeIntervalSince(last) < 86_400 { return }
+        // Deterministic test and screenshot runs opt out through the same
+        // environment that isolates their defaults and scan fixtures.
+        guard ProcessInfo.processInfo.environment["PURR_DISABLE_UPDATE_CHECKS"] != "1" else { return }
+        guard UpdateChecker.shouldAutoCheck(
+            isEnabled: settings.autoCheckUpdates,
+            feedURL: settings.feedURL,
+            publicKeyBase64: settings.publicKey,
+            alreadyCheckedThisLaunch: didAutoCheckForUpdatesThisLaunch
+        ) else { return }
+        didAutoCheckForUpdatesThisLaunch = true
         await checkForUpdates(manual: false)
     }
 
     func checkForUpdates(manual: Bool) async {
+        guard !updateState.isBusy else {
+            if manual { toast(L("An update check or download is already in progress.")) }
+            return
+        }
         cancelUpdateDownload(cleanupState: false)
         if case .readyToInstall(let staged) = updateState {
             SelfUpdater.cleanupStage(staged)
@@ -541,6 +565,7 @@ final class AppModel: ObservableObject {
             if manual { toast(L("You are up to date.")) }
         case .available(let feed):
             updateState = .available(feed)
+            isUpdateBannerDismissed = false
             toast(L("A newer version is available.") + " \(feed.version)")
         case .invalidSignature:
             updateState = .failed(L("The update feed could not be verified."))
@@ -551,7 +576,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func startUpdateDownload(_ feed: UpdateFeed) {
+    func startUpdateDownload(_ feed: UpdateFeed, installWhenReady: Bool = false) {
         let writable = SelfUpdater.canInstallInPlace()
         guard writable.allowed else {
             toast(writable.reason ?? L("Cannot update in place."))
@@ -566,19 +591,23 @@ final class AppModel: ObservableObject {
             SelfUpdater.cleanupStage(previous)
         }
         updateState = .downloading(feed, progress: 0.02, status: L("Downloading Purr %@…", feed.version))
+        let progress: @Sendable (Double, String) -> Void = { [weak self] fraction, status in
+            Task { @MainActor in
+                guard let self, case .downloading = self.updateState else { return }
+                self.updateState = .downloading(feed, progress: fraction, status: status)
+            }
+        }
         updateTask = Task { [weak self] in
             do {
-                let staged = try await SelfUpdater.stageUpdate(feed: feed) { fraction, status in
-                    Task { @MainActor [weak self] in
-                        guard let self, case .downloading = self.updateState else { return }
-                        self.updateState = .downloading(feed, progress: fraction, status: status)
-                    }
-                }
+                let staged = try await SelfUpdater.stageUpdate(feed: feed, progress: progress)
                 guard let self, !Task.isCancelled else {
                     SelfUpdater.cleanupStage(staged)
                     return
                 }
                 self.updateState = .readyToInstall(staged)
+                if installWhenReady {
+                    self.installStagedUpdate(staged)
+                }
             } catch let error as SelfUpdateError {
                 guard let self else { return }
                 if error == .cancelled {
@@ -598,6 +627,10 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    func dismissUpdateBanner() {
+        isUpdateBannerDismissed = true
     }
 
     func cancelUpdateDownload(cleanupState: Bool = true) {
