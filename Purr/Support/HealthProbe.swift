@@ -62,6 +62,8 @@ enum AppPreview {
         var sheet: Bool?
         /// Development only: selects the first updater result and opens Review.
         var review: Bool?
+        /// Development only: shows a sample verified Purr update and banner.
+        var updatePreview: Bool?
     }
 
     static func installIfRequested() {
@@ -95,6 +97,17 @@ enum AppPreview {
             }
             AppModel.current?.select(module)
             if module == .health { AppModel.current?.health.page = page }
+            if request?.updatePreview == true, let app = AppModel.current {
+                app.updateState = .available(UpdateFeed(
+                    version: "1.7.0",
+                    build: "17",
+                    url: "https://github.com/Stijnus/purr/releases/download/v1.7.0/Purr-1.7.0.zip",
+                    sha256: String(repeating: "a", count: 64),
+                    signature: "preview",
+                    notes: "- Startup update checks\n- Faster scans"
+                ))
+                app.isUpdateBannerDismissed = false
+            }
             if request?.scan == true { AppModel.current?.scanCurrentOrAll() }
             if request?.review == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.8) {

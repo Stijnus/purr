@@ -6,6 +6,16 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+### Added
+
+- **Startup update checks for Purr**: every launch now checks Purr's signed release
+  feed once when configured, instead of waiting 24 hours between checks. The check
+  is on by default and can be turned off in Settings → Updates. A newer release
+  appears in a dismissible banner across the main window; **Install Update**
+  downloads, verifies and installs it, then relaunches Purr. The published feed URL
+  and pinned Ed25519 public key now ship in Info.plist, so local and official builds
+  can check out of the box.
+
 ## [1.6.4] - 2026-12-20
 
 ### Added

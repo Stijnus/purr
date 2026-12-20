@@ -16,6 +16,9 @@ struct RootView: View {
                         .frame(width: 1)
                 }
             VStack(spacing: 0) {
+                if app.shouldShowUpdateBanner {
+                    UpdateBannerView()
+                }
                 if moduleSupportsSearch {
                     DetailSearchBar(prompt: searchPrompt)
                 }

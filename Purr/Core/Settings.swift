@@ -191,7 +191,7 @@ final class AppSettings: ObservableObject {
         soundEnabled = true
         soundName = "Glass"
         externalDrivePrompt = false
-        autoCheckUpdates = false
+        autoCheckUpdates = true
         feedURL = Self.bundledFeedURL
         publicKey = Self.bundledPublicKey
         largeFileThresholdMB = 100
@@ -229,7 +229,9 @@ final class AppSettings: ObservableObject {
         soundEnabled = defaults.object(forKey: Keys.soundEnabled) as? Bool ?? true
         soundName = defaults.string(forKey: Keys.soundName) ?? "Glass"
         externalDrivePrompt = defaults.object(forKey: Keys.externalDrivePrompt) as? Bool ?? false
-        autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? false
+        // Check Purr's signed feed once on every launch by default. An explicit
+        // opt-out stored by an earlier build still wins.
+        autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         feedURL = defaults.string(forKey: Keys.feedURL) ?? Self.bundledFeedURL
         publicKey = defaults.string(forKey: Keys.publicKey) ?? Self.bundledPublicKey
         largeFileThresholdMB = defaults.object(forKey: Keys.largeFileThreshold) as? Int ?? 100

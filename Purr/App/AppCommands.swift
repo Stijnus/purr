@@ -11,6 +11,7 @@ struct AppCommands: Commands {
             Button(L("Check for Updates…")) {
                 Task { await app.checkForUpdates(manual: true) }
             }
+            .disabled(app.updateState.isBusy)
         }
         CommandGroup(replacing: .newItem) {
             Button(L("Scan Again")) { app.scanCurrentOrAll() }

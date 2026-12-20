@@ -10,6 +10,7 @@ enum IntegrationTest {
         setenv("PURR_TMP_DIR", home.appendingPathComponent("tmp").path, 1)
         setenv("PURR_APPS_ROOT", home.appendingPathComponent("Applications").path, 1)
         setenv("PURR_DEFAULTS_SUITE", "memory", 1)
+        setenv("PURR_DISABLE_UPDATE_CHECKS", "1", 1)
         func cleanup() {
             if ProcessInfo.processInfo.environment["PURR_KEEP"] == nil {
                 try? FileManager.default.removeItem(at: home)
@@ -33,6 +34,22 @@ enum IntegrationTest {
                         try? await Task.sleep(nanoseconds: 100_000_000)
                     }
                 }
+
+                // Purr update banner: available releases are visible across modules
+                // and a postponed banner stays hidden for the rest of the launch.
+                app.updateState = .available(UpdateFeed(
+                    version: "9.9.9",
+                    build: "999",
+                    url: "https://example.test/Purr-9.9.9.zip",
+                    sha256: String(repeating: "a", count: 64),
+                    signature: "preview",
+                    notes: "- Integration update"
+                ))
+                check(app.shouldShowUpdateBanner, "available Purr update did not show the banner")
+                app.dismissUpdateBanner()
+                check(!app.shouldShowUpdateBanner, "dismissed Purr update banner stayed visible")
+                app.isUpdateBannerDismissed = false
+                app.updateState = .idle
 
                 await app.refreshLiveTrashSize()
                 check((app.trashBytesLive ?? 0) > 0, "fixture Trash size was not measured")
