@@ -1598,15 +1598,11 @@ struct AllProcessesSheet: View {
 struct FreeMemorySheet: View {
     @ObservedObject var model: HealthModel
     @Environment(\.dismiss) private var dismiss
-    @State private var selected = Set<pid_t>()
+    @Environment(\.colorScheme) private var scheme
 
     private var candidates: [ProcessReading] { model.freeMemoryCandidates }
-    private var activeSelected: Set<pid_t> {
-        selected.intersection(Set(candidates.map(\.pid)))
-    }
-    private var selectedBytes: UInt64 {
-        candidates.filter { activeSelected.contains($0.pid) }.reduce(0) { $0 + $1.memoryBytes }
-    }
+    private var activeSelected: Set<pid_t> { model.activeFreeMemorySelectedPIDs }
+    private var selectedBytes: UInt64 { model.freeMemorySelectedBytes }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1624,11 +1620,15 @@ struct FreeMemorySheet: View {
             HStack {
                 Text(L("%d apps · %@ selected", activeSelected.count, Fmt.bytes(Int64(selectedBytes)))).font(.system(size: 10.5, weight: .medium))
                 Spacer()
-                Button(!candidates.isEmpty && activeSelected.count == candidates.count ? L("Deselect All") : L("Select All")) {
-                    selected = (!candidates.isEmpty && activeSelected.count == candidates.count) ? [] : Set(candidates.map(\.pid))
+                Button(model.allFreeMemoryCandidatesSelected ? L("Deselect All") : L("Select All")) {
+                    model.toggleAllFreeMemoryCandidates()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .disabled(candidates.isEmpty)
+                .help(model.allFreeMemoryCandidatesSelected
+                      ? L("Deselect all listed apps (⌘⇧A)")
+                      : L("Select all listed apps (⌘A)"))
             }
             if candidates.isEmpty {
                 Text(L("No running apps can be quit by Purr right now.")).font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.vertical, 20)
@@ -1636,9 +1636,9 @@ struct FreeMemorySheet: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(Array(candidates.enumerated()), id: \.element.id) { index, process in
-                            let isSelected = selected.contains(process.pid)
+                            let isSelected = activeSelected.contains(process.pid)
                             Button {
-                                if isSelected { selected.remove(process.pid) } else { selected.insert(process.pid) }
+                                model.toggleFreeMemoryCandidate(process)
                             } label: {
                                 HStack(spacing: 10) {
                                     CheckCircle(selected: isSelected)
@@ -1676,9 +1676,10 @@ struct FreeMemorySheet: View {
             }
         }
         .padding(20)
+        .background(Palette.background(scheme))
         .frame(width: 560, height: 500)
-        .onChange(of: candidates.map(\.pid)) { _, pids in
-            selected.formIntersection(Set(pids))
+        .onChange(of: candidates.map(\.pid)) { _, _ in
+            model.pruneFreeMemorySelection()
         }
     }
 }

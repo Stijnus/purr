@@ -19,7 +19,10 @@ final class HealthModel: ObservableObject {
     @Published private(set) var lastResponsivenessCheck: Date?
     @Published var message: String?
     @Published var processConfirmation: ProcessConfirmation?
-    @Published var showFreeMemory = false
+    @Published var freeMemorySelectedPIDs: Set<pid_t> = []
+    @Published var showFreeMemory = false {
+        didSet { if showFreeMemory { freeMemorySelectedPIDs = [] } }
+    }
     @Published var showEjectConfirmation = false
     @Published private(set) var isEjecting = false
     @Published var accessibilityPrompt: AccessibilityPrompt?
@@ -335,9 +338,54 @@ final class HealthModel: ObservableObject {
             .sorted { $0.memoryBytes > $1.memoryBytes }
     }
 
+    var activeFreeMemorySelectedPIDs: Set<pid_t> {
+        freeMemorySelectedPIDs.intersection(Set(freeMemoryCandidates.map(\.pid)))
+    }
+
+    var allFreeMemoryCandidatesSelected: Bool {
+        let ids = Set(freeMemoryCandidates.map(\.pid))
+        return !ids.isEmpty && ids.isSubset(of: freeMemorySelectedPIDs)
+    }
+
+    var freeMemorySelectedBytes: UInt64 {
+        freeMemoryCandidates
+            .filter { activeFreeMemorySelectedPIDs.contains($0.pid) }
+            .reduce(0) { $0 + $1.memoryBytes }
+    }
+
+    func toggleFreeMemoryCandidate(_ process: ProcessReading) {
+        guard freeMemoryCandidates.contains(where: { $0.pid == process.pid }) else { return }
+        if freeMemorySelectedPIDs.contains(process.pid) {
+            freeMemorySelectedPIDs.remove(process.pid)
+        } else {
+            freeMemorySelectedPIDs.insert(process.pid)
+        }
+    }
+
+    func selectAllFreeMemoryCandidates() {
+        freeMemorySelectedPIDs = Set(freeMemoryCandidates.map(\.pid))
+    }
+
+    func deselectAllFreeMemoryCandidates() {
+        freeMemorySelectedPIDs.removeAll()
+    }
+
+    func toggleAllFreeMemoryCandidates() {
+        if allFreeMemoryCandidatesSelected {
+            deselectAllFreeMemoryCandidates()
+        } else {
+            selectAllFreeMemoryCandidates()
+        }
+    }
+
+    func pruneFreeMemorySelection() {
+        freeMemorySelectedPIDs.formIntersection(Set(freeMemoryCandidates.map(\.pid)))
+    }
+
     func performFreeMemory(pids: Set<pid_t>) {
         showFreeMemory = false
         guard !pids.isEmpty, let initialMemory = snapshot?.memory else { return }
+        freeMemorySelectedPIDs = []
         let before = initialMemory.usedBytes
         let targets = (snapshot?.processes ?? []).filter { pids.contains($0.pid) }
         Task {

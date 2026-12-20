@@ -211,10 +211,11 @@ struct DiskCleanupView: View {
             SelectionSummary(
                 count: model.selectedIDs.count,
                 bytes: model.selectedItems().reduce(0) { $0 + $1.size },
-                allSelected: allSelected
+                allSelected: allSelected,
+                isEnabled: !selectableIDs.isEmpty
             ) {
                 if allSelected {
-                    model.deselectAll()
+                    model.deselectVisible(query: app.searchText)
                 } else {
                     model.selectAll(query: app.searchText)
                 }
@@ -309,7 +310,7 @@ struct DiskCleanupView: View {
                 }
             }
             SelectionBar(
-                count: model.selectedIDs.count,
+                count: model.selectedItems().count,
                 bytes: model.selectedItems().reduce(0) { $0 + $1.size },
                 primaryTitle: model.mode == .external ? L("Permanent Delete") : L("Remove"),
                 primaryIcon: "trash",

@@ -109,7 +109,7 @@ struct PrivacyView: View {
                     let allVisibleSelected = !selectableVisibleIDs.isEmpty && selectableVisibleIDs.isSubset(of: model.selectedIDs)
                     Button {
                         if allVisibleSelected {
-                            model.selectedIDs.subtract(selectableVisibleIDs)
+                            model.deselectVisible(query: app.searchText)
                         } else {
                             model.selectAll(query: app.searchText)
                         }
@@ -118,6 +118,9 @@ struct PrivacyView: View {
                     }
                     .buttonStyle(.bordered).controlSize(.small)
                     .disabled(selectableVisibleIDs.isEmpty)
+                    .help(allVisibleSelected
+                          ? L("Deselect all visible items (⌘⇧A)")
+                          : L("Select all visible items (⌘A)"))
                 }
                 .padding(.horizontal, Layout.horizontalPadding)
                 .contentColumn()
@@ -141,7 +144,7 @@ struct PrivacyView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.report != nil {
                 SelectionBar(
-                    count: model.selectedIDs.count,
+                    count: model.selectedItems().count,
                     bytes: model.selectedItems().reduce(0) { $0 + $1.size },
                     primaryTitle: L("Clear"),
                     primaryIcon: "eraser",
@@ -150,7 +153,7 @@ struct PrivacyView: View {
                 ) {
                     model.requestClear()
                 } onClear: {
-                    model.selectedIDs.removeAll()
+                    model.deselectAll()
                 }
             }
         }

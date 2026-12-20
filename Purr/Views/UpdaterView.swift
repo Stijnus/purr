@@ -37,13 +37,7 @@ struct UpdaterView: View {
     }
 
     private func filter(_ records: [AppUpdateRecord]) -> [AppUpdateRecord] {
-        guard !query.isEmpty else { return records }
-        return records.filter {
-            $0.appName.localizedCaseInsensitiveContains(query)
-                || $0.bundleID.localizedCaseInsensitiveContains(query)
-                || ($0.latestVersion?.localizedCaseInsensitiveContains(query) ?? false)
-                || $0.source.title.localizedCaseInsensitiveContains(query)
-        }
+        records.filter { $0.matchesSearch(query) }
     }
 
     var body: some View {
@@ -130,7 +124,7 @@ struct UpdaterView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !model.availableRecords.isEmpty {
                 SelectionBar(
-                    count: model.selectedIDs.count,
+                    count: model.selectedRecords.count,
                     bytes: model.selectedBytes,
                     primaryTitle: L("Review…"),
                     primaryIcon: "checklist",
@@ -193,15 +187,18 @@ struct UpdaterView: View {
                         sectionHeader(L("Available updates"), count: visibleAvailable.count, icon: "arrow.down.circle.fill", tint: Palette.accent)
                         Button {
                             if allSelected {
-                                model.selectedIDs.subtract(availableIDs)
+                                model.deselectVisible(visibleAvailable)
                             } else {
-                                model.selectAll(query: app.searchText)
+                                model.selectAll(visibleAvailable)
                             }
                         } label: {
                             Label(allSelected ? L("Deselect All") : L("Select All"), systemImage: allSelected ? "xmark.circle" : "checkmark.circle")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .help(allSelected
+                              ? L("Deselect all visible available updates (⌘⇧A)")
+                              : L("Select all visible available updates (⌘A)"))
                     }
                     VStack(spacing: 0) {
                         ForEach(Array(visibleAvailable.enumerated()), id: \.element.id) { index, record in
@@ -530,10 +527,14 @@ struct UpdaterReviewSheet: View {
             }
             Divider()
             HStack(spacing: 8) {
-                Button(L("Select All")) { model.reviewIDs = Set(model.reviewRecords.map { $0.id }) }
+                Button(L("Select All")) { model.selectAllReview() }
                     .buttonStyle(.bordered)
-                Button(L("Deselect All")) { model.reviewIDs.removeAll() }
+                    .disabled(model.reviewRecords.isEmpty || model.allReviewSelected)
+                    .help(L("Select all updates in review (⌘A)"))
+                Button(L("Deselect All")) { model.deselectAllReview() }
                     .buttonStyle(.bordered)
+                    .disabled(model.reviewIDs.isEmpty)
+                    .help(L("Deselect all updates in review (⌘⇧A)"))
                 Spacer()
                 Text(L("%d selected", chosen.count)).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 Button(L("Open Update Pages")) {

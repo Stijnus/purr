@@ -595,18 +595,50 @@ final class OptimizeModel: ObservableObject {
     /// Selects only non-disruptive cleanup items (caches, old logs, crash
     /// reports, temporary files and invalid LaunchAgents that move to the Trash).
     /// Never auto-selects running apps or active startup agents.
+    func selectableCleanupItems(query: String = "") -> [ScanItem] {
+        guard let snapshot else { return [] }
+        return filteredCleanupItems(from: snapshot.cleanupItems, query: query)
+            .filter { !$0.isInformational && !$0.isProtected }
+    }
+
+    func allCleanupSelected(query: String = "") -> Bool {
+        let ids = Set(selectableCleanupItems(query: query).map(\.id))
+        return !ids.isEmpty && ids.isSubset(of: selectedCleanupIDs)
+    }
+
     func selectSafeCleanup(query: String = "") {
-        guard let snapshot else { return }
-        let items = filteredCleanupItems(from: snapshot.cleanupItems, query: query)
-        selectedCleanupIDs = Set(items.filter { !$0.isInformational && !$0.isProtected }.map(\.id))
+        selectedCleanupIDs.formUnion(selectableCleanupItems(query: query).map(\.id))
     }
 
     func selectAllCleanup(query: String = "") {
         selectSafeCleanup(query: query)
     }
 
+    func deselectVisibleCleanup(query: String = "") {
+        selectedCleanupIDs.subtract(selectableCleanupItems(query: query).map(\.id))
+    }
+
     func clearCleanupSelection() {
         selectedCleanupIDs = []
+    }
+
+    func selectableApps(query: String = "") -> [ProcessReading] {
+        guard let snapshot else { return [] }
+        return filteredApps(from: snapshot.heavyApps, query: query)
+            .filter { $0.canManage && !$0.isOwnProcess }
+    }
+
+    func allAppsSelected(query: String = "") -> Bool {
+        let ids = Set(selectableApps(query: query).map(\.pid))
+        return !ids.isEmpty && ids.isSubset(of: selectedAppPIDs)
+    }
+
+    func selectAllApps(query: String = "") {
+        selectedAppPIDs.formUnion(selectableApps(query: query).map(\.pid))
+    }
+
+    func deselectVisibleApps(query: String = "") {
+        selectedAppPIDs.subtract(selectableApps(query: query).map(\.pid))
     }
 
     func selectBackgroundApps(query: String = "") {
@@ -619,14 +651,59 @@ final class OptimizeModel: ObservableObject {
         selectedAppPIDs = []
     }
 
+    func selectableAgents(query: String = "") -> [LoginRecord] {
+        guard let snapshot else { return [] }
+        return filteredAgents(from: snapshot.startupAgents, query: query)
+            .filter { $0.manageability == .manageable && $0.enabled == true }
+    }
+
+    func allAgentsSelected(query: String = "") -> Bool {
+        let ids = Set(selectableAgents(query: query).map(\.id))
+        return !ids.isEmpty && ids.isSubset(of: selectedAgentIDs)
+    }
+
     func selectAllAgents(query: String = "") {
-        guard let snapshot else { return }
-        let agents = filteredAgents(from: snapshot.startupAgents, query: query)
-        selectedAgentIDs = Set(agents.filter { $0.manageability == .manageable && $0.enabled == true }.map(\.id))
+        selectedAgentIDs.formUnion(selectableAgents(query: query).map(\.id))
+    }
+
+    func deselectVisibleAgents(query: String = "") {
+        selectedAgentIDs.subtract(selectableAgents(query: query).map(\.id))
     }
 
     func clearAgentSelection() {
         selectedAgentIDs = []
+    }
+
+    func filteredTasks(from tasks: [OptimizeSystemTask], query: String) -> [OptimizeSystemTask] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return tasks }
+        return tasks.filter {
+            $0.title.localizedCaseInsensitiveContains(q)
+                || $0.detail.localizedCaseInsensitiveContains(q)
+                || $0.commandDisplay.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    func visibleTasks(query: String = "") -> [OptimizeSystemTask] {
+        guard let snapshot else { return [] }
+        return filteredTasks(from: snapshot.systemTasks, query: query)
+    }
+
+    func allTasksSelected(query: String = "") -> Bool {
+        let ids = Set(visibleTasks(query: query).map(\.id))
+        return !ids.isEmpty && ids.isSubset(of: selectedTaskIDs)
+    }
+
+    func selectAllTasks(query: String = "") {
+        selectedTaskIDs.formUnion(visibleTasks(query: query).map(\.id))
+    }
+
+    func deselectVisibleTasks(query: String = "") {
+        selectedTaskIDs.subtract(visibleTasks(query: query).map(\.id))
+    }
+
+    func clearTaskSelection() {
+        selectedTaskIDs = []
     }
 
     func deselectAll() {

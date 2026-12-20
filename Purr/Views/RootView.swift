@@ -517,7 +517,7 @@ struct HelpView: View {
                             Text(L("⌘⇧U opens App Updater.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("⌘⇧O opens Speed Up & Optimize.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("⌘F searches the visible results.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                            Text(L("↑ and ↓ move through results. ⌘A selects all visible items.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            Text(L("↑ and ↓ move through results. ⌘A selects all visible items in selectable lists; ⌘⇧A clears them.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("⌘R scans again. Escape cancels a scan or closes a sheet.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                         }
                     }

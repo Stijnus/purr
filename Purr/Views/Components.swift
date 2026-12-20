@@ -685,6 +685,7 @@ struct SelectionSummary: View {
     var count: Int
     var bytes: Int64?
     var allSelected: Bool = false
+    var isEnabled: Bool = true
     var onSelectAll: () -> Void
 
     var body: some View {
@@ -706,6 +707,10 @@ struct SelectionSummary: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .disabled(!isEnabled)
+            .help(allSelected
+                  ? L("Deselect all visible items (⌘⇧A)")
+                  : L("Select all visible items (⌘A)"))
         }
     }
 }

@@ -121,16 +121,22 @@ struct OptimizeView: View {
             title: L("Speed Up & Optimize"),
             message: L("Check bottlenecks on this Mac, quit heavy background apps, disable unneeded user startup agents, move safe caches to the Trash, and refresh user caches — without an administrator password.")
         ) {
-            if let snapshot = model.snapshot, !snapshot.cleanupItems.isEmpty {
+            if model.snapshot != nil, !model.selectableCleanupItems(query: query).isEmpty {
+                let allSelected = model.allCleanupSelected(query: query)
                 Button {
-                    model.selectSafeCleanup(query: query)
+                    if allSelected {
+                        model.deselectVisibleCleanup(query: query)
+                    } else {
+                        model.selectSafeCleanup(query: query)
+                    }
                 } label: {
-                    Label(L("Select Safe Cleanup"), systemImage: "checkmark.circle")
+                    Label(allSelected ? L("Deselect Safe Cleanup") : L("Select Safe Cleanup"),
+                          systemImage: allSelected ? "xmark.circle" : "checkmark.circle")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .disabled(model.isScanning || model.isWorking)
-                .help(L("Selects safe caches, old logs and broken startup files for the Trash. Running apps and active startup agents stay manual."))
+                .help(L("Selects every matching safe cache, old log and broken startup file for the Trash. Each section also has its own Select All."))
             }
             Button {
                 model.startScan()
@@ -237,7 +243,8 @@ struct OptimizeView: View {
     private func heavyAppsCard(_ snapshot: OptimizeSnapshot) -> some View {
         let apps = model.filteredApps(from: snapshot.heavyApps, query: query)
         let displayed = showAllApps ? apps : Array(apps.prefix(8))
-        let backgroundCount = apps.filter { !$0.isFrontmost }.count
+        let selectableApps = model.selectableApps(query: query)
+        let allAppsSelected = model.allAppsSelected(query: query)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 SectionTitle(
@@ -246,14 +253,20 @@ struct OptimizeView: View {
                 )
                 Spacer()
                 HStack(spacing: 6) {
-                    if !model.selectedAppPIDs.isEmpty {
-                        Button(L("Clear")) { model.clearAppSelection() }
+                    if !selectableApps.isEmpty {
+                        Button(allAppsSelected ? L("Deselect All") : L("Select All")) {
+                            if allAppsSelected {
+                                model.deselectVisibleApps(query: query)
+                            } else {
+                                model.selectAllApps(query: query)
+                            }
+                        }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                    } else if backgroundCount > 0 {
-                        Button(L("Select Background")) { model.selectBackgroundApps(query: query) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .disabled(model.isScanning || model.isWorking)
+                            .help(allAppsSelected
+                                  ? L("Deselect all matching apps Purr can quit")
+                                  : L("Select all matching apps Purr can quit, including the frontmost app"))
                     }
                     SectionNavButton(title: L("Activity Monitor"), external: true) {
                         model.open(.activityMonitor, app: app)
@@ -305,14 +318,22 @@ struct OptimizeView: View {
                 )
                 Spacer()
                 HStack(spacing: 6) {
-                    if !model.selectedAgentIDs.isEmpty {
-                        Button(L("Clear")) { model.clearAgentSelection() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    } else if !agents.isEmpty {
-                        Button(L("Select All")) { model.selectAllAgents(query: query) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                    let selectableAgents = model.selectableAgents(query: query)
+                    if !selectableAgents.isEmpty {
+                        let allAgentsSelected = model.allAgentsSelected(query: query)
+                        Button(allAgentsSelected ? L("Deselect All") : L("Select All")) {
+                            if allAgentsSelected {
+                                model.deselectVisibleAgents(query: query)
+                            } else {
+                                model.selectAllAgents(query: query)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(model.isScanning || model.isWorking)
+                        .help(allAgentsSelected
+                              ? L("Deselect all matching startup agents")
+                              : L("Select all matching startup agents"))
                     }
                     SectionNavButton(title: L("Open Login Items & Extensions"), external: true) {
                         model.open(.loginItemsSettings, app: app)
@@ -361,14 +382,22 @@ struct OptimizeView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
-                    if !model.selectedCleanupIDs.isEmpty {
-                        Button(L("Clear")) { model.clearCleanupSelection() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    } else if !items.isEmpty {
-                        Button(L("Select All")) { model.selectAllCleanup(query: query) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                    let selectableCleanup = model.selectableCleanupItems(query: query)
+                    if !selectableCleanup.isEmpty {
+                        let allCleanupSelected = model.allCleanupSelected(query: query)
+                        Button(allCleanupSelected ? L("Deselect All") : L("Select All")) {
+                            if allCleanupSelected {
+                                model.deselectVisibleCleanup(query: query)
+                            } else {
+                                model.selectSafeCleanup(query: query)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(model.isScanning || model.isWorking)
+                        .help(allCleanupSelected
+                              ? L("Deselect all matching safe cleanup items")
+                              : L("Select all matching safe cleanup items, including items behind Show all"))
                     }
                     SectionNavButton(title: L("Disk Cleanup")) {
                         model.open(.diskCleanup, app: app)
@@ -426,20 +455,46 @@ struct OptimizeView: View {
     // MARK: - Section 4: Safe user cache resets
 
     private func systemTasksCard(_ snapshot: OptimizeSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(
-                title: L("Quick user cache resets"),
-                subtitle: L("Optional macOS user-level maintenance tools. No administrator password is used and no personal files are touched.")
-            )
-            VStack(spacing: 0) {
-                ForEach(Array(snapshot.systemTasks.enumerated()), id: \.element.id) { index, task in
-                    OptimizeTaskRow(
-                        task: task,
-                        selected: model.selectedTaskIDs.contains(task.id),
-                        onToggle: { model.toggleTask(task) }
-                    )
-                    if index < snapshot.systemTasks.count - 1 {
-                        Divider().opacity(0.32)
+        let tasks = model.filteredTasks(from: snapshot.systemTasks, query: query)
+        let allTasksSelected = model.allTasksSelected(query: query)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                SectionTitle(
+                    title: L("Quick user cache resets"),
+                    subtitle: L("Optional macOS user-level maintenance tools. No administrator password is used and no personal files are touched.")
+                )
+                Spacer()
+                if !tasks.isEmpty {
+                    Button(allTasksSelected ? L("Deselect All") : L("Select All")) {
+                        if allTasksSelected {
+                            model.deselectVisibleTasks(query: query)
+                        } else {
+                            model.selectAllTasks(query: query)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(model.isScanning || model.isWorking)
+                    .help(allTasksSelected
+                          ? L("Deselect all matching cache resets")
+                          : L("Select all matching cache resets"))
+                }
+            }
+            if tasks.isEmpty {
+                emptyRow(query.isEmpty
+                    ? L("No optional user cache resets are available.")
+                    : L("No results match the search."))
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
+                        OptimizeTaskRow(
+                            task: task,
+                            selected: model.selectedTaskIDs.contains(task.id),
+                            onToggle: { model.toggleTask(task) }
+                        )
+                        if index < tasks.count - 1 {
+                            Divider().opacity(0.32)
+                        }
                     }
                 }
             }

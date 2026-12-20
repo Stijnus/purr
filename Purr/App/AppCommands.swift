@@ -21,7 +21,9 @@ struct AppCommands: Commands {
                 .disabled(!app.isGlobalScanning && !app.isAnyModuleScanning)
         }
         CommandMenu(L("Select")) {
-            Button(L("Select All")) { app.selectAllCurrent() }
+            Button(app.selectedModule == .optimize ? L("Select Safe Cleanup") : L("Select All")) {
+                app.selectAllCurrent()
+            }
                 .keyboardShortcut("a", modifiers: .command)
             Button(L("Deselect All")) { app.deselectAllCurrent() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
@@ -54,35 +56,51 @@ extension AppModel {
             NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
             return
         }
+        if isMainSheetKey {
+            if uninstaller.showReview {
+                uninstaller.selectAllReview()
+            } else if uninstaller.showLeftovers {
+                uninstaller.selectAllLeftovers()
+            } else if updater.showReview {
+                updater.selectAllReview()
+            } else if health.showFreeMemory {
+                health.selectAllFreeMemoryCandidates()
+            }
+            return
+        }
+        guard isMainWindowKey else { return }
         switch selectedModule {
         case .disk: disk.selectAll(query: searchText)
         case .optimize: optimize.selectSafeCleanup(query: searchText)
         case .maintenance: maintenance.selectAll(query: searchText)
         case .privacy: privacy.selectAll(query: searchText)
-        case .uninstaller:
-            if uninstaller.showLeftovers {
-                uninstaller.selectAllLeftovers()
-            } else {
-                uninstaller.selectAllApps(query: searchText)
-            }
+        case .uninstaller: uninstaller.selectAllApps(query: searchText)
         case .updater: updater.selectAll(query: searchText)
         default: break
         }
     }
 
     func deselectAllCurrent() {
-        switch selectedModule {
-        case .disk: disk.deselectAll()
-        case .optimize: optimize.deselectAll()
-        case .maintenance: maintenance.deselectAll()
-        case .privacy: privacy.selectedIDs.removeAll()
-        case .uninstaller:
-            if uninstaller.showLeftovers {
+        if isMainSheetKey {
+            if uninstaller.showReview {
+                uninstaller.deselectAllReview()
+            } else if uninstaller.showLeftovers {
                 uninstaller.deselectAllLeftovers()
-            } else {
-                uninstaller.selectedAppIDs.removeAll()
+            } else if updater.showReview {
+                updater.deselectAllReview()
+            } else if health.showFreeMemory {
+                health.deselectAllFreeMemoryCandidates()
             }
-        case .updater: updater.deselectAll()
+            return
+        }
+        guard isMainWindowKey else { return }
+        switch selectedModule {
+        case .disk: disk.deselectVisible(query: searchText)
+        case .optimize: optimize.deselectAll()
+        case .maintenance: maintenance.deselectVisible(query: searchText)
+        case .privacy: privacy.deselectVisible(query: searchText)
+        case .uninstaller: uninstaller.deselectVisibleApps(query: searchText)
+        case .updater: updater.deselectVisible(query: searchText)
         default: break
         }
     }

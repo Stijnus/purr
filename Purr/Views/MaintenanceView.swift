@@ -9,6 +9,7 @@ struct MaintenanceView: View {
 
     private var visible: [ScanItem] { model.filteredItems(query: app.searchText) }
     private var actionable: [ScanItem] { visible.filter { !$0.isInformational && !$0.isDeepScanCandidate } }
+    private var selectable: [ScanItem] { visible.filter { model.isSelectable($0) } }
     private var deepCandidates: [ScanItem] { visible.filter { $0.isDeepScanCandidate && !$0.isInformational } }
     private var informational: [ScanItem] { visible.filter { $0.isInformational } }
 
@@ -82,7 +83,7 @@ struct MaintenanceView: View {
                     BannerView(
                         icon: "doc.text.magnifyingglass",
                         title: L("Deep scan is on"),
-                        message: L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Select All on this page skips them; removed items always move to the Trash."),
+                        message: L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Nothing is selected until you tick an item or choose Select All. Removed items always move to the Trash."),
                         tint: Palette.amber
                     )
                     .padding(.horizontal, Layout.horizontalPadding)
@@ -100,23 +101,26 @@ struct MaintenanceView: View {
                     .contentColumn()
                     .padding(.bottom, 8)
                 }
-                let actionableIDs = Set(actionable.map(\.id))
-                let allActionableSelected = !actionableIDs.isEmpty && actionableIDs.isSubset(of: model.selectedIDs)
+                let selectableIDs = Set(selectable.map(\.id))
+                let allSelectableSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedIDs)
                 HStack(spacing: 8) {
                     Spacer()
                     Button { showSkipped = true } label: { Label(L("Skipped") + " \(model.skipped.count)", systemImage: "minus.circle") }
                         .buttonStyle(.bordered).controlSize(.small)
                     Button {
-                        if allActionableSelected {
-                            model.selectedIDs.subtract(actionableIDs)
+                        if allSelectableSelected {
+                            model.deselectVisible(query: app.searchText)
                         } else {
                             model.selectAll(query: app.searchText)
                         }
                     } label: {
-                        Label(allActionableSelected ? L("Deselect All") : L("Select All"), systemImage: allActionableSelected ? "xmark.circle" : "checkmark.circle")
+                        Label(allSelectableSelected ? L("Deselect All") : L("Select All"), systemImage: allSelectableSelected ? "xmark.circle" : "checkmark.circle")
                     }
                     .buttonStyle(.bordered).controlSize(.small)
-                    .disabled(actionable.isEmpty)
+                    .disabled(selectable.isEmpty)
+                    .help(allSelectableSelected
+                          ? L("Deselect all visible items (⌘⇧A)")
+                          : L("Select all visible items (⌘A)"))
                 }
                 .padding(.horizontal, Layout.horizontalPadding)
                 .contentColumn()
@@ -203,7 +207,7 @@ struct MaintenanceView: View {
                 } header: {
                     listHeader(L("Deep scan candidates"), icon: "doc.text.magnifyingglass", count: deepCandidates.count, size: deepCandidates.reduce(0) { $0 + $1.size }, tint: Palette.amber)
                 } footer: {
-                    Text(L("Deep scan candidates are never selected automatically. Review each path before moving it to the Trash."))
+                    Text(L("Select All includes these candidates. Review each path before moving it to the Trash."))
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
@@ -235,14 +239,14 @@ struct MaintenanceView: View {
         ScanItemRow(
             item: item,
             selected: model.selectedIDs.contains(item.id),
-            selectable: !item.isInformational,
+            selectable: model.isSelectable(item),
             onToggle: { model.toggle(item) },
             onReveal: { FileSafety.revealInFinder(item.url) },
             onInfo: { detailItem = item },
             onIgnore: { app.ignore(item) }
         )
         .tag(item.id)
-        .selectionDisabled(item.isInformational)
+        .selectionDisabled(!model.isSelectable(item))
     }
 
     private func listHeader(_ title: String, icon: String, count: Int, size: Int64, tint: Color) -> some View {

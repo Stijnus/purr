@@ -149,9 +149,16 @@ class BaseScanModel: ObservableObject {
         if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
     }
 
+    func selectableItems(query: String) -> [ScanItem] {
+        filteredItems(query: query).filter { isSelectable($0) }
+    }
+
     func selectAll(query: String) {
-        let ids = filteredItems(query: query).filter { isSelectable($0) && !$0.isDeepScanCandidate }.map { $0.id }
-        selectedIDs = Set(ids)
+        selectedIDs.formUnion(selectableItems(query: query).map(\.id))
+    }
+
+    func deselectVisible(query: String) {
+        selectedIDs.subtract(selectableItems(query: query).map(\.id))
     }
 
     func deselectAll() {
