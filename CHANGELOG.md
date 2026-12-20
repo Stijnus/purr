@@ -6,6 +6,22 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+### Added
+
+- **Select all leftovers**: the **Leftovers from removed apps** sheet now has
+  **Select All** and **Deselect All**, including the reviewable Deep scan
+  candidates in that sheet. Nothing is selected when the sheet opens or when a
+  scan finishes, and **Move to Trash…** still requires the existing
+  confirmation with the selected count, size, items and Deep scan warning.
+  The standard **⌘A** and **⌘⇧A** Select menu commands work while the sheet is
+  open.
+
+### Changed
+
+- Deep scan wording now distinguishes the Maintenance page, whose Select All
+  skips Deep scan candidates, from the leftovers sheet, where Select All
+  deliberately includes every listed item.
+
 ## [1.6.5] - 2026-12-20
 
 ### Added

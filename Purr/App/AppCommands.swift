@@ -59,7 +59,12 @@ extension AppModel {
         case .optimize: optimize.selectSafeCleanup(query: searchText)
         case .maintenance: maintenance.selectAll(query: searchText)
         case .privacy: privacy.selectAll(query: searchText)
-        case .uninstaller: uninstaller.selectAllApps(query: searchText)
+        case .uninstaller:
+            if uninstaller.showLeftovers {
+                uninstaller.selectAllLeftovers()
+            } else {
+                uninstaller.selectAllApps(query: searchText)
+            }
         case .updater: updater.selectAll(query: searchText)
         default: break
         }
@@ -71,7 +76,12 @@ extension AppModel {
         case .optimize: optimize.deselectAll()
         case .maintenance: maintenance.deselectAll()
         case .privacy: privacy.selectedIDs.removeAll()
-        case .uninstaller: uninstaller.selectedAppIDs.removeAll()
+        case .uninstaller:
+            if uninstaller.showLeftovers {
+                uninstaller.deselectAllLeftovers()
+            } else {
+                uninstaller.selectedAppIDs.removeAll()
+            }
         case .updater: updater.deselectAll()
         default: break
         }

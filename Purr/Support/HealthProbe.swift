@@ -62,6 +62,14 @@ enum AppPreview {
         var sheet: Bool?
         /// Development only: selects the first updater result and opens Review.
         var review: Bool?
+        /// Development only: opens the removed-apps leftovers sheet on the Uninstaller module.
+        var leftovers: Bool?
+        /// Development only: opens the leftovers sheet with Deep scan enabled.
+        var deepScanLeftovers: Bool?
+        /// Development only: selects every leftover once its scan has finished.
+        var selectAllLeftovers: Bool?
+        /// Development only: turns on Maintenance Deep scan before the preview scan.
+        var maintenanceDeepScan: Bool?
         /// Development only: shows a sample verified Purr update and banner.
         var updatePreview: Bool?
         /// Development only: shows a sample Security check-up ("attention" or "clear")
@@ -115,6 +123,9 @@ enum AppPreview {
                 app.security.cancelRefresh()
                 app.security.snapshot = previewSecuritySnapshot(style: style)
             }
+            if request?.maintenanceDeepScan == true {
+                AppModel.current?.maintenance.setDeepScan(true)
+            }
             if request?.scan == true { AppModel.current?.scanCurrentOrAll() }
             if request?.review == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.8) {
@@ -122,6 +133,13 @@ enum AppPreview {
                         updater.selectedIDs = [first.id]
                         updater.beginReview()
                     }
+                }
+            }
+            if request?.leftovers == true, let uninstaller = AppModel.current?.uninstaller {
+                uninstaller.deepScanLeftovers = request?.deepScanLeftovers ?? false
+                uninstaller.showLeftovers = true
+                if request?.selectAllLeftovers == true {
+                    Task { @MainActor in await selectAllLeftoversWhenReady() }
                 }
             }
             if let height = request?.height,
@@ -219,6 +237,19 @@ enum AppPreview {
     }
 
     private static var previewWindow: NSWindow?
+
+    @MainActor
+    private static func selectAllLeftoversWhenReady() async {
+        for _ in 0..<80 {
+            guard let uninstaller = AppModel.current?.uninstaller,
+                  uninstaller.showLeftovers else { return }
+            if !uninstaller.isScanningLeftovers, !uninstaller.leftoverItems.isEmpty {
+                AppModel.current?.selectAllCurrent()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
 
     static func writeLog(_ text: String) {
         let line = "\(Date()) \(text)\n"

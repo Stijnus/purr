@@ -29,6 +29,7 @@ final class UninstallerModel: ObservableObject {
     @Published var leftoverReport: ScanReport?
     @Published var leftoverSelectedIDs: Set<String> = []
     @Published var deepScanLeftovers = false
+    @Published var showLeftovers = false
     @Published var isScanningLeftovers = false
     @Published var leftoverProgress: Double = 0
     @Published var leftoverPhase = ""
@@ -358,6 +359,29 @@ final class UninstallerModel: ObservableObject {
     }
 
     // MARK: Leftovers
+
+    var leftoverItems: [ScanItem] { leftoverReport?.items ?? [] }
+
+    var allLeftoversSelected: Bool {
+        let ids = Set(leftoverItems.map(\.id))
+        return !ids.isEmpty && ids.isSubset(of: leftoverSelectedIDs)
+    }
+
+    func selectAllLeftovers() {
+        leftoverSelectedIDs = Set(leftoverItems.map(\.id))
+    }
+
+    func deselectAllLeftovers() {
+        leftoverSelectedIDs.removeAll()
+    }
+
+    func toggleAllLeftovers() {
+        if allLeftoversSelected {
+            deselectAllLeftovers()
+        } else {
+            selectAllLeftovers()
+        }
+    }
 
     func setDeepScanLeftovers(_ enabled: Bool) {
         guard deepScanLeftovers != enabled else { return }

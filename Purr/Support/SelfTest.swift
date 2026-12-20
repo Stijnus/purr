@@ -944,6 +944,8 @@ enum SelfTest {
             try expect(L("Disk Cleanup") == "Schijfopruiming", "Dutch Disk Cleanup wrong")
             try expect(L("Clearing this data will sign you out of websites.") == "Deze gegevens wissen logt je uit bij websites.", "Dutch sign-out warning missing")
             try expect(L("Clearing history removes the list of sites you visited. You stay signed in.") == "Geschiedenis wissen verwijdert de lijst met bezochte websites. Je blijft ingelogd.", "Dutch history note missing")
+            try expect(L("Select All includes these candidates. Review each path before moving it to the Trash.").hasPrefix("Alles selecteren neemt deze kandidaten mee."), "Dutch leftover Select All note missing")
+            try expect(L("Select all listed leftovers (⌘A)") == "Alle getoonde restanten selecteren (⌘A)", "Dutch leftover Select All help missing")
             try expect(Fmt.availableUpdates(1) == "1 update beschikbaar" && Fmt.availableUpdates(0) == "0 updates beschikbaar", "Dutch update count wrong")
             return "both languages resolve"
         }
@@ -1437,7 +1439,42 @@ enum SelfTest {
             try expect(!stdLeft.items.contains { $0.isDeepScanCandidate }, "standard leftover scan leaked deep candidates")
             try expect(deepLeft.items.contains { matches($0, oldWidgetDir) && $0.isDeepScanCandidate }, "deep leftover scan missed OldWidget")
 
-            return "Deep scan rules, exclusions, build-artifact filter and Select All guard verified"
+            // The leftovers sheet can deliberately select everything it lists,
+            // including Deep scan candidates. Its own Select All never runs on scan
+            // completion, and narrowing the list drops removed selections.
+            try MainActor.assumeIsolated {
+                let model = UninstallerModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.leftoverReport = deepLeft
+                try expect(!model.allLeftoversSelected, "leftovers started fully selected")
+                try expect(model.leftoverSelectedIDs.isEmpty, "leftovers started with a selection")
+
+                model.toggleAllLeftovers()
+                try expect(model.allLeftoversSelected, "leftovers Select All did not select every item")
+                try expect(model.leftoverSelectedIDs == Set(deepLeft.items.map(\.id)), "leftover selection differs from listed items")
+                let selectedCandidates = deepLeft.items.filter { $0.isDeepScanCandidate && model.leftoverSelectedIDs.contains($0.id) }
+                try expect(!selectedCandidates.isEmpty, "sheet Select All skipped Deep scan candidates")
+
+                guard let first = deepLeft.items.first else {
+                    throw TestFailure.failed("no leftover item available for selection checks")
+                }
+                model.leftoverSelectedIDs.remove(first.id)
+                try expect(!model.allLeftoversSelected, "partial leftover selection reported as all selected")
+                model.toggleAllLeftovers()
+                try expect(model.allLeftoversSelected, "Select All did not restore partial selection")
+                model.toggleAllLeftovers()
+                try expect(model.leftoverSelectedIDs.isEmpty, "Deselect All left selected leftovers behind")
+
+                model.selectAllLeftovers()
+                model.removeFromLeftovers(first)
+                try expect(!model.leftoverSelectedIDs.contains(first.id), "removed leftover stayed selected")
+                try expect(model.leftoverSelectedIDs == Set(model.leftoverItems.map(\.id)), "remaining leftover selection is inconsistent")
+                model.leftoverReport = .empty()
+                model.deselectAllLeftovers()
+                model.toggleAllLeftovers()
+                try expect(model.leftoverSelectedIDs.isEmpty && !model.allLeftoversSelected, "empty leftover list became selected")
+            }
+
+            return "Deep scan rules, exclusions, build-artifact filter, page Select All guard and sheet Select All verified"
         }
 
         runner.test("optimize diagnostics evaluate memory, thermal, Low Power Mode, disk headroom, startup load, caches and uptime") {

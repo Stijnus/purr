@@ -82,7 +82,7 @@ struct MaintenanceView: View {
                     BannerView(
                         icon: "doc.text.magnifyingglass",
                         title: L("Deep scan is on"),
-                        message: L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Select All never selects them, and removed items always move to the Trash."),
+                        message: L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Select All on this page skips them; removed items always move to the Trash."),
                         tint: Palette.amber
                     )
                     .padding(.horizontal, Layout.horizontalPadding)
