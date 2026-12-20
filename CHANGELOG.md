@@ -6,6 +6,8 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-20
+
 ### Added
 
 - **Select all leftovers**: the **Leftovers from removed apps** sheet now has
