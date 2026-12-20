@@ -43,7 +43,9 @@ APP="$STAGE/$APP_NAME.app"
 
 if [[ -n "${PURR_FEED_KEY_FILE:-}" ]]; then
   FEED_KEY=$(swift scripts/update-feed.swift "$PURR_FEED_KEY_FILE")
+  /usr/libexec/PlistBuddy -c "Delete :PurrFeedPublicKey" "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
   /usr/libexec/PlistBuddy -c "Add :PurrFeedPublicKey string $FEED_KEY" "$APP/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Delete :PurrFeedURL" "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
   /usr/libexec/PlistBuddy -c "Add :PurrFeedURL string https://github.com/Stijnus/purr/releases/latest/download/feed.json" "$APP/Contents/Info.plist"
 fi
 

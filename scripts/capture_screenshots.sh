@@ -191,7 +191,7 @@ PY
     elif [ "$home" = "updater" ]; then
         envs=(PURR_HOME="$UPDATER_HOME" PURR_APPS_ROOT="$UPDATER_HOME/Applications")
     fi
-    env ${envs[@]+"${envs[@]}"} PURR_LANG=english PURR_APPEARANCE=light "$APP" --ui-preview --preview-request "$REQUEST" >/dev/null 2>&1 &
+    env ${envs[@]+"${envs[@]}"} PURR_LANG=english PURR_APPEARANCE=light PURR_DISABLE_UPDATE_CHECKS=1 "$APP" --ui-preview --preview-request "$REQUEST" >/dev/null 2>&1 &
     local pid=$!
     # Ensure the preview window is visible even if SwiftUI restored the main
     # window as closed from an earlier run. Opening the bundle asks the running

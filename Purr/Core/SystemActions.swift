@@ -601,13 +601,34 @@ enum UpdateChecker {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
     }
 
+    static func isConfigured(feedURL: String, publicKeyBase64: String) -> Bool {
+        let trimmed = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else {
+            return false
+        }
+        return !publicKeyBase64.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// A launch gets one silent check when the signed feed is configured.
+    /// Manual checks still work afterwards and are not limited by this gate.
+    static func shouldAutoCheck(
+        isEnabled: Bool,
+        feedURL: String,
+        publicKeyBase64: String,
+        alreadyCheckedThisLaunch: Bool
+    ) -> Bool {
+        guard isEnabled, !alreadyCheckedThisLaunch else { return false }
+        return isConfigured(feedURL: feedURL, publicKeyBase64: publicKeyBase64)
+    }
+
     static func check(feedURL: String, publicKeyBase64: String, session: URLSession = .shared) async -> UpdateCheckResult {
         let trimmed = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let url = URL(string: trimmed), ["https", "http"].contains(url.scheme?.lowercased() ?? "") else {
+        guard isConfigured(feedURL: trimmed, publicKeyBase64: publicKeyBase64),
+              let url = URL(string: trimmed) else {
             return .notConfigured
         }
         let keyString = publicKeyBase64.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyString.isEmpty else { return .notConfigured }
         do {
             var request = URLRequest(url: url)
             request.timeoutInterval = 15

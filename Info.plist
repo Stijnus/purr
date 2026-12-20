@@ -33,6 +33,10 @@
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>PurrFeedPublicKey</key>
+	<string>YSc0j9N+q1jycZ9DQgxDEhvvT20dWU2FhyQ6tRLoIG4=</string>
+	<key>PurrFeedURL</key>
+	<string>https://github.com/Stijnus/purr/releases/latest/download/feed.json</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

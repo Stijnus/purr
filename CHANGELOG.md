@@ -8,6 +8,13 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ### Added
 
+- **Startup update checks for Purr**: every launch now checks Purr's signed release
+  feed once when configured, instead of waiting 24 hours between checks. The check
+  is on by default and can be turned off in Settings → Updates. A newer release
+  appears in a dismissible banner across the main window; **Install Update**
+  downloads, verifies and installs it, then relaunches Purr. The published feed URL
+  and pinned Ed25519 public key now ship in Info.plist, so local and official builds
+  can check out of the box.
 - **Security check-up in Overview and Scan**: every global Scan now runs the
   read-only Security check-up, includes its progress and waits for it before
   finishing. Overview has a Security check-up strip that shows reading progress,

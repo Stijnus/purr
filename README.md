@@ -199,8 +199,10 @@ defaults on and can be turned off.
 - Six health alerts (memory pressure, high CPU threshold, low disk, large Trash,
   external drives and drive health), notification and sound choices, and an
   external-drive prompt.
-- Light/dark appearance, English/Dutch interface, and manual or opt-in update checks
-  against an Ed25519-signed release feed.
+- Light/dark appearance, English/Dutch interface, and an automatic startup update
+  check against Purr's Ed25519-signed release feed. A newer release appears in a
+  dismissible banner with a verified **Install Update** action; startup checks can
+  be turned off in **Settings → Updates**.
 
 ## Safety model
 
@@ -223,6 +225,10 @@ defaults on and can be turned off.
   confirmed.
 - App Updater uses a cookie-free ephemeral session, contacts only the feed URL an
   app publishes, and never reads credentials.
+- Purr checks its own signed release feed once per launch when one is configured.
+  An available update is verified (Ed25519 signature, SHA-256, bundle identity,
+  version and code signature) before it can replace the app. You choose whether to
+  install it; **Later** dismisses the banner for the rest of that launch.
 - The ignore list, history, activity history and settings are stored locally.
 
 ## Install
@@ -379,16 +385,17 @@ exact limits of each macOS interface. The main ones:
 - Security is read-only and is not an antivirus: no file scanning, blocking or
   real-time protection. Network activity lists only your own apps' sockets; system
   services are detected by a local port check instead.
-- Notifications require the user's permission. Official releases can include a signed
-  update feed; local builds without a bundled feed need the URL and public key in
-  Settings.
+- Notifications require the user's permission. Purr embeds the URL and pinned public
+  key of its Ed25519-signed release feed in Info.plist; the fields in Settings can
+  override them.
 
 ## Development
 
 <details>
-<summary><b>Optional signed update feed</b></summary>
+<summary><b>Signed update feed</b></summary>
 
-Release builds can ship with a pinned public key and feed URL.
+Every build embeds the published feed URL and its pinned public key in Info.plist.
+A release can replace that pinned key:
 
 1. On the release machine, create a signing key once, in a new directory outside the
    checkout:
@@ -404,8 +411,8 @@ Release builds can ship with a pinned public key and feed URL.
    signing and writes `dist/feed.json` for the finished ZIP.
 3. Upload `dist/feed.json` alongside the ZIP on the matching stable GitHub release.
 
-Builds distributed before the key was pinned need the feed URL and public key entered
-in Settings once. The feed is a JSON object like:
+For a custom feed or an older build without bundled values, enter the feed URL and
+public key in Settings. The feed is a JSON object like:
 
 ```json
 {
@@ -419,14 +426,16 @@ in Settings once. The feed is a JSON object like:
 ```
 
 The signature is over the UTF-8 string `version|build|url|sha256` (empty strings where
-a field is absent), using an Ed25519 key whose raw 32-byte public key is entered as
-base64 in Settings. A feed is only offered when that signature verifies and the
-version is newer. When an update is available, Purr displays the release notes
-(**What's changed**) and can download the HTTPS ZIP in-app, verify its SHA-256
-checksum, bundle identifier, version and code signature, confirm, swap the app bundle
-and relaunch (falling back to **Open Download Page** when running from a read-only
-disk image or non-writable folder). Pass `PURR_RELEASE_NOTES` to `make release` to
-populate `"notes"` in `dist/feed.json`.
+a field is absent), using an Ed25519 key whose raw 32-byte public key is pinned as
+base64 in Info.plist (and editable in Settings). A feed is only offered when that
+signature verifies and the version is newer. Purr checks it once at the start of
+every launch; **Check for Updates…** remains available for a manual check. A newer
+release shows a dismissible update banner and appears in Settings with its release
+notes (**What's changed**). **Install Update** downloads the HTTPS ZIP, verifies its
+SHA-256 checksum, bundle identifier, version and code signature, swaps the app bundle
+atomically and relaunches (falling back to **Open Download Page** when running from a
+read-only disk image or non-writable folder). Pass `PURR_RELEASE_NOTES` to
+`make release` to populate `"notes"` in `dist/feed.json`.
 </details>
 
 <details>

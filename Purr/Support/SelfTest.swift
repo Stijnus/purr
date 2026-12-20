@@ -691,6 +691,54 @@ enum SelfTest {
             return "signed accepted, tampered rejected"
         }
 
+        runner.test("startup update checks default on and run once per launch") {
+            let previousLanguage = L10n.languageCode
+            defer { L10n.languageCode = previousLanguage }
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                try expect(settings.autoCheckUpdates, "startup update checks should default on")
+                try expect(UpdateChecker.isConfigured(feedURL: settings.feedURL, publicKeyBase64: settings.publicKey), "bundled signed release feed is not configured")
+            }
+
+            let feedURL = "https://updates.example.test/feed.json"
+            let key = "test-public-key"
+            try expect(UpdateChecker.shouldAutoCheck(
+                isEnabled: true, feedURL: feedURL, publicKeyBase64: key, alreadyCheckedThisLaunch: false
+            ), "configured startup check was skipped")
+            try expect(!UpdateChecker.shouldAutoCheck(
+                isEnabled: true, feedURL: feedURL, publicKeyBase64: key, alreadyCheckedThisLaunch: true
+            ), "startup check ran twice in one launch")
+            try expect(!UpdateChecker.shouldAutoCheck(
+                isEnabled: false, feedURL: feedURL, publicKeyBase64: key, alreadyCheckedThisLaunch: false
+            ), "disabled startup check ran")
+            try expect(!UpdateChecker.shouldAutoCheck(
+                isEnabled: true, feedURL: "", publicKeyBase64: key, alreadyCheckedThisLaunch: false
+            ), "missing feed URL was treated as configured")
+            try expect(!UpdateChecker.shouldAutoCheck(
+                isEnabled: true, feedURL: feedURL, publicKeyBase64: "  ", alreadyCheckedThisLaunch: false
+            ), "missing public key was treated as configured")
+            try expect(!UpdateChecker.shouldAutoCheck(
+                isEnabled: true, feedURL: "not a url", publicKeyBase64: key, alreadyCheckedThisLaunch: false
+            ), "invalid feed URL was treated as configured")
+
+            let suiteName = "purr.startup-update.\(UUID().uuidString)"
+            guard let defaults = UserDefaults(suiteName: suiteName) else {
+                throw TestFailure.failed("test defaults unavailable")
+            }
+            defaults.set(false, forKey: "purr.autoCheckUpdates")
+            let previousSuite = ProcessInfo.processInfo.environment["PURR_DEFAULTS_SUITE"]
+            setenv("PURR_DEFAULTS_SUITE", suiteName, 1)
+            defer {
+                setenv("PURR_DEFAULTS_SUITE", previousSuite ?? "memory", 1)
+                defaults.removePersistentDomain(forName: suiteName)
+            }
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                try expect(!settings.autoCheckUpdates, "explicit startup-check opt-out was not preserved")
+            }
+            return "default on, configured-only, once per launch, opt-out preserved"
+        }
+
         runner.test("app updater parses an appcast and orders versions") {
             try expect(VersionOrder.isNewer("1.10.2", than: "1.9.9"), "numeric version order")
             try expect(VersionOrder.isNewer("2.0", than: "2.0-beta"), "release sorts after beta")
