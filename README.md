@@ -103,7 +103,7 @@ The name is the promise: a healthy Mac, well looked after, purrs.
 | **Login Items** | User LaunchAgents with reversible enable/disable through `launchctl`, plus the macOS background items `sfltool` can report. System daemons are never modified. |
 | **Privacy** | Browser cache, cookies/site data, browsing history and download history by browser and profile, with sign-out explanations. Download files are preserved and passwords are never read. |
 | **Sleep & Power** | A read-only `pmset` view of battery and power-adapter settings, differences, sleep/recovery files, a link to the live Battery page and routes into System Settings. |
-| **Security** | A read-only check of the firewall (state, stealth mode, app rules), FileVault, System Integrity Protection, Gatekeeper, XProtect versions and automatic security updates, plus sharing services and a live view of your apps' listening ports and TCP connections. Each item links to its System Settings page. The same check-up runs in every Scan, and Overview calls out the security items that need attention. Purr is not an antivirus and never changes a security setting. |
+| **Security** | A read-only check of the firewall (state, stealth mode, app rules), FileVault, System Integrity Protection, Gatekeeper, XProtect versions and automatic security updates, plus sharing services and a live view of your apps' listening ports and TCP connections. Each item links to its System Settings page. The same check-up runs in every global Scan from Overview; opening Overview or Security reads when there is no cached result or the cached result is over a minute old. Overview calls out security items that need attention and reports checks it could not read instead of showing an all-clear. Purr is not an antivirus and never changes a security setting. |
 | **Permanent Delete** | A separate drag-and-drop screen: exact paths and sizes, a typed confirmation, per-item results, and a clear warning about SSD wear levelling, APFS snapshots, backups and cloud copies. |
 | **Menu bar** | A popover with live readings, Scan, Quit Selected Apps, Eject All, settings and an at-a-glance battery/drive/busiest-process summary. Background mode keeps Purr available after the window closes. |
 
@@ -144,14 +144,17 @@ network shows counters, addresses and live rates.
 
 A read-only security check-up. Purr shows what macOS already protects and links
 straight to the System Settings page for anything that is off. It never changes a
-setting, needs no administrator password, and is not an antivirus. It also runs
-as part of every **Scan**, with progress shown on Overview; the Overview strip
-names the security items that need attention and links to the full Security page.
+setting, needs no administrator password, and is not an antivirus. It runs as part
+of every global **Scan** from Overview, with progress shown there; opening
+Overview or the Security page starts the check-up when no result is cached or the
+cached result is over a minute old. The Overview strip
+names the security items that need attention or the checks it could not read, and
+links to the full Security page.
 
 <a href="docs/screenshots/security.webp"><img src="docs/screenshots/security.webp" alt="Security page: all protections on, built-in protections grid and network activity" width="100%"></a>
 
 - **Firewall** — on/off, stealth mode, signed-software allowance and per-app allow/block rules.
-- **Part of Scan and Overview** — Scan waits for the Security check-up alongside the other modules. Overview shows a Security check-up strip with reading progress, the checks that need attention, and an all-clear summary with Firewall, FileVault and Gatekeeper at a glance.
+- **Part of Scan and Overview** — Scan waits for the Security check-up alongside the other modules. Overview shows a Security check-up strip with reading progress, the checks that need attention, any checks it could not read (never an all-clear for those), and a summary with Firewall, FileVault and Gatekeeper at a glance. Opening Overview or Security re-reads a cached check-up after a minute.
 - **FileVault, System Integrity Protection and Gatekeeper** — each with a plain explanation.
 - **XProtect** — definitions and Remediator versions and when they last updated; flagged after 90 days without an update.
 - **Automatic updates** — security responses, macOS updates and App Store updates.
@@ -206,7 +209,7 @@ defaults on and can be turned off.
 
 ## Safety model
 
-- Scans only read metadata — names, sizes, dates. Contents are never uploaded.
+- Cleanup scans read metadata — names, sizes, dates. The Security check-up reads macOS protection state and TCP socket metadata. Nothing is uploaded.
 - Selections start empty. Every change is shown and confirmed first, except
   verified broken personal LaunchAgents: those move to the Trash automatically
   by default (restorable from the Trash, and the setting can be turned off).
@@ -383,8 +386,10 @@ exact limits of each macOS interface. The main ones:
 - Activity history exists only while Purr is running; it keeps one numeric reading
   per minute for seven days and never stores process names.
 - Security is read-only and is not an antivirus: no file scanning, blocking or
-  real-time protection. Network activity lists only your own apps' sockets; system
-  services are detected by a local port check instead.
+  real-time protection. It reads macOS protection state and process/socket
+  metadata, and probes sharing ports with local loopback connections. Network
+  activity lists only your own apps' sockets; system services are detected by a
+  local port check instead.
 - Notifications require the user's permission. Purr embeds the URL and pinned public
   key of its Ed25519-signed release feed in Info.plist; the fields in Settings can
   override them.

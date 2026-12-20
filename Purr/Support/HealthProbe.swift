@@ -113,7 +113,7 @@ enum AppPreview {
             }
             if let style = request?.securityPreview, let app = AppModel.current {
                 app.security.cancelRefresh()
-                app.security.snapshot = previewSecuritySnapshot(attention: style == "attention")
+                app.security.snapshot = previewSecuritySnapshot(style: style)
             }
             if request?.scan == true { AppModel.current?.scanCurrentOrAll() }
             if request?.review == true {
@@ -245,10 +245,13 @@ enum AppPreview {
     }
 
     /// A deterministic check-up for visual review. Attention mode shows the
-    /// firewall off and automatic security updates off; clear mode shows the
-    /// same checks healthy. It never touches a real setting.
-    private static func previewSecuritySnapshot(attention: Bool) -> SecuritySnapshot {
+    /// firewall off and automatic security updates off; unknown mode makes
+    /// Gatekeeper and the sharing probe unreadable; clear mode shows the same
+    /// checks healthy. It never touches a real setting.
+    private static func previewSecuritySnapshot(style: String) -> SecuritySnapshot {
         let now = Date()
+        let attention = style == "attention"
+        let unknown = style == "unknown"
         let updates = SecurityReader.updateChecks(
             softwareUpdate: attention ? ["CriticalUpdateInstall": false] : nil,
             commerce: nil
@@ -259,13 +262,13 @@ enum AppPreview {
             SecurityReader.signedCheck((builtIn: true, downloaded: true)),
             SecurityReader.fileVaultCheck(.on),
             SecurityReader.sipCheck(.enabled),
-            SecurityReader.gatekeeperCheck(true),
+            SecurityReader.gatekeeperCheck(unknown ? nil : true),
             SecurityReader.xprotectCheck(
                 definitions: .init(version: "5377", modified: now.addingTimeInterval(-3 * 86_400)),
                 remediator: .init(version: "171", modified: now),
                 now: now
             )
-        ] + updates + [SecurityReader.sharingCheck([], openPorts: [])]
+        ] + updates + [SecurityReader.sharingCheck([], openPorts: [], networkUnreadable: unknown)]
         return SecuritySnapshot(
             checks: checks,
             firewallApps: [],
@@ -277,5 +280,4 @@ enum AppPreview {
             notes: []
         )
     }
-
 }

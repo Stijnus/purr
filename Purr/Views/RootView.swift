@@ -453,7 +453,7 @@ struct AboutView: View {
                 bullet("lock.shield.fill", L("Purr keeps scans on your Mac. Apart from verified broken personal LaunchAgents cleaned automatically when enabled, changes wait for your confirmation."))
                 bullet("waveform.path.ecg", L("Mac Health shows live CPU, memory, disk, battery and network readings, with a menu bar popover for quick actions."))
                 bullet("arrow.triangle.2.circlepath", L("App Updater reads each app's own update feed and opens the vendor's page; Purr never installs an update itself."))
-                bullet("internaldrive.fill", L("Scans only read file names, sizes and dates. No file contents are uploaded."))
+                bullet("internaldrive.fill", L("Cleanup scans read names, sizes and dates. The Security check-up reads macOS protection state and TCP socket metadata. Nothing is uploaded."))
                 bullet("applelogo", L("Made for Apple silicon."))
             }
             .padding(14)

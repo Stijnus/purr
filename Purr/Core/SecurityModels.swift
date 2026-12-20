@@ -113,8 +113,22 @@ struct SecuritySnapshot: Sendable {
 
     var attentionChecks: [SecurityCheck] { checks.filter { $0.status == .attention } }
     var attentionCount: Int { attentionChecks.count }
+    var unknownChecks: [SecurityCheck] { checks.filter { $0.status == .unknown } }
+    var unknownCount: Int { unknownChecks.count }
     var goodCount: Int { checks.filter { $0.status == .good }.count }
     var networkListeners: [NetworkSocket] { listeners.filter { $0.exposure != .thisMac } }
+
+    /// Attention findings take priority over unreadable checks in summaries.
+    /// A check that macOS did not report must never turn into an all-clear.
+    enum CheckupState: Equatable, Sendable {
+        case clear, attention, unreadable
+    }
+
+    var checkupState: CheckupState {
+        if attentionCount > 0 { return .attention }
+        if unknownCount > 0 { return .unreadable }
+        return .clear
+    }
 
     /// The shared wording for a check-up that found something to review.
     var attentionSummary: String {
@@ -128,6 +142,34 @@ struct SecuritySnapshot: Sendable {
     /// Names of the checks that need attention, ready for a concise list.
     var attentionDetail: String {
         attentionChecks.map(\.title).joined(separator: " · ")
+    }
+
+    var unknownSummary: String {
+        unknownCount == 1
+            ? L("1 security check could not be read")
+            : L("%d security checks could not be read", unknownCount)
+    }
+
+    /// The headline for Overview and module summaries. The all-clear wording
+    /// is used only when every check was actually read.
+    var checkupSummary: String {
+        switch checkupState {
+        case .attention: return attentionSummary
+        case .unreadable: return unknownSummary
+        case .clear: return attentionSummary
+        }
+    }
+
+    var unknownDetail: String {
+        unknownChecks.map(\.title).joined(separator: " · ")
+    }
+
+    /// Names the attention checks, or the checks that could not be read.
+    var checkupDetail: String {
+        if attentionCount > 0 {
+            return unknownCount > 0 ? attentionDetail + " · " + unknownSummary : attentionDetail
+        }
+        return unknownDetail
     }
 }
 
@@ -148,6 +190,16 @@ final class SecurityModel: ObservableObject {
     private var activeFlag: CancelFlag?
     private var refreshTask: Task<Void, Never>?
     static let liveInterval: UInt64 = 5
+    /// How old a cached check-up may be before a view reads again.
+    static let automaticRefreshInterval: TimeInterval = 60
+
+    /// Whether Overview or Security should start a read when it appears. This
+    /// keeps a cached all-clear from outliving a change in System Settings.
+    func needsRefresh(at now: Date = Date()) -> Bool {
+        guard !isReading else { return false }
+        guard let snapshot else { return true }
+        return now.timeIntervalSince(snapshot.readAt) >= Self.automaticRefreshInterval
+    }
 
     func refresh() async {
         await beginRefresh().value

@@ -566,6 +566,7 @@ enum SelfTest {
                 softwareUpdate: ["CriticalUpdateInstall": false],
                 commerce: nil
             ))
+            attentionChecks.append(SecurityReader.gatekeeperCheck(nil))
             let snapshot = SecuritySnapshot(
                 checks: attentionChecks,
                 firewallApps: [],
@@ -579,6 +580,10 @@ enum SelfTest {
             try expect(snapshot.attentionCount == 2, "attention count was \(snapshot.attentionCount)")
             try expect(snapshot.attentionSummary == "2 security items need attention", "summary was \(snapshot.attentionSummary)")
             try expect(snapshot.attentionDetail == "Firewall · Automatic security updates", "detail was \(snapshot.attentionDetail)")
+            try expect(snapshot.unknownCount == 1, "unknown check was not counted")
+            try expect(snapshot.checkupState == .attention, "attention should outrank an unreadable check")
+            try expect(snapshot.checkupSummary == "2 security items need attention", "check-up summary was \(snapshot.checkupSummary)")
+            try expect(snapshot.checkupDetail.hasSuffix("1 security check could not be read"), "unreadable check was hidden in the detail")
 
             let one = SecuritySnapshot(
                 checks: [SecurityReader.fileVaultCheck(.off)],
@@ -591,6 +596,7 @@ enum SelfTest {
                 notes: []
             )
             try expect(one.attentionSummary == "1 security item needs attention", "single summary was \(one.attentionSummary)")
+            try expect(one.checkupSummary == "1 security item needs attention", "single check-up summary was \(one.checkupSummary)")
 
             let clear = SecuritySnapshot(
                 checks: [
@@ -607,14 +613,32 @@ enum SelfTest {
             )
             try expect(clear.attentionCount == 0, "clear state reported attention")
             try expect(clear.attentionSummary == "All protections on", "clear summary was \(clear.attentionSummary)")
+            try expect(clear.checkupState == .clear && clear.checkupSummary == "All protections on", "clear check-up summary was \(clear.checkupSummary)")
+
+            let partial = SecuritySnapshot(
+                checks: [SecurityReader.firewallCheck(nil), SecurityReader.fileVaultCheck(.on)],
+                firewallApps: [],
+                listeners: [],
+                connections: [],
+                sharingPorts: [],
+                readAt: Date(),
+                networkReadAt: Date(),
+                notes: []
+            )
+            try expect(partial.attentionCount == 0 && partial.unknownCount == 1, "unreadable snapshot counts were wrong")
+            try expect(partial.checkupState == .unreadable, "unreadable snapshot did not get the degraded state")
+            try expect(partial.checkupSummary == "1 security check could not be read", "unreadable snapshot claimed \(partial.checkupSummary)")
+            try expect(partial.checkupDetail == "Firewall", "unreadable detail was \(partial.checkupDetail)")
+            try expect(SecurityReader.sharingCheck([], openPorts: [], networkUnreadable: true).status == .unknown, "unreadable socket table reported sharing as good")
 
             L10n.languageCode = "nl"
             try expect(snapshot.attentionSummary == "2 beveiligingen vragen aandacht", "Dutch summary was \(snapshot.attentionSummary)")
             try expect(one.attentionSummary == "1 beveiliging vraagt aandacht", "Dutch single summary was \(one.attentionSummary)")
+            try expect(partial.checkupSummary == "1 beveiligingscontrole kon niet worden gelezen", "Dutch unreadable summary was \(partial.checkupSummary)")
 
             let cancelledRead = SecurityReader.read(progress: nil, cancelled: { true })
             try expect(cancelledRead == nil, "cancelled security read returned a partial snapshot")
-            return "attention names, all-clear and cancellation verified"
+            return "attention names, all-clear, unreadable checks and cancellation verified"
         }
 
         runner.test("security refresh cancellation clears the busy state and discards late work") {
@@ -630,7 +654,48 @@ enum SelfTest {
             try expect(!state.isReading, "cancelled refresh left the model busy")
             try expect(!state.hasSnapshot, "cancelled refresh applied a partial snapshot")
             try expect(state.phaseCancelled, "cancelled refresh did not update its phase")
+
+            // Cancelling after a checkpoint must stop the system-tool probes
+            // instead of silently running through their full timeouts.
+            let flag = CancelFlag()
+            let started = Date()
+            let duringProbes = SecurityReader.read(
+                progress: { _, _ in flag.cancel() },
+                cancelled: { flag.isCancelled }
+            )
+            try expect(duringProbes == nil, "cancelled read returned a partial snapshot")
+            try expect(Date().timeIntervalSince(started) < 2, "cancellation did not stop the system probes promptly")
+            try expect(SecurityReader.readNetwork(cancelled: { true }).error != nil, "cancelled socket read was reported as success")
+            try expect(SecurityReader.probeSharingPorts(cancelled: { true }).isEmpty, "cancelled sharing probe contacted ports")
             return "busy state cleared and late result discarded"
+        }
+
+        runner.test("security views re-read a cached check-up when it is stale") {
+            let states = runOnMainActor { () -> (initial: Bool, fresh: Bool, stale: Bool) in
+                let model = SecurityModel()
+                let initial = model.needsRefresh()
+                let base = SecuritySnapshot(
+                    checks: [],
+                    firewallApps: [],
+                    listeners: [],
+                    connections: [],
+                    sharingPorts: [],
+                    readAt: Date(),
+                    networkReadAt: Date(),
+                    notes: []
+                )
+                model.snapshot = base
+                let fresh = model.needsRefresh()
+                var old = base
+                old.readAt = Date().addingTimeInterval(-(SecurityModel.automaticRefreshInterval + 1))
+                model.snapshot = old
+                let stale = model.needsRefresh()
+                return (initial, fresh, stale)
+            }
+            try expect(states.initial, "Overview should read when there is no cached result")
+            try expect(!states.fresh, "Overview re-read a fresh cached result")
+            try expect(states.stale, "Overview kept presenting a stale cached result as current")
+            return "missing, fresh and stale cached check-ups handled"
         }
 
         runner.test("history persists and reports outcomes") {
