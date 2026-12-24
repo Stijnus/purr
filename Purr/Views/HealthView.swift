@@ -52,6 +52,7 @@ struct HealthView: View {
                     switch model.page {
                     case .overview: overview
                     case .cpu: cpuPage
+                    case .gpu: gpuPage
                     case .memory: memoryPage
                     case .disk: diskPage
                     case .battery: batteryPage
@@ -119,7 +120,7 @@ struct HealthView: View {
                         .tracking(-0.4)
                     healthPill
                 }
-                Text(L("Live, read-only readings of the processor, memory, disks, battery and network. Nothing here changes a setting."))
+                Text(L("Live, read-only readings of the processor, GPU, memory, disks, battery and network. Nothing here changes a setting."))
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -228,6 +229,21 @@ struct HealthView: View {
                         domain: 0...100,
                         action: { withAnimation(.easeOut(duration: 0.14)) { model.page = .cpu } }
                     )
+                    if snapshot.gpu.isAvailable {
+                        HealthMetricCard(
+                            icon: "square.3.layers.3d",
+                            label: L("GPU"),
+                            value: snapshot.gpu.hasUtilization ? HealthFormat.percent(snapshot.gpu.usageFraction) : "—",
+                            caption: gpuOverviewCaption(snapshot.gpu),
+                            tint: Palette.cyan,
+                            severity: snapshot.gpu.severity,
+                            points: model.liveSamples.compactMap { sample in
+                                sample.gpuPercent.map { TrendPoint(date: sample.date, value: $0) }
+                            },
+                            domain: 0...100,
+                            action: { withAnimation(.easeOut(duration: 0.14)) { model.page = .gpu } }
+                        )
+                    }
                     HealthMetricCard(
                         icon: "memorychip",
                         label: L("Memory"),
@@ -323,7 +339,22 @@ struct HealthView: View {
                         Text(HealthFormat.percent(snapshot.cpu.usageFraction)).font(.system(size: 10, weight: .semibold).monospacedDigit())
                     }
                     Sparkline(points: model.liveSamples.map { TrendPoint(date: $0.date, value: $0.cpuPercent) }, tint: Palette.accent, domain: 0...100)
-                        .frame(height: 32)
+                        .frame(height: 30)
+                    if snapshot.gpu.isAvailable && snapshot.gpu.hasUtilization {
+                        let gpuPoints = model.liveSamples.compactMap { sample in
+                            sample.gpuPercent.map { TrendPoint(date: sample.date, value: $0) }
+                        }
+                        HStack {
+                            HStack(spacing: 4) {
+                                Circle().fill(Palette.cyan).frame(width: 6, height: 6)
+                                Text(L("GPU")).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(HealthFormat.percent(snapshot.gpu.usageFraction)).font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        }
+                        Sparkline(points: gpuPoints, tint: Palette.cyan, domain: 0...100)
+                            .frame(height: 30)
+                    }
                     HStack {
                         HStack(spacing: 4) {
                             Circle().fill(Palette.violet).frame(width: 6, height: 6)
@@ -333,7 +364,7 @@ struct HealthView: View {
                         Text(HealthFormat.percent(snapshot.memory.usedFraction)).font(.system(size: 10, weight: .semibold).monospacedDigit())
                     }
                     Sparkline(points: model.liveSamples.map { TrendPoint(date: $0.date, value: $0.memoryTotalBytes > 0 ? Double($0.memoryUsedBytes) / Double($0.memoryTotalBytes) * 100 : 0) }, tint: Palette.violet, domain: 0...100)
-                        .frame(height: 32)
+                        .frame(height: 30)
                 }
                 Spacer(minLength: 4)
                 Text(L("Readings are estimates from macOS counters.")).font(.system(size: 9)).foregroundStyle(.tertiary)
@@ -621,6 +652,198 @@ struct HealthView: View {
             }
         }
         .card(padding: 14, radius: 14)
+    }
+
+    // MARK: - GPU
+
+    private func gpuOverviewCaption(_ gpu: GPUReading) -> String {
+        if let cores = gpu.coreCount {
+            return L("%d cores", cores)
+        }
+        if let used = gpu.memoryInUseBytes {
+            return Fmt.bytes(Int64(used))
+        }
+        return gpu.name
+    }
+
+    private var gpuPage: some View {
+        Group {
+            if let snapshot = model.snapshot {
+                let gpu = snapshot.gpu
+                if gpu.isAvailable {
+                    VStack(alignment: .leading, spacing: 14) {
+                        let modelCaption = gpu.coreCount.map { "\(gpu.name) · \(L("%d cores", $0))" } ?? gpu.name
+                        let memCaption: String = {
+                            if let allocated = gpu.memoryAllocatedBytes, allocated > 0 {
+                                return L("of %@ allocated", Fmt.bytes(Int64(allocated)))
+                            }
+                            return gpu.isUnifiedMemory ? L("Unified memory") : L("Graphics memory")
+                        }()
+                        HStack(spacing: 12) {
+                            MetricTile(
+                                icon: "square.3.layers.3d",
+                                label: L("GPU load"),
+                                value: gpu.hasUtilization ? HealthFormat.percent(gpu.usageFraction) : "—",
+                                caption: modelCaption,
+                                tint: Palette.cyan
+                            )
+                            MetricTile(
+                                icon: "square.3.layers.3d.top.filled",
+                                label: L("Renderer"),
+                                value: gpu.rendererUtilizationPercent.map { HealthFormat.percent($0 / 100) } ?? "—",
+                                caption: L("Shaders and compute"),
+                                tint: Palette.blue
+                            )
+                            MetricTile(
+                                icon: "cube.transparent",
+                                label: L("Tiler"),
+                                value: gpu.tilerUtilizationPercent.map { HealthFormat.percent($0 / 100) } ?? "—",
+                                caption: L("Geometry pipeline"),
+                                tint: Palette.violet
+                            )
+                            MetricTile(
+                                icon: "memorychip",
+                                label: L("GPU memory"),
+                                value: gpu.memoryInUseBytes.map { Fmt.bytes(Int64($0)) } ?? "—",
+                                caption: memCaption,
+                                tint: Palette.accent
+                            )
+                        }
+                        ChartCard(
+                            title: L("GPU over the last few minutes"),
+                            subtitle: L("Live utilization from macOS IOKit performance counters."),
+                            samples: model.liveSamples,
+                            metric: .gpu,
+                            tint: Palette.cyan,
+                            height: 170
+                        )
+                        HStack(alignment: .top, spacing: 14) {
+                            gpuPipelinesCard(gpu, totalMemory: snapshot.memory.totalBytes)
+                                .frame(maxHeight: .infinity, alignment: .top)
+                            gpuDetailsCard(gpu)
+                                .frame(width: 290)
+                                .frame(maxHeight: .infinity, alignment: .top)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            Button {
+                                SystemActions.openFolder(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
+                            } label: {
+                                Label(L("Open Activity Monitor"), systemImage: "waveform.path.ecg")
+                            }
+                            .buttonStyle(.bordered)
+                            Spacer()
+                        }
+                        notesCard(snapshot.notes + [L("macOS does not expose per-process GPU percentages to regular apps without elevated tools. Purr reads system-wide GPU utilization and memory directly from IOKit and Metal.")])
+                    }
+                } else {
+                    EmptyStateView(
+                        icon: "square.3.layers.3d",
+                        title: L("No GPU readings reported"),
+                        message: L("macOS did not report GPU performance counters for this Mac.")
+                    )
+                    .frame(height: 300)
+                }
+            } else {
+                loading
+            }
+        }
+    }
+
+    private func gpuPipelinesCard(_ gpu: GPUReading, totalMemory: UInt64) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: L("Graphics pipelines"), subtitle: L("Live hardware utilization across the GPU stages."))
+            gpuUtilBar(L("Overall GPU"), value: gpu.deviceUtilizationPercent, tint: Palette.cyan)
+            gpuUtilBar(L("Renderer"), value: gpu.rendererUtilizationPercent, tint: Palette.blue)
+            gpuUtilBar(L("Tiler"), value: gpu.tilerUtilizationPercent, tint: Palette.violet)
+            if gpu.memoryInUseBytes != nil || gpu.memoryAllocatedBytes != nil {
+                Divider().opacity(0.35).padding(.vertical, 2)
+                SectionTitle(title: L("GPU memory"), subtitle: gpu.isUnifiedMemory ? L("Shared from unified system memory.") : L("Graphics memory currently used by macOS and apps."))
+                let denominator = max(
+                    gpu.recommendedMaxMemoryBytes ?? totalMemory,
+                    gpu.memoryAllocatedBytes ?? 0,
+                    gpu.memoryInUseBytes ?? 0,
+                    1
+                )
+                if let inUse = gpu.memoryInUseBytes {
+                    memoryBar(L("In use"), inUse, denominator, Palette.cyan)
+                }
+                if let allocated = gpu.memoryAllocatedBytes {
+                    memoryBar(L("Allocated"), allocated, denominator, Palette.blue)
+                }
+                if let maxWorkingSet = gpu.recommendedMaxMemoryBytes {
+                    memoryBar(L("Max working set"), maxWorkingSet, maxWorkingSet, Palette.accent)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .card(padding: 14, radius: 14)
+    }
+
+    private func gpuUtilBar(_ label: String, value: Double?, tint: Color) -> some View {
+        let fraction = value.map { min(1, max(0, $0 / 100)) } ?? 0
+        let barColor: Color = {
+            guard let value else { return tint.opacity(0.35) }
+            if value >= 85 { return Palette.coral }
+            if value >= 65 { return Palette.amber }
+            return tint
+        }()
+        return HStack(spacing: 8) {
+            Text(label).font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 108, alignment: .leading)
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.06))
+                    if value != nil {
+                        Capsule().fill(barColor).frame(width: max(2, geometry.size.width * fraction))
+                    }
+                }
+            }
+            .frame(height: 6)
+            Text(value.map { HealthFormat.percent($0 / 100) } ?? "—")
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 72, alignment: .trailing)
+        }
+    }
+
+    private func gpuDetailsCard(_ gpu: GPUReading) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(title: L("GPU details"), subtitle: L("Reported by Metal and IOKit."))
+            gpuDetailRow(L("Model"), gpu.name)
+            if let cores = gpu.coreCount {
+                gpuDetailRow(L("GPU cores"), "\(cores)")
+            }
+            gpuDetailRow(L("Architecture"), gpu.isUnifiedMemory ? L("Unified memory") : L("Dedicated GPU"))
+            if let maxWorkingSet = gpu.recommendedMaxMemoryBytes {
+                gpuDetailRow(L("Max working set"), Fmt.bytes(Int64(maxWorkingSet)))
+            }
+            if let recoveries = gpu.recoveryCount {
+                HStack {
+                    Text(L("GPU recoveries")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(recoveries)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(recoveries > 0 ? Palette.amberText(scheme) : .primary)
+                }
+            }
+            Divider()
+            Text(gpu.isUnifiedMemory
+                ? L("Apple Silicon shares unified memory between the CPU and GPU. A high allocation figure includes buffers macOS can reclaim on demand.")
+                : L("Readings come directly from macOS graphics performance counters without changing any settings."))
+                .font(.system(size: 9.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .card(padding: 14, radius: 14)
+    }
+
+    private func gpuDetailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(value).font(.system(size: 11, weight: .semibold).monospacedDigit()).lineLimit(1)
+        }
     }
 
     // MARK: - Memory
@@ -1031,7 +1254,7 @@ struct HealthView: View {
                 SectionTitle(title: L("Activity history"), subtitle: L("Numeric readings stored only on this Mac. Process names and paths are not kept."))
                 Spacer()
                 Picker("", selection: $activityMetric) {
-                    ForEach([HealthTrendMetric.cpu, .memory, .disk, .network, .battery]) { metric in
+                    ForEach(HealthTrendMetric.allCases) { metric in
                         Text(metric.title).tag(metric)
                     }
                 }
@@ -1067,10 +1290,11 @@ struct HealthView: View {
                     HStack(spacing: 8) {
                         Text(L("Time")).frame(width: 130, alignment: .leading)
                         Text(L("CPU")).lineLimit(1).frame(width: 74, alignment: .trailing)
-                        Text(L("Memory")).frame(width: 84, alignment: .trailing)
-                        Text(L("Disk free")).frame(width: 88, alignment: .trailing)
-                        Text(L("Network")).frame(width: 84, alignment: .trailing)
-                        Text(L("Battery")).frame(width: 62, alignment: .trailing)
+                        Text(L("GPU")).lineLimit(1).frame(width: 48, alignment: .trailing)
+                        Text(L("Memory")).frame(width: 82, alignment: .trailing)
+                        Text(L("Disk free")).frame(width: 86, alignment: .trailing)
+                        Text(L("Network")).frame(width: 82, alignment: .trailing)
+                        Text(L("Battery")).frame(width: 60, alignment: .trailing)
                         Text(L("Pressure")).frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
@@ -1081,10 +1305,11 @@ struct HealthView: View {
                         HStack(spacing: 8) {
                             Text(Fmt.dateTime(sample.date)).font(.system(size: 10.5)).foregroundStyle(.secondary).frame(width: 130, alignment: .leading)
                             Text(String(format: "%.0f%%", sample.cpuPercent)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).frame(width: 74, alignment: .trailing)
-                            Text(Fmt.bytes(Int64(sample.memoryUsedBytes))).font(.system(size: 10.5).monospacedDigit()).frame(width: 84, alignment: .trailing)
-                            Text(Fmt.bytes(sample.diskFreeBytes)).font(.system(size: 10.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
-                            Text(HealthFormat.rate(sample.networkInBytesPerSecond + sample.networkOutBytesPerSecond)).font(.system(size: 10.5).monospacedDigit()).frame(width: 84, alignment: .trailing)
-                            Text(sample.batteryPercent.map { "\($0)%" } ?? "—").font(.system(size: 10.5).monospacedDigit()).frame(width: 62, alignment: .trailing)
+                            Text(sample.gpuPercent.map { String(format: "%.0f%%", $0) } ?? "—").font(.system(size: 10.5, weight: .medium).monospacedDigit()).frame(width: 48, alignment: .trailing)
+                            Text(Fmt.bytes(Int64(sample.memoryUsedBytes))).font(.system(size: 10.5).monospacedDigit()).frame(width: 82, alignment: .trailing)
+                            Text(Fmt.bytes(sample.diskFreeBytes)).font(.system(size: 10.5).monospacedDigit()).frame(width: 86, alignment: .trailing)
+                            Text(HealthFormat.rate(sample.networkInBytesPerSecond + sample.networkOutBytesPerSecond)).font(.system(size: 10.5).monospacedDigit()).frame(width: 82, alignment: .trailing)
+                            Text(sample.batteryPercent.map { "\($0)%" } ?? "—").font(.system(size: 10.5).monospacedDigit()).frame(width: 60, alignment: .trailing)
                             Text(sample.memoryPressure.title).font(.system(size: 10, weight: .medium)).foregroundStyle(color(for: sample.memoryPressure.severity)).frame(maxWidth: .infinity, alignment: .trailing)
                         }
                         .padding(.vertical, 4)
@@ -1095,7 +1320,7 @@ struct HealthView: View {
                 }
                 .card(padding: 14, radius: 14)
             }
-            Text(L("Activity history keeps only numbers: CPU, memory, free space, network rates, battery percentage and thermal state. It never stores file names, browser data, credentials or process names."))
+            Text(L("Activity history keeps only numbers: CPU, GPU, memory, free space, network rates, battery percentage and thermal state. It never stores file names, browser data, credentials or process names."))
                 .font(.system(size: 9.5)).foregroundStyle(.tertiary)
         }
         .alert(L("Clear activity history?"), isPresented: $showClearActivity) {
@@ -1299,7 +1524,12 @@ struct HealthTrendChart: View {
     var height: CGFloat
 
     private var points: [TrendPoint] {
-        let filtered = metric == .battery ? samples.filter { $0.batteryPercent != nil } : samples
+        let filtered: [HealthHistorySample]
+        switch metric {
+        case .battery: filtered = samples.filter { $0.batteryPercent != nil }
+        case .gpu: filtered = samples.filter { $0.gpuPercent != nil }
+        default: filtered = samples
+        }
         var previous: Date?
         var segment = 0
         return filtered.map { sample in
@@ -1320,7 +1550,7 @@ struct HealthTrendChart: View {
     private var upper: Double {
         let maximum = points.map(\.value).max() ?? 1
         switch metric {
-        case .cpu, .memory, .battery: return 100
+        case .cpu, .gpu, .memory, .battery: return 100
         case .disk: return max(1, maximum * 1.08)
         case .network: return max(1, maximum * 1.15)
         }

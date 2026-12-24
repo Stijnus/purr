@@ -13,6 +13,19 @@ enum HealthProbe {
             report["first_read"] = ISO8601DateFormatter().string(from: first.readAt)
             report["cpu_percent"] = second.cpu.usagePercent
             report["cpu_cores"] = second.cpu.coreCount
+            report["gpu"] = [
+                "available": second.gpu.isAvailable,
+                "name": second.gpu.name,
+                "cores": second.gpu.coreCount as Any,
+                "unified_memory": second.gpu.isUnifiedMemory,
+                "device_utilization": second.gpu.deviceUtilizationPercent as Any,
+                "renderer_utilization": second.gpu.rendererUtilizationPercent as Any,
+                "tiler_utilization": second.gpu.tilerUtilizationPercent as Any,
+                "memory_in_use": second.gpu.memoryInUseBytes as Any,
+                "memory_allocated": second.gpu.memoryAllocatedBytes as Any,
+                "recommended_max_memory": second.gpu.recommendedMaxMemoryBytes as Any,
+                "recovery_count": second.gpu.recoveryCount as Any
+            ]
             report["load1"] = second.cpu.load1
             report["memory_total"] = second.memory.totalBytes
             report["memory_used"] = second.memory.usedBytes
@@ -143,6 +156,23 @@ enum AppPreview {
                 if request?.selectAllLeftovers == true {
                     Task { @MainActor in await selectAllLeftoversWhenReady() }
                 }
+            }
+            if !showSettings && !showMenuBar,
+               NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) == nil,
+               let app = AppModel.current {
+                let width = request?.width ?? 1_180
+                let height = request?.height ?? 780
+                let window = NSWindow(
+                    contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                    styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                    backing: .buffered,
+                    defer: false
+                )
+                window.title = "Purr"
+                window.contentView = NSHostingView(rootView: RootView().environmentObject(app).frame(minWidth: 1_020, minHeight: 680))
+                window.center()
+                window.makeKeyAndOrderFront(nil)
+                previewWindow = window
             }
             if let height = request?.height,
                let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {

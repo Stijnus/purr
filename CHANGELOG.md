@@ -6,6 +6,24 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-24
+
+### Added
+
+- **Apple Silicon GPU monitoring**: live, read-only GPU telemetry via native
+  IOKit (`IOAccelerator`) and Metal — device utilization, renderer and tiler
+  pipeline utilization, in-use and allocated unified GPU memory, core count,
+  recommended max working set, and GPU recovery count (with discrete VRAM
+  fallback where applicable).
+- **Mac Health → GPU tab**: dedicated GPU view with live utilization chart,
+  graphics pipelines and GPU memory bars, and hardware details, plus a GPU
+  metric card and sparkline on Mac Health Overview.
+- **Activity History, Overview & Menu Bar**: optional `gpuPercent` recorded in
+  local numeric Activity History (backwards-compatible with existing logs),
+  GPU selectable in the Activity chart and table, live GPU metric in the
+  Overview health strip, and a GPU status row in the Menu Bar popover, with
+  full English and Dutch localization.
+
 ## [1.7.0] - 2026-12-24
 
 ### Fixed
@@ -218,6 +236,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.8.0]: https://github.com/Stijnus/purr/releases/tag/v1.8.0
 [1.7.0]: https://github.com/Stijnus/purr/releases/tag/v1.7.0
 [1.6.9]: https://github.com/Stijnus/purr/releases/tag/v1.6.9
 [1.6.8]: https://github.com/Stijnus/purr/releases/tag/v1.6.8

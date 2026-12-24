@@ -28,7 +28,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
     var subtitle: String {
         switch self {
         case .overview: return L("Your Mac at a glance")
-        case .health: return L("Live CPU, memory, disk, battery and network readings")
+        case .health: return L("Live CPU, GPU, memory, disk, battery and network readings")
         case .disk: return L("Caches, logs, crash reports, temporary files and Trash")
         case .optimize: return L("Speed up your Mac: check bottlenecks, heavy apps, startup load and caches")
         case .maintenance: return L("Aliases, startup definitions and confirmed leftovers")

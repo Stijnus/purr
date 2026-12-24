@@ -44,6 +44,7 @@ final class HealthHistoryStore: ObservableObject {
         append(HealthHistorySample(
             date: snapshot.readAt,
             cpuPercent: snapshot.cpu.usagePercent,
+            gpuPercent: snapshot.gpu.hasUtilization ? snapshot.gpu.usagePercent : nil,
             memoryUsedBytes: snapshot.memory.usedBytes,
             memoryTotalBytes: snapshot.memory.totalBytes,
             memoryPressure: snapshot.memory.pressure,

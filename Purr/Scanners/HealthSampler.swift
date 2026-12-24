@@ -1,6 +1,8 @@
 import Foundation
 import Darwin
+import IOKit
 import IOKit.ps
+import Metal
 
 /// Collects read-only readings from Apple-supported interfaces and fixed system
 /// tools. Nothing here changes a setting, kills a process or writes a file.
@@ -24,6 +26,8 @@ actor HealthSampler {
     private var lastHardwarePortRefresh = Date.distantPast
     private var primaryInterface: String?
     private var lastPrimaryRefresh = Date.distantPast
+    private var cachedMetalInfo: (name: String, isUnifiedMemory: Bool, recommendedMaxMemoryBytes: UInt64)?
+    private var didReadMetalInfo = false
 
     private let diskCacheInterval: TimeInterval = 60
     private let batteryCacheInterval: TimeInterval = 300
@@ -40,6 +44,7 @@ actor HealthSampler {
 
         snapshot.memory = readMemory()
         snapshot.cpu = readCPU(now: now)
+        snapshot.gpu = readGPU()
         snapshot.processes = readProcesses(now: now)
         snapshot.processCount = snapshot.processes.count
         snapshot.thermalState = Self.thermalStateText(ProcessInfo.processInfo.thermalState)
@@ -874,6 +879,132 @@ actor HealthSampler {
         case .critical: return L("Critical")
         @unknown default: return L("Unknown")
         }
+    }
+
+    // MARK: - GPU
+
+    private func metalInfo() -> (name: String, isUnifiedMemory: Bool, recommendedMaxMemoryBytes: UInt64)? {
+        if didReadMetalInfo { return cachedMetalInfo }
+        didReadMetalInfo = true
+        if let device = MTLCreateSystemDefaultDevice() {
+            cachedMetalInfo = (
+                name: device.name,
+                isUnifiedMemory: device.hasUnifiedMemory,
+                recommendedMaxMemoryBytes: UInt64(device.recommendedMaxWorkingSetSize)
+            )
+        }
+        return cachedMetalInfo
+    }
+
+    private func readGPU() -> GPUReading {
+        let metal = metalInfo()
+        var candidates: [GPUReading] = []
+        var iterator: io_iterator_t = 0
+        if IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iterator) == KERN_SUCCESS {
+            defer { IOObjectRelease(iterator) }
+            while case let service = IOIteratorNext(iterator), service != 0 {
+                defer { IOObjectRelease(service) }
+                var propertiesRef: Unmanaged<CFMutableDictionary>?
+                guard IORegistryEntryCreateCFProperties(service, &propertiesRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                      let properties = propertiesRef?.takeRetainedValue() as? [String: Any] else {
+                    continue
+                }
+                let reading = Self.parseGPU(
+                    properties: properties,
+                    metalName: metal?.name,
+                    isUnifiedMemory: metal?.isUnifiedMemory ?? false,
+                    recommendedMaxMemoryBytes: metal?.recommendedMaxMemoryBytes
+                )
+                if reading.isAvailable {
+                    candidates.append(reading)
+                }
+            }
+        }
+        if let preferred = candidates.max(by: { lhs, rhs in
+            Self.gpuCandidateRank(lhs, preferredName: metal?.name) < Self.gpuCandidateRank(rhs, preferredName: metal?.name)
+        }) {
+            return preferred
+        }
+        if let metal {
+            return GPUReading(
+                isAvailable: true,
+                name: metal.name,
+                isUnifiedMemory: metal.isUnifiedMemory,
+                recommendedMaxMemoryBytes: metal.recommendedMaxMemoryBytes > 0 ? metal.recommendedMaxMemoryBytes : nil
+            )
+        }
+        return GPUReading()
+    }
+
+    private nonisolated static func gpuCandidateRank(_ reading: GPUReading, preferredName: String?) -> Int {
+        var score = 0
+        if reading.hasUtilization { score += 100 }
+        if reading.rendererUtilizationPercent != nil || reading.tilerUtilizationPercent != nil { score += 25 }
+        if let preferredName, !preferredName.isEmpty, reading.name.localizedCaseInsensitiveContains(preferredName) { score += 40 }
+        if reading.coreCount != nil { score += 10 }
+        if reading.memoryInUseBytes != nil { score += 10 }
+        if let util = reading.deviceUtilizationPercent, util > 0 { score += 5 }
+        return score
+    }
+
+    nonisolated static func parseGPU(
+        properties: [String: Any],
+        metalName: String? = nil,
+        isUnifiedMemory: Bool = false,
+        recommendedMaxMemoryBytes: UInt64? = nil
+    ) -> GPUReading {
+        func doubleValue(_ value: Any?) -> Double? {
+            if let number = value as? NSNumber { return number.doubleValue }
+            if let string = value as? String { return Double(string) }
+            return nil
+        }
+        func intValue(_ value: Any?) -> Int? {
+            if let number = value as? NSNumber { return number.intValue }
+            if let string = value as? String { return Int(string) }
+            return nil
+        }
+        func uint64Value(_ value: Any?) -> UInt64? {
+            if let number = value as? NSNumber {
+                let raw = number.int64Value
+                return raw >= 0 ? UInt64(raw) : nil
+            }
+            if let string = value as? String { return UInt64(string) }
+            return nil
+        }
+        func clampPercent(_ value: Double?) -> Double? {
+            guard let value, value.isFinite else { return nil }
+            return min(100, max(0, value))
+        }
+
+        let rawModel = (properties["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (rawModel?.isEmpty == false ? rawModel : nil) ?? metalName ?? ""
+        let coreCount = intValue(properties["gpu-core-count"]).flatMap { $0 > 0 ? $0 : nil }
+        let stats = properties["PerformanceStatistics"] as? [String: Any] ?? [:]
+
+        let deviceUtil = clampPercent(doubleValue(stats["Device Utilization %"]))
+        let rendererUtil = clampPercent(doubleValue(stats["Renderer Utilization %"]))
+        let tilerUtil = clampPercent(doubleValue(stats["Tiler Utilization %"]))
+        let inUseMemory = uint64Value(stats["In use system memory"]) ?? uint64Value(stats["vramUsedBytes"])
+        let allocMemory = uint64Value(stats["Alloc system memory"])
+        let recoveryCount = intValue(stats["recoveryCount"]).flatMap { $0 >= 0 ? $0 : nil }
+
+        let ioClass = (properties["IOClass"] as? String) ?? ""
+        let unified = isUnifiedMemory || ioClass.hasPrefix("AGX") || stats["In use system memory"] != nil || stats["Alloc system memory"] != nil
+        let isAvailable = !name.isEmpty || deviceUtil != nil || rendererUtil != nil || tilerUtil != nil || inUseMemory != nil || allocMemory != nil
+
+        return GPUReading(
+            isAvailable: isAvailable,
+            name: name.isEmpty ? L("GPU") : name,
+            coreCount: coreCount,
+            isUnifiedMemory: unified,
+            deviceUtilizationPercent: deviceUtil,
+            rendererUtilizationPercent: rendererUtil,
+            tilerUtilizationPercent: tilerUtil,
+            memoryInUseBytes: inUseMemory,
+            memoryAllocatedBytes: allocMemory,
+            recommendedMaxMemoryBytes: (recommendedMaxMemoryBytes ?? 0) > 0 ? recommendedMaxMemoryBytes : nil,
+            recoveryCount: recoveryCount
+        )
     }
 
     // MARK: - sysctl helpers

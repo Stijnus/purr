@@ -194,6 +194,10 @@ struct OverviewView: View {
             if let snapshot = health.snapshot {
                 HStack(spacing: 0) {
                     healthMini(L("CPU"), snapshot.cpu.warmedUp ? HealthFormat.percent(snapshot.cpu.usageFraction) : "—", Palette.blue)
+                    if snapshot.gpu.isAvailable && snapshot.gpu.hasUtilization {
+                        Divider().frame(height: 24).opacity(0.45)
+                        healthMini(L("GPU"), HealthFormat.percent(snapshot.gpu.usageFraction), Palette.cyan)
+                    }
                     Divider().frame(height: 24).opacity(0.45)
                     healthMini(L("Memory"), HealthFormat.percent(snapshot.memory.usedFraction), Palette.violet)
                     Divider().frame(height: 24).opacity(0.45)
@@ -234,8 +238,8 @@ struct OverviewView: View {
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 84, alignment: .leading)
+        .padding(.horizontal, 8)
+        .frame(minWidth: 74, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -329,7 +333,10 @@ struct OverviewView: View {
                             HStack(spacing: 10) {
                                 IconTile(symbol: "waveform.path.ecg", tint: Palette.blue, size: 28)
                                 VStack(alignment: .leading, spacing: 1.5) {
-                                    Text(L("CPU %@ · Memory %@", String(format: "%.0f%%", sample.cpuPercent), Fmt.bytes(Int64(sample.memoryUsedBytes))))
+                                    let summary = sample.gpuPercent.map { gpu in
+                                        L("CPU %@ · GPU %@ · Memory %@", String(format: "%.0f%%", sample.cpuPercent), String(format: "%.0f%%", gpu), Fmt.bytes(Int64(sample.memoryUsedBytes)))
+                                    } ?? L("CPU %@ · Memory %@", String(format: "%.0f%%", sample.cpuPercent), Fmt.bytes(Int64(sample.memoryUsedBytes)))
+                                    Text(summary)
                                         .font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                                     Text(Fmt.dateTime(sample.date)).font(.system(size: 10)).foregroundStyle(.secondary)
                                 }

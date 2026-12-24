@@ -56,7 +56,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     var isInstalled: Bool { statusItem != nil }
 
     private var popoverHeight: CGFloat {
-        (app?.health.activeAlerts.isEmpty ?? true) ? 548 : 644
+        let base: CGFloat = (app?.health.activeAlerts.isEmpty ?? true) ? 548 : 644
+        return (app?.health.snapshot?.gpu.isAvailable == true) ? base + 26 : base
     }
 
     func sync() {

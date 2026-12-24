@@ -200,6 +200,7 @@ final class HealthModel: ObservableObject {
         return HealthHistorySample(
             date: snapshot.readAt,
             cpuPercent: snapshot.cpu.usagePercent,
+            gpuPercent: snapshot.gpu.hasUtilization ? snapshot.gpu.usagePercent : nil,
             memoryUsedBytes: snapshot.memory.usedBytes,
             memoryTotalBytes: snapshot.memory.totalBytes,
             memoryPressure: snapshot.memory.pressure,
@@ -622,11 +623,12 @@ final class HealthModel: ObservableObject {
 }
 
 enum HealthTrendMetric: String, CaseIterable, Identifiable {
-    case cpu, memory, disk, network, battery
+    case cpu, gpu, memory, disk, network, battery
     var id: String { rawValue }
     var title: String {
         switch self {
         case .cpu: return L("CPU")
+        case .gpu: return L("GPU")
         case .memory: return L("Memory")
         case .disk: return L("Free space")
         case .network: return L("Network")
@@ -635,7 +637,7 @@ enum HealthTrendMetric: String, CaseIterable, Identifiable {
     }
     var unit: String {
         switch self {
-        case .cpu, .memory, .battery: return "%"
+        case .cpu, .gpu, .memory, .battery: return "%"
         case .disk: return L("GB")
         case .network: return L("MB/s")
         }
@@ -643,6 +645,7 @@ enum HealthTrendMetric: String, CaseIterable, Identifiable {
     func value(_ sample: HealthHistorySample) -> Double {
         switch self {
         case .cpu: return sample.cpuPercent
+        case .gpu: return sample.gpuPercent ?? 0
         case .memory: return sample.memoryTotalBytes > 0 ? Double(sample.memoryUsedBytes) / Double(sample.memoryTotalBytes) * 100 : 0
         case .disk: return Double(sample.diskFreeBytes) / 1_000_000_000
         case .network: return (sample.networkInBytesPerSecond + sample.networkOutBytesPerSecond) / 1_000_000

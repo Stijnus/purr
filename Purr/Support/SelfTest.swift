@@ -2393,6 +2393,79 @@ enum SelfTest {
             try expect(entries[0].downloadURL?.absoluteString == "https://example.test/releases/downloads/App-2.0.zip", "relative URL not resolved: \(String(describing: entries[0].downloadURL))")
             return "0-byte Trash scanning and osx/relative appcast verified"
         }
+
+        runner.test("Apple Silicon GPU parser and GPU activity history persistence work accurately") {
+            let props: [String: Any] = [
+                "model": "Apple M4",
+                "gpu-core-count": NSNumber(value: 10),
+                "IOClass": "AGXAcceleratorG16G",
+                "PerformanceStatistics": [
+                    "Device Utilization %": NSNumber(value: 38),
+                    "Renderer Utilization %": NSNumber(value: 37),
+                    "Tiler Utilization %": NSNumber(value: 41),
+                    "In use system memory": NSNumber(value: Int64(790_069_248)),
+                    "Alloc system memory": NSNumber(value: Int64(5_911_314_432)),
+                    "recoveryCount": NSNumber(value: 0)
+                ] as [String: Any]
+            ]
+            let parsed = HealthSampler.parseGPU(
+                properties: props,
+                metalName: "Apple M4",
+                isUnifiedMemory: true,
+                recommendedMaxMemoryBytes: 26_800_603_136
+            )
+            try expect(parsed.isAvailable, "GPU should be available")
+            try expect(parsed.name == "Apple M4", "GPU name wrong: \(parsed.name)")
+            try expect(parsed.coreCount == 10, "GPU core count wrong")
+            try expect(parsed.isUnifiedMemory, "Apple Silicon should report unified memory")
+            try expect(parsed.deviceUtilizationPercent == 38, "device utilization wrong")
+            try expect(parsed.rendererUtilizationPercent == 37, "renderer utilization wrong")
+            try expect(parsed.tilerUtilizationPercent == 41, "tiler utilization wrong")
+            try expect(parsed.memoryInUseBytes == 790_069_248, "in-use GPU memory wrong")
+            try expect(parsed.memoryAllocatedBytes == 5_911_314_432, "allocated GPU memory wrong")
+            try expect(parsed.recommendedMaxMemoryBytes == 26_800_603_136, "recommended max memory wrong")
+            try expect(parsed.recoveryCount == 0, "recovery count wrong")
+            try expect(parsed.severity == .good, "38% GPU should be good severity")
+
+            // Out-of-range utilization clamps cleanly and discrete vramUsedBytes fallback works.
+            let discrete = HealthSampler.parseGPU(
+                properties: [
+                    "model": "Radeon Pro",
+                    "PerformanceStatistics": [
+                        "Device Utilization %": NSNumber(value: 120),
+                        "vramUsedBytes": NSNumber(value: Int64(1_000_000_000))
+                    ] as [String: Any]
+                ]
+            )
+            try expect(discrete.deviceUtilizationPercent == 100, "GPU utilization should clamp to 100")
+            try expect(discrete.severity == .critical, "100% GPU should be critical severity")
+            try expect(!discrete.isUnifiedMemory, "discrete GPU should not be marked unified")
+            try expect(discrete.memoryInUseBytes == 1_000_000_000, "vramUsedBytes fallback failed")
+
+            // Backwards-compatible decoding of legacy HealthHistorySample without gpuPercent.
+            let legacyJSON = """
+            [{"id":"\(UUID().uuidString)","date":\(Date().timeIntervalSinceReferenceDate),"cpuPercent":25,"memoryUsedBytes":8000000000,"memoryTotalBytes":16000000000,"memoryPressure":"normal","diskFreeBytes":100000000000,"diskTotalBytes":500000000000,"networkInBytesPerSecond":0,"networkOutBytesPerSecond":0,"thermalState":"Nominal"}]
+            """
+            let legacyDecoded = try JSONDecoder().decode([HealthHistorySample].self, from: Data(legacyJSON.utf8))
+            try expect(legacyDecoded.count == 1 && legacyDecoded[0].gpuPercent == nil, "legacy history sample without gpuPercent failed to decode")
+
+            let gpuSample = HealthHistorySample(
+                date: Date(),
+                cpuPercent: 20,
+                gpuPercent: 42,
+                memoryUsedBytes: 8_000_000_000,
+                memoryTotalBytes: 16_000_000_000,
+                memoryPressure: .normal,
+                diskFreeBytes: 100_000_000_000,
+                diskTotalBytes: 500_000_000_000,
+                networkInBytesPerSecond: 0,
+                networkOutBytesPerSecond: 0,
+                batteryPercent: 80,
+                thermalState: "Nominal"
+            )
+            try expect(HealthTrendMetric.gpu.value(gpuSample) == 42, "HealthTrendMetric.gpu value wrong")
+            return "Apple Silicon IOKit GPU parsing, discrete fallback, clamping and history decoding verified"
+        }
     }
 
     private static func awaitSelfUpdaterStage(feed: UpdateFeed, bundleID: String) throws -> StagedUpdate {

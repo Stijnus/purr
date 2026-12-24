@@ -7,7 +7,10 @@ struct MenuBarPopoverView: View {
     var actions: MenuBarActions
     @Environment(\.colorScheme) private var scheme
 
-    private var popoverHeight: CGFloat { health.activeAlerts.isEmpty ? 548 : 644 }
+    private var popoverHeight: CGFloat {
+        let base: CGFloat = health.activeAlerts.isEmpty ? 548 : 644
+        return (health.snapshot?.gpu.isAvailable == true) ? base + 26 : base
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -145,6 +148,10 @@ struct MenuBarPopoverView: View {
 
     private var statusCard: some View {
         VStack(spacing: 6) {
+            if let gpu = health.snapshot?.gpu, gpu.isAvailable {
+                statusRow(icon: "square.3.layers.3d", label: L("GPU"), value: gpuText(gpu), tint: Palette.cyan)
+                Divider().opacity(0.3)
+            }
             statusRow(icon: "battery.75", label: L("Battery"), value: batteryText, tint: Palette.green)
             Divider().opacity(0.3)
             statusRow(icon: "internaldrive", label: L("Drive"), value: driveText, tint: driveColor)
@@ -152,6 +159,14 @@ struct MenuBarPopoverView: View {
             busiestProcessRow
         }
         .card(padding: 10, radius: 12)
+    }
+
+    private func gpuText(_ gpu: GPUReading) -> String {
+        let load = gpu.hasUtilization ? HealthFormat.percent(gpu.usageFraction) : "—"
+        if let used = gpu.memoryInUseBytes {
+            return "\(load) · \(Fmt.bytes(Int64(used)))"
+        }
+        return "\(load) · \(gpu.name)"
     }
 
     private func statusRow(icon: String, label: String, value: String, tint: Color) -> some View {

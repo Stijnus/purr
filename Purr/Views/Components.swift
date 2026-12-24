@@ -24,6 +24,7 @@ enum Palette {
     static let amber = Color(red: 0.95, green: 0.68, blue: 0.26)
     static let violet = Color(red: 0.50, green: 0.45, blue: 0.85)
     static let blue = Color(red: 0.27, green: 0.56, blue: 0.92)
+    static let cyan = Color(red: 0.14, green: 0.67, blue: 0.85)
     static let green = Color(red: 0.28, green: 0.70, blue: 0.45)
 
     static var brandGradient: LinearGradient {

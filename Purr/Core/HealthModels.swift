@@ -4,7 +4,7 @@ import Darwin
 // MARK: - Pages
 
 enum HealthPage: String, CaseIterable, Identifiable, Sendable {
-    case overview, cpu, memory, disk, battery, network, activity
+    case overview, cpu, gpu, memory, disk, battery, network, activity
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum HealthPage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .overview: return L("Overview")
         case .cpu: return L("CPU")
+        case .gpu: return L("GPU")
         case .memory: return L("Memory")
         case .disk: return L("Disk")
         case .battery: return L("Battery")
@@ -24,6 +25,7 @@ enum HealthPage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .overview: return "gauge.with.dots.needle.67percent"
         case .cpu: return "cpu"
+        case .gpu: return "square.3.layers.3d"
         case .memory: return "memorychip"
         case .disk: return "internaldrive"
         case .battery: return "battery.75"
@@ -36,6 +38,7 @@ enum HealthPage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .overview: return L("A live picture of the whole Mac.")
         case .cpu: return L("Processor load, cores and processes.")
+        case .gpu: return L("Graphics load, renderer, tiler and GPU memory.")
         case .memory: return L("Memory pressure, swap and memory-heavy apps.")
         case .disk: return L("Volumes, drive health and disk activity.")
         case .battery: return L("Charge, battery health and power source.")
@@ -281,6 +284,48 @@ struct CPUReading: Sendable, Equatable {
     }
 }
 
+struct GPUReading: Sendable, Equatable {
+    var isAvailable: Bool = false
+    var name: String = ""
+    var coreCount: Int?
+    var isUnifiedMemory: Bool = false
+    var deviceUtilizationPercent: Double?
+    var rendererUtilizationPercent: Double?
+    var tilerUtilizationPercent: Double?
+    var memoryInUseBytes: UInt64?
+    var memoryAllocatedBytes: UInt64?
+    var recommendedMaxMemoryBytes: UInt64?
+    var recoveryCount: Int?
+
+    var hasUtilization: Bool { deviceUtilizationPercent != nil }
+
+    var usageFraction: Double {
+        guard let util = deviceUtilizationPercent else { return 0 }
+        return min(1, max(0, util / 100))
+    }
+
+    var usagePercent: Double {
+        min(100, max(0, deviceUtilizationPercent ?? 0))
+    }
+
+    var rendererFraction: Double {
+        guard let util = rendererUtilizationPercent else { return 0 }
+        return min(1, max(0, util / 100))
+    }
+
+    var tilerFraction: Double {
+        guard let util = tilerUtilizationPercent else { return 0 }
+        return min(1, max(0, util / 100))
+    }
+
+    var severity: HealthSeverity {
+        guard let util = deviceUtilizationPercent else { return .info }
+        if util >= 90 { return .critical }
+        if util >= 75 { return .warning }
+        return .good
+    }
+}
+
 struct DiskIOReading: Sendable, Equatable {
     var readBytesPerSecond: Double = 0
     var writeBytesPerSecond: Double = 0
@@ -292,6 +337,7 @@ struct DiskIOReading: Sendable, Equatable {
 struct HealthSnapshot: Sendable {
     var readAt: Date = .now
     var cpu: CPUReading = CPUReading()
+    var gpu: GPUReading = GPUReading()
     var memory: MemoryReading = MemoryReading()
     var battery: BatteryReading = BatteryReading()
     var volumes: [VolumeHealth] = []
@@ -343,6 +389,7 @@ struct HealthHistorySample: Identifiable, Codable, Hashable, Sendable {
     var id = UUID()
     var date: Date
     var cpuPercent: Double
+    var gpuPercent: Double? = nil
     var memoryUsedBytes: UInt64
     var memoryTotalBytes: UInt64
     var memoryPressure: MemoryPressureLevel
