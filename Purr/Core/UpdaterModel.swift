@@ -7,6 +7,7 @@ final class UpdaterModel: ObservableObject {
     let settings: AppSettings
     let ignoreList: IgnoreListStore
     let history: HistoryStore
+    private let cacheStore: ScanCacheStore
 
     @Published var records: [AppUpdateRecord] = []
     @Published var skipped: [SkippedItem] = []
@@ -31,10 +32,62 @@ final class UpdaterModel: ObservableObject {
     private var cancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
 
-    init(settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
+    init(
+        settings: AppSettings,
+        ignoreList: IgnoreListStore,
+        history: HistoryStore,
+        cacheStore: ScanCacheStore = .shared
+    ) {
         self.settings = settings
         self.ignoreList = ignoreList
         self.history = history
+        self.cacheStore = cacheStore
+        restoreFromCache()
+    }
+
+    private func restoreFromCache() {
+        guard let cached = cacheStore.load(CachedUpdaterScan.self, for: .updater),
+              cached.scannedAt >= Date().addingTimeInterval(-ScanCacheStore.defaultMaxAge) else {
+            return
+        }
+        records = cached.records.compactMap { record in
+            guard FileManager.default.fileExists(atPath: record.bundleURL.path) else { return nil }
+            var copy = record
+            copy.isRunning = SystemActions.isRunning(appAt: record.bundleURL) || SystemActions.isRunning(bundleID: record.bundleID)
+            if let info = FileSafety.appBundleInfo(at: record.bundleURL) {
+                if !info.version.isEmpty && info.version != "—" {
+                    copy.currentVersion = info.version
+                }
+                if let bundle = Bundle(url: record.bundleURL),
+                   let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+                   !build.isEmpty {
+                    copy.currentBuild = build
+                }
+                if copy.status == .available && !copy.hasNewerVersion {
+                    copy.status = .upToDate
+                }
+            }
+            return copy
+        }
+        skipped = cached.skipped
+        notes = cached.notes
+        lastScan = cached.scannedAt
+    }
+
+    func persistCache() {
+        guard let scannedAt = lastScan else { return }
+        cacheStore.save(
+            CachedUpdaterScan(records: records, skipped: skipped, notes: notes, scannedAt: scannedAt),
+            for: .updater
+        )
+    }
+
+    func clearCachedResults() {
+        records = []
+        skipped = []
+        notes = []
+        selectedIDs.removeAll()
+        lastScan = nil
     }
 
     // MARK: Counts and filters
@@ -163,6 +216,7 @@ final class UpdaterModel: ObservableObject {
         settings.lastAppUpdateCheck = Date()
         settings.lastScan = Date()
         selectedIDs = selectedIDs.intersection(Set(availableRecords.map { $0.id }))
+        persistCache()
         if records.isEmpty, let error = errorMessage {
             toast(error)
         } else if availableRecords.isEmpty && !records.isEmpty {
@@ -257,6 +311,7 @@ final class UpdaterModel: ObservableObject {
                 finishedAt: Date()
             )
             outcome = op
+            persistCache()
             history.record(module: .updater, actionKey: "Open app updates", outcome: op, movedToTrash: false)
             if failures == 0 {
                 SoundPlayer.playSuccess(enabled: settings.soundEnabled, name: settings.soundName)
@@ -427,6 +482,7 @@ final class UpdaterModel: ObservableObject {
             finishedAt: Date()
         )
         outcome = operation
+        persistCache()
         history.record(module: .updater, actionKey: "Open app updates", outcome: operation, movedToTrash: false)
         if failure > 0 {
             toast(L("Some update pages could not be opened"))
@@ -444,6 +500,7 @@ final class UpdaterModel: ObservableObject {
         reviewRecords.removeAll { $0.id == record.id }
         reviewIDs.remove(record.id)
         if reviewRecords.isEmpty { showReview = false }
+        persistCache()
         toast(L("Added to the ignore list") + ": " + record.appName)
     }
 

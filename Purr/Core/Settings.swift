@@ -625,6 +625,8 @@ enum AppPaths {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
+    static var scanCacheDirectory: URL { appSupport.appendingPathComponent("scan-cache", isDirectory: true) }
+
     static func ensureSupportDirectory() throws {
         migrateLegacySupportIfNeeded()
         try FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)

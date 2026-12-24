@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.current?.health.stopMonitoring()
         AppModel.current?.health.activity.flush()
+        ScanCacheStore.shared.flush()
         AppModel.current?.trashWatcher.stop()
         if case .readyToInstall(let staged) = AppModel.current?.updateState {
             SelfUpdater.cleanupStage(staged)

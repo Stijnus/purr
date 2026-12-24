@@ -16049,6 +16049,23 @@
         }
       }
     },
+    "Mapped %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mapped %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In kaart gebracht %@"
+          }
+        }
+      }
+    },
     "Mapping %@…": {
       "extractionState": "manual",
       "localizations": {

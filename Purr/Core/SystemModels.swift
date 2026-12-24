@@ -32,6 +32,7 @@ final class PowerModel: ObservableObject {
 final class ExtensionsModel: ObservableObject {
     let settings: AppSettings
     let ignoreList: IgnoreListStore
+    private let cacheStore: ScanCacheStore
 
     @Published var records: [ExtensionRecord] = []
     @Published var notes: [String] = []
@@ -48,9 +49,26 @@ final class ExtensionsModel: ObservableObject {
     private var cancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
 
-    init(settings: AppSettings, ignoreList: IgnoreListStore) {
+    init(settings: AppSettings, ignoreList: IgnoreListStore, cacheStore: ScanCacheStore = .shared) {
         self.settings = settings
         self.ignoreList = ignoreList
+        self.cacheStore = cacheStore
+        if let cached = cacheStore.load(CachedExtensionsScan.self, for: .extensions),
+           cached.scannedAt >= Date().addingTimeInterval(-ScanCacheStore.defaultMaxAge) {
+            records = cached.records
+            skipped = cached.skipped
+            notes = cached.notes
+            profiles = cached.profiles
+            lastScan = cached.scannedAt
+        }
+    }
+
+    func clearCachedResults() {
+        records = []
+        notes = []
+        profiles = []
+        skipped = []
+        lastScan = nil
     }
 
     func startScan() {
@@ -89,7 +107,12 @@ final class ExtensionsModel: ObservableObject {
         isScanning = false
         progress = 1
         phase = L("Scan complete")
-        lastScan = Date()
+        let scannedAt = Date()
+        lastScan = scannedAt
+        cacheStore.save(
+            CachedExtensionsScan(records: records, skipped: skipped, notes: notes, profiles: profiles, scannedAt: scannedAt),
+            for: .extensions
+        )
     }
 
     func cancel() {
@@ -112,6 +135,11 @@ final class ExtensionsModel: ObservableObject {
         case .chromium:
             let bundle: String
             switch record.host {
+            case "Google Chrome Beta": bundle = "com.google.Chrome.beta"
+            case "Google Chrome Canary": bundle = "com.google.Chrome.canary"
+            case "Brave Browser": bundle = "com.brave.Browser"
+            case "Arc": bundle = "company.thebrowser.Browser"
+            case "Vivaldi": bundle = "com.vivaldi.Vivaldi"
             case "Microsoft Edge": bundle = "com.microsoft.edgemac"
             case "Opera": bundle = "com.operasoftware.Opera"
             default: bundle = "com.google.Chrome"
@@ -126,13 +154,15 @@ final class ExtensionsModel: ObservableObject {
                 toast(L("%@ is not installed on this Mac.", record.host))
             }
         case .firefox:
-            let opened = SystemActions.openBrowserSettings(bundleID: "org.mozilla.firefox", urlString: "about:addons") { [weak self] in
+            let bundle = record.host == "Zen Browser" ? "app.zen-browser.zen" : "org.mozilla.firefox"
+            let url = record.managementURL ?? "about:addons"
+            let opened = SystemActions.openBrowserSettings(bundleID: bundle, urlString: url) { [weak self] in
                 Task { @MainActor in
-                    self?.toast(L("Opened %@ and copied %@ to the clipboard.", "Firefox", "about:addons"))
+                    self?.toast(L("Opened %@ and copied %@ to the clipboard.", record.host, url))
                 }
             }
             if !opened {
-                toast(L("%@ is not installed on this Mac.", "Firefox"))
+                toast(L("%@ is not installed on this Mac.", record.host))
             }
         }
     }
@@ -157,6 +187,7 @@ final class ExtensionsModel: ObservableObject {
 final class LoginItemsModel: ObservableObject {
     let settings: AppSettings
     let history: HistoryStore
+    private let cacheStore: ScanCacheStore
 
     @Published var records: [LoginRecord] = []
     @Published var notes: [String] = []
@@ -175,9 +206,27 @@ final class LoginItemsModel: ObservableObject {
     private var cancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
 
-    init(settings: AppSettings, history: HistoryStore) {
+    init(settings: AppSettings, history: HistoryStore, cacheStore: ScanCacheStore = .shared) {
         self.settings = settings
         self.history = history
+        self.cacheStore = cacheStore
+        if let cached = cacheStore.load(CachedLoginItemsScan.self, for: .loginItems),
+           cached.scannedAt >= Date().addingTimeInterval(-ScanCacheStore.defaultMaxAge) {
+            records = cached.records
+            skipped = cached.skipped
+            notes = cached.notes
+            readableBackgroundItems = cached.readableBackgroundItems
+            lastScan = cached.scannedAt
+        }
+    }
+
+    func clearCachedResults() {
+        records = []
+        notes = []
+        skipped = []
+        readableBackgroundItems = false
+        backgroundItemsTimedOut = false
+        lastScan = nil
     }
 
     var manageable: [LoginRecord] { records.filter { $0.manageability == .manageable } }
@@ -223,7 +272,18 @@ final class LoginItemsModel: ObservableObject {
         isScanning = false
         progress = 1
         phase = L("Scan complete")
-        lastScan = Date()
+        let scannedAt = Date()
+        lastScan = scannedAt
+        cacheStore.save(
+            CachedLoginItemsScan(
+                records: records,
+                skipped: skipped,
+                notes: notes,
+                readableBackgroundItems: readableBackgroundItems,
+                scannedAt: scannedAt
+            ),
+            for: .loginItems
+        )
     }
 
     func cancel() {

@@ -35,6 +35,7 @@ final class UninstallerModel: ObservableObject {
     let settings: AppSettings
     let ignoreList: IgnoreListStore
     let history: HistoryStore
+    private let cacheStore: ScanCacheStore
 
     @Published var apps: [AppRecord] = []
     @Published var skipped: [SkippedItem] = []
@@ -73,11 +74,53 @@ final class UninstallerModel: ObservableObject {
     private var leftoverCancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
 
-    init(settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
+    init(
+        settings: AppSettings,
+        ignoreList: IgnoreListStore,
+        history: HistoryStore,
+        cacheStore: ScanCacheStore = .shared
+    ) {
         self.settings = settings
         self.ignoreList = ignoreList
         self.history = history
+        self.cacheStore = cacheStore
         self.appFolders = settings.extraAppFolders
+        restoreFromCache()
+    }
+
+    private func restoreFromCache() {
+        guard let cached = cacheStore.load(CachedUninstallerScan.self, for: .uninstaller),
+              cached.scannedAt >= Date().addingTimeInterval(-ScanCacheStore.defaultMaxAge) else {
+            return
+        }
+        apps = cached.apps.compactMap { app in
+            guard FileManager.default.fileExists(atPath: app.bundleURL.path) else { return nil }
+            var copy = app
+            copy.isRunning = SystemActions.isRunning(appAt: app.bundleURL) || SystemActions.isRunning(bundleID: app.bundleID)
+            copy.associations = copy.associations.filter { FileSafety.existsIncludingSymlink($0.url) }
+            return copy
+        }
+        skipped = cached.skipped
+        notes = cached.notes
+        lastScan = cached.scannedAt
+    }
+
+    func persistCache() {
+        guard let scannedAt = lastScan else { return }
+        cacheStore.save(
+            CachedUninstallerScan(apps: apps, skipped: skipped, notes: notes, scannedAt: scannedAt),
+            for: .uninstaller
+        )
+    }
+
+    func clearCachedResults() {
+        apps = []
+        skipped = []
+        notes = []
+        selectedAppIDs.removeAll()
+        leftoverReport = nil
+        leftoverSelectedIDs.removeAll()
+        lastScan = nil
     }
 
     var runningApps: [AppRecord] { apps.filter { $0.isRunning && isSelectable($0) } }
@@ -138,6 +181,7 @@ final class UninstallerModel: ObservableObject {
         progress = 1
         phase = L("Scan complete")
         lastScan = Date()
+        persistCache()
     }
 
     func cancel() {
@@ -415,6 +459,7 @@ final class UninstallerModel: ObservableObject {
             self.reviewAppIDs = self.reviewAppIDs.filter { id in self.reviewApps.contains(where: { $0.id == id }) }
             self.reviewAssociationIDs = self.reviewAssociationIDs.filter { id in self.reviewAssociations.contains(where: { $0.id == id }) }
             if self.reviewApps.isEmpty || (isReset && self.reviewAssociations.isEmpty) { self.showReview = false }
+            self.persistCache()
             self.history.record(module: .uninstaller, actionKey: isReset ? "Reset app" : "Remove apps", outcome: outcome)
             if outcome.successCount > 0 {
                 SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
@@ -566,6 +611,7 @@ final class UninstallerModel: ObservableObject {
         removedIDs.formUnion(reviewMatched.map(\.id))
         reviewAssociations.removeAll { removedIDs.contains($0.id) }
         reviewAssociationIDs.subtract(removedIDs)
+        persistCache()
     }
 
     func removeFromLeftovers(_ item: ScanItem) {

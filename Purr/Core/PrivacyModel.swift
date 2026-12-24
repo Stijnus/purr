@@ -6,6 +6,7 @@ final class PrivacyModel: ObservableObject {
     let settings: AppSettings
     let ignoreList: IgnoreListStore
     let history: HistoryStore
+    private let cacheStore: ScanCacheStore
 
     @Published var report: ScanReport?
     @Published var profiles: [BrowserProfileSummary] = []
@@ -27,10 +28,94 @@ final class PrivacyModel: ObservableObject {
     private var cancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
 
-    init(settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
+    init(
+        settings: AppSettings,
+        ignoreList: IgnoreListStore,
+        history: HistoryStore,
+        cacheStore: ScanCacheStore = .shared
+    ) {
         self.settings = settings
         self.ignoreList = ignoreList
         self.history = history
+        self.cacheStore = cacheStore
+        restoreFromCache()
+    }
+
+    private func restoreFromCache() {
+        guard let cached = cacheStore.load(CachedPrivacyScan.self, for: .privacy),
+              cached.report.scannedAt >= Date().addingTimeInterval(-ScanCacheStore.defaultMaxAge) else {
+            return
+        }
+        var runningByBundle: [String: Bool] = [:]
+        func liveRunning(_ bundleID: String) -> Bool {
+            if let value = runningByBundle[bundleID] { return value }
+            let live = SystemActions.isRunning(bundleID: bundleID)
+            runningByBundle[bundleID] = live
+            return live
+        }
+        var restoredReport = cached.report
+        restoredReport.items = restoredReport.items.compactMap { item in
+            guard item.isInformational || FileSafety.existsIncludingSymlink(item.url) else { return nil }
+            var updated = item
+            if let bundleID = updated.bundleID {
+                let running = liveRunning(bundleID)
+                updated.isRunningApp = running
+                if updated.category == .browsingHistory
+                    || updated.category == .cookies
+                    || updated.category == .websiteData
+                    || updated.category == .downloadHistory {
+                    updated.isProtected = running
+                }
+            }
+            return updated
+        }
+        report = restoredReport
+        profiles = cached.profiles.map { profile in
+            var copy = profile
+            copy.isRunning = liveRunning(profile.browser.bundleID)
+            return copy
+        }
+        recentItems = cached.recentItems
+        tccCategories = cached.tccCategories
+        notes = cached.notes
+        lastScan = restoredReport.scannedAt
+    }
+
+    func persistCache() {
+        guard let report else { return }
+        cacheStore.save(
+            CachedPrivacyScan(
+                report: report,
+                profiles: profiles,
+                recentItems: recentItems,
+                tccCategories: tccCategories,
+                notes: notes
+            ),
+            for: .privacy
+        )
+    }
+
+    func clearCachedResults() {
+        report = nil
+        profiles = []
+        recentItems = []
+        tccCategories = []
+        notes = []
+        selectedIDs.removeAll()
+        categoryFilter = nil
+        lastScan = nil
+    }
+
+    func removeFromReport(_ item: ScanItem) {
+        guard var current = report else { return }
+        let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+        let removedIDs = Set(current.items.filter { candidate in
+            candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
+        }.map(\.id))
+        current.items.removeAll { removedIDs.contains($0.id) }
+        report = current
+        selectedIDs.subtract(removedIDs)
+        persistCache()
     }
 
     var items: [ScanItem] { report?.items ?? [] }
@@ -99,7 +184,8 @@ final class PrivacyModel: ObservableObject {
         isScanning = false
         progress = 1
         phase = L("Scan complete")
-        lastScan = Date()
+        lastScan = result.report.scannedAt
+        persistCache()
     }
 
     func cancel() {
@@ -268,6 +354,7 @@ final class PrivacyModel: ObservableObject {
                 self.categoryFilter = nil
             }
             self.selectedIDs.formIntersection(Set(self.items.map(\.id)))
+            self.persistCache()
             self.history.record(module: .privacy, actionKey: "Clear browser data", outcome: combined)
             if combined.successCount > 0 {
                 SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)

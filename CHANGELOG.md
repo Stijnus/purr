@@ -6,6 +6,16 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+### Added
+
+- **Persistent scan results & multi-root Disk Space Map cache**: Purr now saves Disk Space Maps (up to 6 mapped roots such as Home, Downloads, Library or custom folders for 14 days) and module scan results (Disk Cleanup, Large Files, Maintenance, Privacy, Uninstaller, App Updater, Extensions and Login Items for 7 days) locally under `~/Library/Application Support/Purr/scan-cache/`, restoring them immediately on launch and keeping Cleanup, Large Files and Space Maps independent when switching tabs.
+- **Instant Large Files filtering**: switching Type, Age or Sort in Large Files now filters and sorts the cached scan results instantaneously without re-walking disk; removing an item also prunes it across all cached Space Maps and mode reports while `FileSafety.validate` continues to verify live file fingerprints before any destructive action.
+
+### Fixed
+
+- **Update check CDN freshness**: Purr's release feed check now appends a cache-busting query parameter and `Cache-Control: no-cache` header so newly published GitHub releases appear immediately without waiting for CDN redirect expiry.
+- **Extensions browser launcher**: fixed opening extension management pages for Brave, Arc, Vivaldi, Chrome Beta/Canary and Zen Browser.
+
 ## [1.9.0] - 2026-12-24
 
 ### Added

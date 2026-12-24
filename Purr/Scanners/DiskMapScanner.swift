@@ -1,7 +1,7 @@
 import Foundation
 
 /// A directory or file node in Purr's interactive Disk Space Map.
-struct DiskMapNode: Identifiable, Hashable, Sendable {
+struct DiskMapNode: Identifiable, Hashable, Codable, Sendable {
     var id: String { path }
     var path: String
     var name: String

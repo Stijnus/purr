@@ -137,6 +137,7 @@ struct SettingsView: View {
                 app.ignoreList.clear()
                 app.history.clear()
                 app.health.clearActivity()
+                app.clearAllScanCaches()
                 app.uninstaller.appFolders = []
                 app.disk.minimumSizeMB = Int64(settings.largeFileThresholdMB)
                 Task { await app.updateNotificationSchedule(requestAuthorization: false) }

@@ -451,7 +451,7 @@ final class AppModel: ObservableObject {
                 if !startedOptimize && !disk.isScanning && !maintenance.isScanning && (!loginItems.isScanning || !loginItems.manageable.isEmpty) {
                     startedOptimize = true
                     let reuse = OptimizeScanReuse(
-                        diskReport: disk.mode == .cleanup ? disk.report : nil,
+                        diskReport: disk.cleanupReport,
                         invalidAgents: maintenance.invalidAgents,
                         userLaunchAgents: loginItems.manageable
                     )
@@ -529,9 +529,7 @@ final class AppModel: ObservableObject {
     }
 
     private var deduplicatedRemovableItems: [ScanItem] {
-        let diskItems = disk.mode == .cleanup
-            ? disk.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .trash }
-            : []
+        let diskItems = disk.cleanupItems.filter { !$0.isInformational && !$0.isProtected && $0.category != .trash }
         let maintItems = maintenance.items.filter { !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }
         let privacyItems = privacy.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .recentItems }
         return Self.deduplicateRemovableItems(diskItems + maintItems + privacyItems)
@@ -558,7 +556,7 @@ final class AppModel: ObservableObject {
 
     var summaries: [ModuleSummary] {
         [
-            ModuleSummary(id: .disk, bytes: disk.estimatedBytes, itemCount: disk.items.filter { ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected }.count, lastScan: disk.lastScan, note: disk.report == nil ? L("No scan results yet.") : disk.report?.coverageNote),
+            ModuleSummary(id: .disk, bytes: disk.cleanupEstimatedBytes, itemCount: disk.cleanupRemovableCount, lastScan: disk.cleanupReport?.scannedAt ?? disk.lastScan, note: disk.cleanupReport == nil ? L("No scan results yet.") : disk.cleanupReport?.coverageNote),
             ModuleSummary(id: .optimize, bytes: optimize.snapshot?.reclaimableBytes ?? 0, itemCount: optimize.snapshot?.attentionCount ?? 0, lastScan: optimize.lastScan, note: optimize.snapshot.map { $0.attentionCount == 0 ? L("All clear") : ($0.attentionCount == 1 ? L("1 check needs attention") : L("%d checks need attention", $0.attentionCount)) } ?? L("No scan results yet.")),
             ModuleSummary(id: .maintenance, bytes: maintenance.estimatedBytes, itemCount: maintenance.findingCount, lastScan: maintenance.lastScan, note: maintenance.report == nil ? L("No scan results yet.") : maintenance.report?.coverageNote),
             ModuleSummary(id: .uninstaller, bytes: uninstaller.apps.reduce(0) { $0 + $1.size }, itemCount: uninstaller.apps.count, lastScan: uninstaller.lastScan, note: uninstaller.lastScan == nil ? L("No scan results yet.") : (uninstaller.apps.isEmpty ? L("No apps were found") : nil)),
@@ -836,12 +834,25 @@ final class AppModel: ObservableObject {
     func ignore(_ item: ScanItem) {
         ignoreList.add(item.url)
         disk.removeFromReport(item)
+        disk.pruneIgnoredItem(item)
         optimize.removeFromReport(item)
         maintenance.removeFromReport(item)
+        maintenance.persistCache()
         privacy.removeFromReport(item)
         uninstaller.removeFromLeftovers(item)
         uninstaller.removeAssociation(item)
         toast(L("Add to Ignore List") + ": " + item.name)
+    }
+
+    func clearAllScanCaches() {
+        ScanCacheStore.shared.clearAll()
+        disk.clearCachedResults()
+        maintenance.clearCachedResults()
+        privacy.clearCachedResults()
+        uninstaller.clearCachedResults()
+        updater.clearCachedResults()
+        extensions.clearCachedResults()
+        loginItems.clearCachedResults()
     }
 
     // MARK: Toast
@@ -857,19 +868,6 @@ final class AppModel: ObservableObject {
 }
 
 extension BaseScanModel {
-    func removeFromReport(_ item: ScanItem) {
-        guard var current = report else { return }
-        let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
-        let removedIDs = Set(current.items.filter { candidate in
-            candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
-        }.map(\.id))
-        current.items.removeAll { removedIDs.contains($0.id) }
-        report = current
-        selectedIDs.subtract(removedIDs)
-    }
-}
-
-extension PrivacyModel {
     func removeFromReport(_ item: ScanItem) {
         guard var current = report else { return }
         let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)

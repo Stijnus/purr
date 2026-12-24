@@ -2792,6 +2792,246 @@ enum SelfTest {
 
             return "Brave/Zen Privacy+Extensions, TCC, Security depth and String Catalog verified"
         }
+
+        runner.test("ScanCacheStore persists, caps Space Maps, expires stale maps and clears cleanly") {
+            let cacheDir = home.appendingPathComponent("test-scan-cache-store", isDirectory: true)
+            let store = ScanCacheStore(directoryProvider: { cacheDir })
+            let now = Date()
+            var maps: [String: CachedSpaceMap] = [:]
+            for idx in 0..<8 {
+                let root = home.appendingPathComponent("map-cap-\(idx)", isDirectory: true)
+                let node = DiskMapNode(path: root.path, name: root.lastPathComponent, size: Int64((idx + 1) * 1_000), fileCount: 1, isDirectory: true, isProtected: false, children: [])
+                maps[root.path.lowercased()] = CachedSpaceMap(
+                    rootPath: root.path,
+                    node: node,
+                    truncated: false,
+                    skipped: [],
+                    scannedAt: now.addingTimeInterval(Double(-idx * 3_600))
+                )
+            }
+            store.saveSpaceMaps(maps)
+            store.flush()
+            let reloaded = store.loadSpaceMaps()
+            try expect(reloaded.count == ScanCacheStore.maxCachedSpaceMaps, "expected \(ScanCacheStore.maxCachedSpaceMaps) cached maps, got \(reloaded.count)")
+            try expect(reloaded[home.appendingPathComponent("map-cap-0").path.lowercased()] != nil, "newest space map should be retained")
+            try expect(reloaded[home.appendingPathComponent("map-cap-7").path.lowercased()] == nil, "oldest space map beyond cap should be pruned")
+
+            // Expired Space Map filtering
+            let oldRoot = home.appendingPathComponent("map-expired", isDirectory: true)
+            let oldNode = DiskMapNode(path: oldRoot.path, name: "map-expired", size: 500, fileCount: 1, isDirectory: true, isProtected: false, children: [])
+            store.save([oldRoot.path.lowercased(): CachedSpaceMap(rootPath: oldRoot.path, node: oldNode, truncated: false, skipped: [], scannedAt: now.addingTimeInterval(-20 * 86_400))], for: .spaceMaps)
+            store.flush()
+            try expect(store.loadSpaceMaps().isEmpty, "expired space map was not filtered out")
+
+            // Clear all
+            let report = ScanReport(scannedAt: now, items: [], skipped: [], notes: ["ok"], duration: 0.1)
+            store.save(CachedDiskReports(cleanupReport: report, largeFilesReport: nil, largeFileRootPath: nil, largeFileMinimumSizeMB: 100, largeFileIncludeLibrary: false), for: .diskReports)
+            store.flush()
+            try expect(store.load(CachedDiskReports.self, for: .diskReports)?.cleanupReport?.notes == ["ok"], "CachedDiskReports round-trip failed")
+            store.clearAll()
+            store.flush()
+            try expect(store.load(CachedDiskReports.self, for: .diskReports) == nil, "clearAll did not remove cached reports")
+            return "cache persistence, cap (\(ScanCacheStore.maxCachedSpaceMaps)), expiry and clearAll verified"
+        }
+
+        runner.test("DiskCleanupModel preserves per-mode reports, caches Space Map roots, filters Large Files live and syncs removals") {
+            let fm = FileManager.default
+            let cacheDir = home.appendingPathComponent("test-disk-cache", isDirectory: true)
+            let store = ScanCacheStore(directoryProvider: { cacheDir })
+            let rootA = home.appendingPathComponent("cache-map-a", isDirectory: true)
+            let rootB = home.appendingPathComponent("cache-map-b", isDirectory: true)
+            try fm.createDirectory(at: rootA, withIntermediateDirectories: true)
+            try fm.createDirectory(at: rootB, withIntermediateDirectories: true)
+            let clipURL = rootA.appendingPathComponent("clip.mov")
+            let dmgURL = rootA.appendingPathComponent("installer.dmg")
+            let zipURL = rootB.appendingPathComponent("archive.zip")
+            try Data(repeating: 0x33, count: 1_400_000).write(to: clipURL)
+            try Data(repeating: 0x44, count: 1_100_000).write(to: dmgURL)
+            try Data(repeating: 0x55, count: 1_200_000).write(to: zipURL)
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-240 * 86_400)], ofItemAtPath: clipURL.path)
+            defer {
+                try? fm.removeItem(at: rootA)
+                try? fm.removeItem(at: rootB)
+                try? fm.removeItem(at: cacheDir)
+            }
+
+            let errorMessage: String? = runOnMainActor {
+                let settings = AppSettings(memoryDefaults: ["largeFileThresholdMB": 1])
+                let ignore = IgnoreListStore(fileURL: home.appendingPathComponent("disk-cache-ignore.json"))
+                let history = HistoryStore(fileURL: home.appendingPathComponent("disk-cache-history.json"))
+                let disk = DiskCleanupModel(settings: settings, ignoreList: ignore, history: history, cacheStore: store)
+
+                // 1. Cleanup scan
+                await disk.runScan()
+                guard disk.cleanupReport != nil else { return "cleanupReport missing after cleanup scan" }
+
+                // 2. Large Files scan preserves cleanupReport
+                disk.mode = .largeFiles
+                disk.largeFileRoot = rootA
+                disk.minimumSizeMB = 1
+                await disk.runScan()
+                guard disk.cleanupReport != nil else { return "cleanupReport was wiped by Large Files scan" }
+                guard disk.largeFilesReport?.items.count == 2 else { return "expected 2 large files, got \(disk.largeFilesReport?.items.count ?? -1)" }
+
+                // 3. Instant client-side Large Files filtering & sorting
+                disk.largeFileType = .video
+                let onlyVideos = disk.filteredItems(query: "")
+                guard onlyVideos.count == 1 && onlyVideos[0].name == "clip.mov" else { return "video filter failed: \(onlyVideos.map(\.name))" }
+                disk.largeFileType = .diskImage
+                let onlyDMG = disk.filteredItems(query: "")
+                guard onlyDMG.count == 1 && onlyDMG[0].name == "installer.dmg" else { return "disk image filter failed" }
+                disk.largeFileType = .all
+                disk.largeFileAge = .months6
+                let onlyOld = disk.filteredItems(query: "")
+                guard onlyOld.count == 1 && onlyOld[0].name == "clip.mov" else { return "age filter failed" }
+                disk.largeFileAge = .any
+                disk.largeFileSort = .name
+                let byName = disk.filteredItems(query: "")
+                guard byName.map(\.name) == ["clip.mov", "installer.dmg"] else { return "name sort failed: \(byName.map(\.name))" }
+
+                // 4. Switching back to Cleanup keeps Large Files intact
+                disk.selectCleanupMode()
+                guard disk.mode == .cleanup && disk.report?.scannedAt == disk.cleanupReport?.scannedAt && disk.largeFilesReport != nil else {
+                    return "selectCleanupMode did not preserve cleanup and large files reports"
+                }
+
+                // 5. Space Map caches multiple roots
+                disk.mode = .spaceMap
+                disk.spaceMapRoot = rootA
+                await disk.runScan()
+                disk.spaceMapRoot = rootB
+                await disk.runScan()
+                guard disk.isSpaceMapCached(for: rootA) && disk.isSpaceMapCached(for: rootB) else {
+                    return "both Space Map roots should be cached"
+                }
+
+                // Instant cached switch back to rootA (no scan launched)
+                disk.selectSpaceMapMode(root: rootA, forceRescan: false)
+                guard !disk.isScanning && disk.spaceMapNode?.url.lastPathComponent == "cache-map-a" else {
+                    return "cached Space Map root switch did not return immediately"
+                }
+
+                // 6. Cross-cache removal sync when clip.mov is trashed
+                let fakeOutcome = OperationOutcome(
+                    title: "Moved",
+                    message: "Done",
+                    results: [ItemResult(path: clipURL.path, name: "clip.mov", category: .largeFile, success: true, bytes: 1_400_000)],
+                    bytes: 1_400_000
+                )
+                disk.apply(fakeOutcome, actionKey: "Move to Trash")
+                guard disk.largeFilesReport?.items.contains(where: { $0.name == "clip.mov" }) == false else {
+                    return "clip.mov was not pruned from largeFilesReport"
+                }
+                guard disk.spaceMapNode?.node(atPath: clipURL.path) == nil else {
+                    return "clip.mov was not pruned from cached Space Map"
+                }
+
+                // 7. Cross-restart restore in a fresh DiskCleanupModel
+                store.flush()
+                let restored = DiskCleanupModel(settings: settings, ignoreList: ignore, history: history, cacheStore: store)
+                guard restored.cleanupReport != nil else { return "restored model missing cleanupReport" }
+                guard restored.largeFilesReport?.items.map(\.name) == ["installer.dmg"] else {
+                    return "restored largeFilesReport wrong: \(restored.largeFilesReport?.items.map(\.name) ?? [])"
+                }
+                guard restored.isSpaceMapCached(for: rootA) && restored.isSpaceMapCached(for: rootB) else {
+                    return "restored model missing cached Space Map roots"
+                }
+                restored.selectSpaceMapMode(root: rootA, forceRescan: false)
+                guard restored.spaceMapNode?.node(atPath: clipURL.path) == nil else {
+                    return "pruned clip.mov reappeared after reload"
+                }
+                return nil
+            }
+            if let errorMessage { throw TestFailure.failed(errorMessage) }
+            return "per-mode preservation, live Large Files filtering, multi-root Space Maps and restart restore verified"
+        }
+
+        runner.test("Module models persist and restore across restarts while refreshing live disk state") {
+            let fm = FileManager.default
+            let cacheDir = home.appendingPathComponent("test-module-caches", isDirectory: true)
+            let store = ScanCacheStore(directoryProvider: { cacheDir })
+            let existingApp = home.appendingPathComponent("Applications/CacheRestoreApp.app", isDirectory: true)
+            let vanishedApp = home.appendingPathComponent("Applications/VanishedApp.app", isDirectory: true)
+            let existingFile = home.appendingPathComponent("Library/Caches/cache-restore-file.bin")
+            let vanishedFile = home.appendingPathComponent("Library/Caches/cache-vanished-file.bin")
+            try fm.createDirectory(at: existingApp.appendingPathComponent("Contents", isDirectory: true), withIntermediateDirectories: true)
+            let appPlist: [String: Any] = [
+                "CFBundleIdentifier": "com.test.cacherestore",
+                "CFBundleName": "Cache Restore App",
+                "CFBundleShortVersionString": "2.1",
+                "CFBundleVersion": "21",
+                "CFBundlePackageType": "APPL"
+            ]
+            try PropertyListSerialization.data(fromPropertyList: appPlist, format: .xml, options: 0)
+                .write(to: existingApp.appendingPathComponent("Contents/Info.plist"))
+            try fm.createDirectory(at: existingFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("cookie-data".utf8).write(to: existingFile)
+            defer {
+                try? fm.removeItem(at: cacheDir)
+                try? fm.removeItem(at: existingApp)
+                try? fm.removeItem(at: existingFile)
+            }
+            let now = Date()
+
+            // Seed persisted payloads for all modules
+            let maintItem = ScanItem.make(url: existingFile, category: .brokenPreference, size: 100, fingerprint: FileFingerprint(size: 100, modified: now, isDirectory: false), location: "Prefs", scope: .maintenance)
+            store.save(ScanReport(scannedAt: now, items: [maintItem], skipped: [], notes: [], duration: 0.1), for: .maintenance)
+
+            let privExisting = ScanItem.make(url: existingFile, category: .cookies, size: 1200, fingerprint: FileFingerprint(size: 1200, modified: now, isDirectory: false), location: "Opera", bundleID: "com.operasoftware.Opera", scope: .privacy)
+            let privVanished = ScanItem.make(url: vanishedFile, category: .browserCache, size: 500, fingerprint: FileFingerprint(size: 500, modified: now, isDirectory: false), location: "Opera", bundleID: "com.operasoftware.Opera", scope: .privacy)
+            store.save(CachedPrivacyScan(
+                report: ScanReport(scannedAt: now, items: [privExisting, privVanished], skipped: [], notes: ["ok"], duration: 0.1),
+                profiles: [BrowserProfileSummary(id: "opera|default", browser: .opera, profileName: "Default", root: existingFile.deletingLastPathComponent(), isRunning: true)],
+                recentItems: [],
+                tccCategories: [],
+                notes: ["ok"]
+            ), for: .privacy)
+
+            let appKeep = AppRecord(bundleURL: existingApp, name: "Cache Restore App", version: "2.1", bundleID: "com.test.cacherestore", size: 20_000, isSystem: false, isRunning: true, vendorUninstaller: nil, accessError: nil, fingerprint: nil, associations: [privExisting, privVanished], source: "Applications")
+            let appGone = AppRecord(bundleURL: vanishedApp, name: "Vanished", version: "1.0", bundleID: "com.test.gone", size: 10_000, isSystem: false, isRunning: false, vendorUninstaller: nil, accessError: nil, fingerprint: nil, associations: [], source: "Applications")
+            store.save(CachedUninstallerScan(apps: [appKeep, appGone], skipped: [], notes: [], scannedAt: now), for: .uninstaller)
+
+            // CacheRestoreApp.app on disk is version 2.1 (build 21); stale cache claims 1.0 with 2.1 available -> restore should auto-mark .upToDate!
+            let updApp = AppUpdateRecord(bundleURL: existingApp, appName: "Cache Restore App", bundleID: "com.test.cacherestore", currentVersion: "1.0", currentBuild: "10", latestVersion: "2.1", latestBuild: "21", status: .available, source: .sparkle, isRunning: true)
+            let updGone = AppUpdateRecord(bundleURL: vanishedApp, appName: "Vanished", bundleID: "com.test.gone", currentVersion: "1.0", currentBuild: "1", latestVersion: "2.0", latestBuild: "2", status: .available, source: .github)
+            store.save(CachedUpdaterScan(records: [updApp, updGone], skipped: [], notes: [], scannedAt: now), for: .updater)
+
+            let extRec = ExtensionRecord(id: "brave|default|ext1", name: "Shield", provider: "Brave", host: "Brave Browser", version: "1.0", enabled: true, kind: .chromium, path: nil, managementURL: "brave://extensions", note: "Default")
+            store.save(CachedExtensionsScan(records: [extRec], skipped: [], notes: [], profiles: ["Brave Browser — Default"], scannedAt: now), for: .extensions)
+
+            let loginRec = LoginRecord(id: "agent|com.test.good", name: "com.test.good", publisher: "Test", source: .userLaunchAgent, manageability: .manageable, status: "Enabled", path: nil, identifier: "com.test.good", detail: nil, enabled: true)
+            store.save(CachedLoginItemsScan(records: [loginRec], skipped: [], notes: [], readableBackgroundItems: true, scannedAt: now), for: .loginItems)
+            store.flush()
+
+            try MainActor.assumeIsolated {
+                let settings = AppSettings(memoryDefaults: [:])
+                let ignore = IgnoreListStore(fileURL: home.appendingPathComponent("mod-ignore.json"))
+                let history = HistoryStore(fileURL: home.appendingPathComponent("mod-history.json"))
+
+                let maint = MaintenanceModel(settings: settings, ignoreList: ignore, history: history, cacheStore: store)
+                try expect(maint.items.count == 1, "MaintenanceModel failed to restore cached report")
+
+                let priv = PrivacyModel(settings: settings, ignoreList: ignore, history: history, cacheStore: store)
+                try expect(priv.items.count == 1 && priv.items[0].path == existingFile.path, "PrivacyModel should keep existing file and drop vanished file")
+                try expect(priv.profiles.first?.isRunning == false, "PrivacyModel should refresh live isRunning state on restore")
+
+                let uninst = UninstallerModel(settings: settings, ignoreList: ignore, history: history, cacheStore: store)
+                try expect(uninst.apps.count == 1 && uninst.apps[0].bundleID == "com.test.cacherestore", "UninstallerModel should drop vanished app bundle")
+                try expect(uninst.apps[0].isRunning == false, "UninstallerModel should refresh live isRunning state")
+                try expect(uninst.apps[0].associations.count == 1, "UninstallerModel should prune vanished associations on restore")
+
+                let upd = UpdaterModel(settings: settings, ignoreList: ignore, history: history, cacheStore: store)
+                try expect(upd.records.count == 1 && upd.records[0].bundleID == "com.test.cacherestore", "UpdaterModel should drop vanished app")
+                try expect(upd.records[0].currentVersion == "2.1" && upd.records[0].status == .upToDate, "UpdaterModel should reconcile externally upgraded app to .upToDate")
+
+                let ext = ExtensionsModel(settings: settings, ignoreList: ignore, cacheStore: store)
+                try expect(ext.records.count == 1 && ext.records[0].host == "Brave Browser", "ExtensionsModel failed to restore cache")
+
+                let login = LoginItemsModel(settings: settings, history: history, cacheStore: store)
+                try expect(login.records.count == 1 && login.readableBackgroundItems, "LoginItemsModel failed to restore cache")
+            }
+            return "all 6 module models restored accurately with live disk/running reconciliation"
+        }
     }
 
     private static func awaitSelfUpdaterStage(feed: UpdateFeed, bundleID: String) throws -> StagedUpdate {

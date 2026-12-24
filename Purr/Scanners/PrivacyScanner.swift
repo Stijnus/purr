@@ -99,7 +99,7 @@ enum BrowserKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
-struct BrowserProfileSummary: Identifiable, Hashable, Sendable {
+struct BrowserProfileSummary: Identifiable, Hashable, Codable, Sendable {
     var id: String
     var browser: BrowserKind
     var profileName: String
@@ -109,14 +109,14 @@ struct BrowserProfileSummary: Identifiable, Hashable, Sendable {
     var hasProfile: Bool { !id.hasSuffix("|no-profile") }
 }
 
-struct RecentItemSummary: Identifiable, Hashable, Sendable {
+struct RecentItemSummary: Identifiable, Hashable, Codable, Sendable {
     var id: String
     var name: String
     var count: Int
     var path: String
 }
 
-struct TCCPermissionCategory: Identifiable, Hashable, Sendable {
+struct TCCPermissionCategory: Identifiable, Hashable, Codable, Sendable {
     var id: String
     var title: String
     var symbol: String

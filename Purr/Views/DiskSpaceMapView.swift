@@ -22,6 +22,7 @@ struct DiskSpaceMapView: View {
 
     var rootNode: DiskMapNode
     var truncated: Bool
+    var scannedAt: Date? = nil
     var onTrashNode: (DiskMapNode) -> Void
     var onChooseFolder: () -> Void
     var onRescan: () -> Void
@@ -109,6 +110,14 @@ struct DiskSpaceMapView: View {
                 }
             }
             Spacer()
+            if let scannedAt {
+                Text(L("Mapped %@", Fmt.relativeDate(scannedAt)))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.primary.opacity(0.05)))
+            }
             Picker("", selection: $chartMode) {
                 ForEach(ChartMode.allCases) { mode in
                     Label(mode.title, systemImage: mode.symbol).tag(mode)

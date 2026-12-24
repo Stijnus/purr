@@ -158,6 +158,7 @@ struct DiskCleanupView: View {
                     DiskSpaceMapView(
                         rootNode: rootNode,
                         truncated: model.spaceMapTruncated,
+                        scannedAt: model.spaceMapScannedAt,
                         onTrashNode: { node in model.requestTrashMapNode(node) },
                         onChooseFolder: { chooseSpaceMapFolder() },
                         onRescan: { model.startSpaceMapScan() }
@@ -182,39 +183,43 @@ struct DiskCleanupView: View {
     private var modeTabs: some View {
         HStack(spacing: 6) {
             modePill(.cleanup, title: L("Cleanup"), symbol: "sparkles") {
-                if model.mode != .cleanup { model.switchToCleanup() }
+                model.selectCleanupMode()
             }
             modePill(.largeFiles, title: L("Large files"), symbol: "doc.zipper") {
-                if model.mode != .largeFiles {
-                    model.mode = .largeFiles
-                    if model.largeFileRoot == nil {
-                        model.startLargeFileScan(root: AppPaths.home, minimumMB: model.minimumSizeMB)
-                    } else if model.report == nil {
-                        model.startScan()
-                    }
-                }
+                model.selectLargeFilesMode()
             }
             modePill(.spaceMap, title: L("Space Map"), symbol: "circle.dashed.inset.filled") {
-                if model.mode != .spaceMap {
-                    model.mode = .spaceMap
-                    if model.spaceMapNode == nil && !model.isScanning {
-                        model.startSpaceMapScan(root: AppPaths.home)
-                    }
-                }
+                model.selectSpaceMapMode()
             }
             modePill(.external, title: L("External drive"), symbol: "externaldrive") {
                 openExternalPicker()
             }
             Spacer()
             if model.mode == .spaceMap {
-                Button(L("Home")) { model.startSpaceMapScan(root: AppPaths.home) }
-                    .buttonStyle(.bordered).controlSize(.small)
-                Button(L("Downloads")) { model.startSpaceMapScan(root: AppPaths.home.appendingPathComponent("Downloads")) }
-                    .buttonStyle(.bordered).controlSize(.small)
-                Button("Library") { model.startSpaceMapScan(root: AppPaths.library) }
-                    .buttonStyle(.bordered).controlSize(.small)
+                quickMapButton(title: L("Home"), url: AppPaths.home)
+                quickMapButton(title: L("Downloads"), url: AppPaths.home.appendingPathComponent("Downloads"))
+                quickMapButton(title: "Library", url: AppPaths.library)
             }
         }
+    }
+
+    private func quickMapButton(title: String, url: URL) -> some View {
+        let isCurrent = FileSafety.canonicalPath(model.spaceMapRoot.path) == FileSafety.canonicalPath(url.path)
+        let cached = model.isSpaceMapCached(for: url)
+        return Button {
+            model.selectSpaceMapMode(root: url, forceRescan: false)
+        } label: {
+            HStack(spacing: 4) {
+                if cached {
+                    Image(systemName: isCurrent ? "checkmark.circle.fill" : "clock.arrow.circlepath")
+                        .font(.system(size: 9))
+                        .foregroundStyle(isCurrent ? Palette.accent : .secondary)
+                }
+                Text(title)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 
     private func modePill(_ target: DiskCleanupModel.Mode, title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -321,7 +326,7 @@ struct DiskCleanupView: View {
                 Button(L("Scan external drive…")) { openExternalPicker() }
                 if model.mode != .cleanup {
                     Divider()
-                    Button(L("Close")) { model.switchToCleanup() }
+                    Button(L("Close")) { model.selectCleanupMode() }
                 }
             }
         }
@@ -349,7 +354,7 @@ struct DiskCleanupView: View {
                 message: L("Items on an external drive are never selected automatically. Review the volume, Trash and temporary files before cleaning."),
                 tint: Palette.blue,
                 actionTitle: L("Close"),
-                action: { model.switchToCleanup() }
+                action: { model.selectCleanupMode() }
             )
         }
     }

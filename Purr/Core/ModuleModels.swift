@@ -217,10 +217,16 @@ class BaseScanModel: ObservableObject {
 
     func apply(_ outcome: OperationOutcome, actionKey: String, movedToTrash: Bool = true) {
         self.outcome = outcome
-        let succeededPaths = Set(outcome.results.filter { $0.success }.map { $0.path })
-        let succeededIDs = Set(items.filter { succeededPaths.contains($0.path) }.map { $0.id })
+        let succeededCanon = outcome.results
+            .filter { $0.success }
+            .map { FileSafety.canonicalPathPreservingLastComponent(URL(fileURLWithPath: $0.path).standardizedFileURL.path) }
+        let matchesRemoved: (ScanItem) -> Bool = { item in
+            let canon = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+            return succeededCanon.contains { FileSafety.isInsideCaseInsensitive(canon, root: $0) }
+        }
+        let succeededIDs = Set(items.filter(matchesRemoved).map(\.id))
         if var current = report {
-            current.items.removeAll { succeededPaths.contains($0.path) }
+            current.items.removeAll(where: matchesRemoved)
             report = current
         }
         selectedIDs.subtract(succeededIDs)
@@ -261,18 +267,143 @@ final class DiskCleanupModel: BaseScanModel {
     @Published var largeFileSort: LargeFileSort = .largest
     @Published var driveChoices: [VolumeInfo] = []
 
-    // Space Map state
+    // Preserved per-mode reports so switching tabs never wipes prior results.
+    @Published var cleanupReport: ScanReport?
+    @Published var largeFilesReport: ScanReport?
+    @Published var externalReport: ScanReport?
+
+    // Multi-root Space Map cache (e.g. Home, Downloads, Library, custom folders).
     @Published var spaceMapRoot: URL = AppPaths.home
     @Published var spaceMapNode: DiskMapNode?
     @Published var spaceMapTruncated = false
     @Published var spaceMapSkipped: [SkippedItem] = []
+    @Published var spaceMapScannedAt: Date?
+    @Published var spaceMapCache: [String: CachedSpaceMap] = [:]
 
-    override init(module: ModuleID = .disk, settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
+    private var cleanupSelectedIDs: Set<String> = []
+    private var largeFilesSelectedIDs: Set<String> = []
+    private var externalSelectedIDs: Set<String> = []
+    private let cacheStore: ScanCacheStore
+
+    init(
+        module: ModuleID = .disk,
+        settings: AppSettings,
+        ignoreList: IgnoreListStore,
+        history: HistoryStore,
+        cacheStore: ScanCacheStore = .shared
+    ) {
+        self.cacheStore = cacheStore
         super.init(module: module, settings: settings, ignoreList: ignoreList, history: history)
         defaultActionScope = .diskCleanup
         actionTitleKey = "Remove selected"
         minimumSizeMB = Int64(settings.largeFileThresholdMB)
         driveChoices = FileSafety.volumes().filter { $0.isExternal || $0.isRemovable }
+        restoreFromCache()
+    }
+
+    private func canonicalKey(for url: URL) -> String {
+        FileSafety.canonicalPath(url.standardizedFileURL.path).lowercased()
+    }
+
+    func isSpaceMapCached(for root: URL) -> Bool {
+        spaceMapCache[canonicalKey(for: root)] != nil
+    }
+
+    func restoreFromCache() {
+        let cutoff = Date().addingTimeInterval(-ScanCacheStore.defaultMaxAge)
+        if let cached = cacheStore.load(CachedDiskReports.self, for: .diskReports) {
+            if let cleanup = cached.cleanupReport, cleanup.scannedAt >= cutoff {
+                cleanupReport = cleanup
+                if mode == .cleanup { report = cleanup }
+            }
+            if let lf = cached.largeFilesReport, lf.scannedAt >= cutoff {
+                largeFilesReport = lf
+                if let rootPath = cached.largeFileRootPath {
+                    largeFileRoot = URL(fileURLWithPath: rootPath, isDirectory: true)
+                }
+                if let minMB = cached.largeFileMinimumSizeMB {
+                    minimumSizeMB = minMB
+                }
+                if let incLib = cached.largeFileIncludeLibrary {
+                    largeFileIncludeLibrary = incLib
+                }
+            }
+        }
+        let maps = cacheStore.loadSpaceMaps()
+        if !maps.isEmpty {
+            spaceMapCache = maps
+            let homeKey = canonicalKey(for: AppPaths.home)
+            if let entry = maps[homeKey] ?? maps.values.max(by: { $0.scannedAt < $1.scannedAt }) {
+                applySpaceMapEntry(entry)
+            }
+        }
+    }
+
+    private func applySpaceMapEntry(_ entry: CachedSpaceMap) {
+        spaceMapRoot = URL(fileURLWithPath: entry.rootPath, isDirectory: true)
+        spaceMapNode = entry.node
+        spaceMapTruncated = entry.truncated
+        spaceMapSkipped = entry.skipped
+        spaceMapScannedAt = entry.scannedAt
+    }
+
+    func persistDiskReports() {
+        let payload = CachedDiskReports(
+            cleanupReport: cleanupReport,
+            largeFilesReport: largeFilesReport,
+            largeFileRootPath: largeFileRoot?.path,
+            largeFileMinimumSizeMB: minimumSizeMB,
+            largeFileIncludeLibrary: largeFileIncludeLibrary
+        )
+        cacheStore.save(payload, for: .diskReports)
+    }
+
+    func clearCachedResults() {
+        cleanupReport = nil
+        largeFilesReport = nil
+        externalReport = nil
+        report = nil
+        cleanupSelectedIDs.removeAll()
+        largeFilesSelectedIDs.removeAll()
+        externalSelectedIDs.removeAll()
+        selectedIDs.removeAll()
+        spaceMapCache.removeAll()
+        spaceMapNode = nil
+        spaceMapTruncated = false
+        spaceMapSkipped = []
+        spaceMapScannedAt = nil
+    }
+
+    private func stashSelectionForCurrentMode() {
+        switch mode {
+        case .cleanup: cleanupSelectedIDs = selectedIDs
+        case .largeFiles: largeFilesSelectedIDs = selectedIDs
+        case .external: externalSelectedIDs = selectedIDs
+        case .spaceMap: break
+        }
+    }
+
+    override func filteredItems(query: String) -> [ScanItem] {
+        var base = super.filteredItems(query: query)
+        guard mode == .largeFiles else { return base }
+        if largeFileType != .all {
+            base = base.filter { LargeFileType.classify(extension: $0.url.pathExtension) == largeFileType }
+        }
+        if let minDays = largeFileAge.minimumAgeDays {
+            let cutoff = Date().addingTimeInterval(-minDays * 86_400)
+            base = base.filter { ($0.fingerprint.modified ?? Date()) <= cutoff }
+        }
+        switch largeFileSort {
+        case .largest:
+            base.sort { $0.size == $1.size ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : $0.size > $1.size }
+        case .oldest:
+            base.sort { ($0.fingerprint.modified ?? .distantFuture) < ($1.fingerprint.modified ?? .distantFuture) }
+        case .newest:
+            base.sort { ($0.fingerprint.modified ?? .distantPast) > ($1.fingerprint.modified ?? .distantPast) }
+        case .name:
+            base.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+        return base
     }
 
     override func makeScanClosure() -> ScanClosure {
@@ -280,11 +411,13 @@ final class DiskCleanupModel: BaseScanModel {
         let volume = externalVolume?.url
         let root = largeFileRoot
         let threshold = max(1, minimumSizeMB) * 1_000_000
+        // Scan all types/ages so switching Type/Age/Sort dropdowns filters
+        // instantaneously over the cached report without re-walking disk.
         let lfOptions = DiskCleanupScanner.LargeFileOptions(
             includeLibrary: largeFileIncludeLibrary,
-            fileType: largeFileType,
-            ageFilter: largeFileAge,
-            sort: largeFileSort
+            fileType: .all,
+            ageFilter: .any,
+            sort: .largest
         )
         return { ignore, progress, cancelled in
             switch mode {
@@ -317,11 +450,48 @@ final class DiskCleanupModel: BaseScanModel {
         await super.runScan()
     }
 
-    func startSpaceMapScan(root: URL? = nil) {
-        if let root { spaceMapRoot = root }
-        mode = .spaceMap
-        extraRoots = [spaceMapRoot]
+    override func didFinishScan(_ report: ScanReport) async {
+        switch mode {
+        case .cleanup:
+            cleanupReport = report
+            cleanupSelectedIDs = []
+            persistDiskReports()
+        case .largeFiles:
+            largeFilesReport = report
+            largeFilesSelectedIDs = []
+            persistDiskReports()
+        case .external:
+            externalReport = report
+            externalSelectedIDs = []
+        case .spaceMap:
+            break
+        }
+    }
+
+    func selectSpaceMapMode(root: URL? = nil, forceRescan: Bool = false) {
+        let target = root ?? spaceMapRoot
+        if mode != .spaceMap {
+            stashSelectionForCurrentMode()
+            mode = .spaceMap
+        }
+        spaceMapRoot = target
+        extraRoots = [target]
+        let key = canonicalKey(for: target)
+        if !forceRescan, let cached = spaceMapCache[key] {
+            applySpaceMapEntry(cached)
+            return
+        }
+        if let current = spaceMapNode, canonicalKey(for: current.url) != key {
+            spaceMapNode = nil
+            spaceMapTruncated = false
+            spaceMapSkipped = []
+            spaceMapScannedAt = nil
+        }
         startScan()
+    }
+
+    func startSpaceMapScan(root: URL? = nil) {
+        selectSpaceMapMode(root: root, forceRescan: true)
     }
 
     private func runSpaceMapScan() async {
@@ -351,9 +521,23 @@ final class DiskCleanupModel: BaseScanModel {
             toast(L("Scan cancelled"))
             return
         }
-        spaceMapNode = output?.root
-        spaceMapTruncated = output?.truncated ?? false
-        spaceMapSkipped = output?.skipped ?? []
+        if let output {
+            let entry = CachedSpaceMap(
+                rootPath: root.standardizedFileURL.path,
+                node: output.root,
+                truncated: output.truncated,
+                skipped: output.skipped,
+                scannedAt: Date()
+            )
+            spaceMapCache[canonicalKey(for: root)] = entry
+            applySpaceMapEntry(entry)
+            cacheStore.saveSpaceMaps(spaceMapCache)
+        } else {
+            spaceMapNode = nil
+            spaceMapTruncated = false
+            spaceMapSkipped = []
+            spaceMapScannedAt = nil
+        }
         isScanning = false
         progress = 1
         phase = L("Map ready")
@@ -403,30 +587,66 @@ final class DiskCleanupModel: BaseScanModel {
     }
 
     func startExternalScan(_ volume: VolumeInfo) {
+        stashSelectionForCurrentMode()
         mode = .external
         externalVolume = volume
+        externalReport = nil
         report = nil
         selectedIDs = []
+        externalSelectedIDs = []
         startScan()
     }
 
+    func selectLargeFilesMode() {
+        if mode != .largeFiles {
+            stashSelectionForCurrentMode()
+            mode = .largeFiles
+            extraRoots = largeFileRoot.map { [$0] } ?? []
+            report = largeFilesReport
+            selectedIDs = largeFilesSelectedIDs
+        }
+        if largeFilesReport == nil && !isScanning {
+            startLargeFileScan(root: largeFileRoot ?? AppPaths.home, minimumMB: minimumSizeMB)
+        }
+    }
+
     func startLargeFileScan(root: URL, minimumMB: Int64) {
+        if mode != .largeFiles { stashSelectionForCurrentMode() }
         mode = .largeFiles
         largeFileRoot = root
         minimumSizeMB = minimumMB
         extraRoots = [root]
-        report = nil
         selectedIDs = []
+        largeFilesSelectedIDs = []
         startScan()
     }
 
+    /// Switches to Cleanup view, preserving any already-scanned Cleanup results
+    /// (never wipes Large Files or Space Maps). Only scans if no Cleanup report exists yet.
+    func selectCleanupMode() {
+        if mode != .cleanup {
+            stashSelectionForCurrentMode()
+            mode = .cleanup
+            extraRoots = []
+            report = cleanupReport
+            selectedIDs = cleanupSelectedIDs
+        }
+        if cleanupReport == nil && !isScanning {
+            startScan()
+        }
+    }
+
+    /// Switches to Cleanup mode and triggers a fresh Cleanup scan while preserving
+    /// cached Large Files and Space Map results.
     func switchToCleanup() {
-        mode = .cleanup
-        externalVolume = nil
-        largeFileRoot = nil
+        if mode != .cleanup {
+            stashSelectionForCurrentMode()
+            mode = .cleanup
+        }
         extraRoots = []
-        report = nil
+        report = cleanupReport
         selectedIDs = []
+        cleanupSelectedIDs = []
         startScan()
     }
 
@@ -515,11 +735,63 @@ final class DiskCleanupModel: BaseScanModel {
 
     override func apply(_ outcome: OperationOutcome, actionKey: String, movedToTrash: Bool = true) {
         super.apply(outcome, actionKey: actionKey, movedToTrash: movedToTrash)
-        if mode == .spaceMap {
-            for result in outcome.results where result.success {
-                spaceMapNode = spaceMapNode?.removing(path: result.path)
+        let succeededPaths = outcome.results.filter { $0.success }.map(\.path)
+        guard !succeededPaths.isEmpty else { return }
+        let succeededCanon = succeededPaths.map {
+            FileSafety.canonicalPathPreservingLastComponent(URL(fileURLWithPath: $0).standardizedFileURL.path)
+        }
+        let matchesRemoved: (ScanItem) -> Bool = { item in
+            let canon = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+            return succeededCanon.contains { FileSafety.isInsideCaseInsensitive(canon, root: $0) }
+        }
+
+        // Keep every cached mode report and every cached Space Map in sync with removed paths.
+        if var c = cleanupReport {
+            c.items.removeAll(where: matchesRemoved)
+            cleanupReport = c
+        }
+        if var lf = largeFilesReport {
+            lf.items.removeAll(where: matchesRemoved)
+            largeFilesReport = lf
+        }
+        if var ext = externalReport {
+            ext.items.removeAll(where: matchesRemoved)
+            externalReport = ext
+        }
+        persistDiskReports()
+
+        var mapChanged = false
+        for (key, var entry) in spaceMapCache {
+            var updatedNode: DiskMapNode? = entry.node
+            for path in succeededPaths {
+                updatedNode = updatedNode?.removing(path: path)
+            }
+            if let updatedNode, updatedNode != entry.node {
+                entry.node = updatedNode
+                spaceMapCache[key] = entry
+                mapChanged = true
             }
         }
+        if mapChanged {
+            let currentKey = canonicalKey(for: spaceMapRoot)
+            if let entry = spaceMapCache[currentKey] {
+                spaceMapNode = entry.node
+            }
+            cacheStore.saveSpaceMaps(spaceMapCache)
+        }
+    }
+
+    func pruneIgnoredItem(_ item: ScanItem) {
+        let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+        func prune(_ target: inout ScanReport?) {
+            target?.items.removeAll { candidate in
+                candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
+            }
+        }
+        prune(&cleanupReport)
+        prune(&largeFilesReport)
+        prune(&externalReport)
+        persistDiskReports()
     }
 
     func requestEmptyTrash() {
@@ -543,6 +815,17 @@ final class DiskCleanupModel: BaseScanModel {
         )
     }
 
+    var cleanupItems: [ScanItem] { cleanupReport?.items ?? [] }
+
+    var cleanupEstimatedBytes: Int64 {
+        cleanupItems.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }
+            .reduce(0) { $0 + $1.size }
+    }
+
+    var cleanupRemovableCount: Int {
+        cleanupItems.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }.count
+    }
+
     var removableEstimate: Int64 {
         items.filter { ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }
     }
@@ -552,10 +835,22 @@ final class DiskCleanupModel: BaseScanModel {
 
 final class MaintenanceModel: BaseScanModel {
     @Published var deepScan = false
+    private let cacheStore: ScanCacheStore
 
-    override init(module: ModuleID = .maintenance, settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
+    init(
+        module: ModuleID = .maintenance,
+        settings: AppSettings,
+        ignoreList: IgnoreListStore,
+        history: HistoryStore,
+        cacheStore: ScanCacheStore = .shared
+    ) {
+        self.cacheStore = cacheStore
         super.init(module: module, settings: settings, ignoreList: ignoreList, history: history)
         defaultActionScope = .maintenance
+        if let cached = cacheStore.load(ScanReport.self, for: .maintenance),
+           cached.scannedAt >= Date().addingTimeInterval(-ScanCacheStore.defaultMaxAge) {
+            report = cached
+        }
     }
 
     func setDeepScan(_ enabled: Bool) {
@@ -584,6 +879,11 @@ final class MaintenanceModel: BaseScanModel {
     }
 
     override func didFinishScan(_ report: ScanReport) async {
+        defer {
+            if let current = self.report {
+                cacheStore.save(current, for: .maintenance)
+            }
+        }
         guard settings.autoCleanBrokenStartupAgents else { return }
         let flag = cancelFlag
         discardVanishedInvalidAgents()
@@ -677,6 +977,22 @@ final class MaintenanceModel: BaseScanModel {
         if remainingFailure {
             toast(L("Some broken startup agents could not be moved to the Trash."))
         }
+    }
+
+    override func apply(_ outcome: OperationOutcome, actionKey: String, movedToTrash: Bool = true) {
+        super.apply(outcome, actionKey: actionKey, movedToTrash: movedToTrash)
+        persistCache()
+    }
+
+    func persistCache() {
+        if let current = report {
+            cacheStore.save(current, for: .maintenance)
+        }
+    }
+
+    func clearCachedResults() {
+        report = nil
+        selectedIDs.removeAll()
     }
 
     func repairSelected() {

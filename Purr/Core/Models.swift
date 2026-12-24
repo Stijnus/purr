@@ -462,7 +462,7 @@ enum AppInstallSource: String, Codable, Hashable, Sendable {
     }
 }
 
-struct AppRecord: Identifiable, Hashable, Sendable {
+struct AppRecord: Identifiable, Hashable, Codable, Sendable {
     var id: String { bundleURL.path }
     var bundleURL: URL
     var name: String
@@ -489,7 +489,7 @@ struct AppRecord: Identifiable, Hashable, Sendable {
     var removableAssociations: [ScanItem] { associations.filter { !$0.isProtected } }
 }
 
-struct ExtensionRecord: Identifiable, Hashable, Sendable {
+struct ExtensionRecord: Identifiable, Hashable, Codable, Sendable {
     enum Kind: String, Codable, Sendable { case system, safari, chromium, firefox }
     var id: String
     var name: String
@@ -503,7 +503,7 @@ struct ExtensionRecord: Identifiable, Hashable, Sendable {
     var note: String?
 }
 
-struct LoginRecord: Identifiable, Hashable, Sendable {
+struct LoginRecord: Identifiable, Hashable, Codable, Sendable {
     enum Source: String, Codable, Sendable { case userLaunchAgent, backgroundItem }
     enum Manageability: String, Codable, Sendable { case manageable, systemManaged }
     var id: String
