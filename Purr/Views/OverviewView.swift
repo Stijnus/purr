@@ -275,7 +275,7 @@ struct OverviewView: View {
                 .disabled(app.isGlobalScanning)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-                ForEach([ModuleID.health, .optimize, .security, .disk, .maintenance, .uninstaller, .updater, .privacy, .extensions, .loginItems, .power, .permanentDelete], id: \.self) { module in
+                ForEach([ModuleID.health, .optimize, .security, .disk, .maintenance, .uninstaller, .updater, .privacy, .extensions, .loginItems, .power, .organizer, .permanentDelete], id: \.self) { module in
                     ModuleStatusCard(module: module, summary: app.summary(for: module)) {
                         app.select(module)
                     }
@@ -426,6 +426,12 @@ struct OverviewView: View {
                     title: L("Check login items"),
                     detail: app.loginItems.lastScan == nil ? L("Not scanned yet") : Fmt.items(app.loginItems.records.count)
                 ) { app.select(.loginItems) }
+                QuickActionRow(
+                    icon: "folder.badge.gearshape",
+                    tint: ModuleID.organizer.tint,
+                    title: L("Organize a folder"),
+                    detail: L("Offline rules, opt-in AI & Undo")
+                ) { app.select(.organizer) }
                 QuickActionRow(
                     icon: "xmark.bin.fill",
                     tint: ModuleID.permanentDelete.tint,

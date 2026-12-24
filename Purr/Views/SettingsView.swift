@@ -15,6 +15,14 @@ struct SettingsView: View {
     @State private var showAboutSheet = false
     @State private var showClearActivity = false
     @State private var permissionItems: [PermissionStatusItem] = []
+    @State private var aiKeyDraft = ""
+    @State private var aiHasStoredKey = false
+    @State private var aiKeySavedNotice: String?
+    @State private var aiTestingConnection = false
+    @State private var aiConnectionMessage: String?
+    @State private var aiConnectionSucceeded = false
+    @State private var aiFetchedModels: [String] = []
+    @State private var aiFetchingModels = false
 
     init(app: AppModel, initialTab: SettingsTab = .general) {
         self._app = ObservedObject(wrappedValue: app)
@@ -25,11 +33,12 @@ struct SettingsView: View {
     }
 
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case general, menuBar, permissions, ignore, notifications, updates, about
+        case general, ai, menuBar, permissions, ignore, notifications, updates, about
         var id: String { rawValue }
         var title: String {
             switch self {
             case .general: return L("General")
+            case .ai: return L("AI Assistant")
             case .menuBar: return L("Menu Bar")
             case .permissions: return L("Permissions")
             case .ignore: return L("Ignore list")
@@ -41,6 +50,7 @@ struct SettingsView: View {
         var symbol: String {
             switch self {
             case .general: return "slider.horizontal.3"
+            case .ai: return "sparkles"
             case .menuBar: return "menubar.rectangle"
             case .permissions: return "checkmark.shield"
             case .ignore: return "eye.slash"
@@ -93,6 +103,7 @@ struct SettingsView: View {
                 Group {
                     switch tab {
                     case .general: general
+                    case .ai: aiAssistant
                     case .menuBar: menuBar
                     case .permissions: permissions
                     case .ignore: ignoreList
@@ -110,6 +121,20 @@ struct SettingsView: View {
         .task(id: tab) {
             if tab == .notifications { await refreshNotificationPermission() }
             if tab == .permissions { permissionItems = await PermissionGuidance.readinessItems() }
+            if tab == .ai { refreshAIKeyState() }
+        }
+        .onAppear {
+            if let requested = app.requestedSettingsTab {
+                tab = requested
+                app.requestedSettingsTab = nil
+            }
+            if tab == .ai { refreshAIKeyState() }
+        }
+        .onChange(of: app.requestedSettingsTab) { _, requested in
+            if let requested {
+                tab = requested
+                app.requestedSettingsTab = nil
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             app.refreshLoginItemStatus()
@@ -137,7 +162,9 @@ struct SettingsView: View {
                 app.ignoreList.clear()
                 app.history.clear()
                 app.health.clearActivity()
+                app.organizer.undoStore.clear()
                 app.clearAllScanCaches()
+                refreshAIKeyState()
                 app.uninstaller.appFolders = []
                 app.disk.minimumSizeMB = Int64(settings.largeFileThresholdMB)
                 Task { await app.updateNotificationSchedule(requestAuthorization: false) }
@@ -948,6 +975,279 @@ struct SettingsView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private var aiAssistant: some View {
+        let config = settings.aiConfiguration
+        return VStack(alignment: .leading, spacing: 18) {
+            settingsTitle(
+                L("AI Assistant"),
+                L("Strictly opt-in semantic structuring for Folder Organizer. Bring your own DeepSeek key or run privately with local Ollama.")
+            )
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    settingsToggle(
+                        title: L("Enable AI Folder Organizer"),
+                        subtitle: L("Off by default. Offline Rules always work locally without AI. When enabled, Purr sends only file names, extensions, sizes and dates — never file contents."),
+                        isOn: $settings.aiOrganizerEnabled
+                    )
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Allow AI filename renames"),
+                        subtitle: L("Off by default. When off, AI only organizes files into subfolders and keeps original filenames intact. File extensions are never changed."),
+                        isOn: $settings.aiAllowRenames
+                    )
+                    .disabled(!settings.aiOrganizerEnabled)
+                    .opacity(settings.aiOrganizerEnabled ? 1 : 0.5)
+                }
+            }
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("Provider")).font(.system(size: 12, weight: .semibold))
+                            Text(settings.aiProviderPreset.subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Pill(
+                            text: config.isLocalEndpoint ? L("Local on this Mac") : (config.isTransportAllowed ? L("HTTPS Cloud") : L("HTTPS required")),
+                            icon: config.isLocalEndpoint ? "lock.fill" : "cloud",
+                            tint: config.isLocalEndpoint ? Palette.green : (config.isTransportAllowed ? Palette.violet : Palette.coral)
+                        )
+                    }
+
+                    HStack(spacing: 8) {
+                        ForEach(AIProviderPreset.allCases) { preset in
+                            let selected = settings.aiProviderPreset == preset
+                            Button {
+                                settings.applyAIPreset(preset)
+                                aiConnectionMessage = nil
+                                aiFetchedModels = []
+                                refreshAIKeyState()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: preset.symbol).font(.system(size: 10.5, weight: .semibold))
+                                    Text(preset.title).font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                }
+                                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.82))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(selected ? Palette.accent : Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(selected ? Color.clear : Palette.stroke(scheme), lineWidth: 1)
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Divider().opacity(0.45)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L("Base URL")).font(.system(size: 11.5, weight: .semibold))
+                        TextField(settings.aiProviderPreset.defaultBaseURL, text: $settings.aiBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 11.5, design: .monospaced))
+                        if !settings.aiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !config.isTransportAllowed {
+                            Text(L("Remote AI endpoints must use HTTPS. Plain HTTP is allowed only for local servers on this Mac."))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(Palette.coral)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(L("Model")).font(.system(size: 11.5, weight: .semibold))
+                            Spacer()
+                            Button {
+                                fetchLocalModels()
+                            } label: {
+                                if aiFetchingModels {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Label(L("Fetch Models"), systemImage: "arrow.clockwise")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(aiFetchingModels)
+                        }
+                        TextField(settings.aiProviderPreset.defaultModel, text: $settings.aiModel)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 11.5, design: .monospaced))
+
+                        let chips = aiFetchedModels.isEmpty ? settings.aiProviderPreset.suggestedModels : Array(aiFetchedModels.prefix(8))
+                        if !chips.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(chips, id: \.self) { modelName in
+                                        let active = settings.aiModel == modelName
+                                        Button(modelName) {
+                                            settings.aiModel = modelName
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                        .tint(active ? Palette.accent : nil)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !config.isLocalEndpoint || settings.aiProviderPreset == .custom {
+                        Divider().opacity(0.45)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(L("API Key (macOS Keychain)")).font(.system(size: 11.5, weight: .semibold))
+                                Spacer()
+                                Pill(
+                                    text: aiHasStoredKey ? L("Saved in Keychain") : L("Not set"),
+                                    icon: aiHasStoredKey ? "key.fill" : "key",
+                                    tint: aiHasStoredKey ? Palette.green : Color.secondary
+                                )
+                            }
+                            HStack(spacing: 8) {
+                                SecureField(
+                                    aiHasStoredKey ? L("Enter a new key to replace the stored key") : L("Paste your API key (e.g. sk-…)"),
+                                    text: $aiKeyDraft
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 11.5, design: .monospaced))
+
+                                Button(L("Save Key")) {
+                                    if AIKeychainStore.saveKey(aiKeyDraft, for: settings.aiProviderPreset) {
+                                        aiKeyDraft = ""
+                                        refreshAIKeyState()
+                                        aiKeySavedNotice = L("Saved securely in macOS Keychain.")
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Palette.accent)
+                                .controlSize(.small)
+                                .disabled(aiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                                if aiHasStoredKey {
+                                    Button(L("Remove")) {
+                                        AIKeychainStore.deleteKey(for: settings.aiProviderPreset)
+                                        aiKeyDraft = ""
+                                        refreshAIKeyState()
+                                        aiKeySavedNotice = L("Removed key from Keychain.")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            Text(aiKeySavedNotice ?? L("Stored only in your macOS Keychain — never written to preferences, exports or logs."))
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Divider().opacity(0.45)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L("Default organization preferences (optional)")).font(.system(size: 11.5, weight: .semibold))
+                        TextField(L("e.g. Group invoices by year; keep installers in Installers/"), text: $settings.aiCustomInstructions)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 11.5))
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            testAIConnection()
+                        } label: {
+                            if aiTestingConnection {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.mini)
+                                    Text(L("Testing…"))
+                                }
+                            } else {
+                                Label(L("Test Connection"), systemImage: "network")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(aiTestingConnection)
+
+                        if let status = aiConnectionMessage {
+                            Label(status, systemImage: aiConnectionSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(aiConnectionSucceeded ? Palette.green : Palette.amberText(scheme))
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                    }
+                }
+            }
+            .disabled(!settings.aiOrganizerEnabled)
+            .opacity(settings.aiOrganizerEnabled ? 1 : 0.55)
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L("Privacy & safety boundaries")).font(.system(size: 12, weight: .semibold))
+                    Text(L("• Only relative file names, extensions, sizes and dates are included in AI requests — never file contents and never your Home path."))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L("• Cloud providers such as DeepSeek (api.deepseek.com) always display the exact JSON payload for confirmation before sending. Their provider privacy policy applies to any file names you choose to send."))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L("• Local Ollama or LM Studio on 127.0.0.1 keeps all requests on this Mac with zero external network traffic."))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L("• Purr validates every AI suggestion locally in Swift, blocks unsafe paths, never deletes files and logs every batch for one-click Undo."))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func refreshAIKeyState() {
+        aiHasStoredKey = AIKeychainStore.hasKey(for: settings.aiProviderPreset)
+        aiKeySavedNotice = nil
+    }
+
+    private func testAIConnection() {
+        aiTestingConnection = true
+        aiConnectionMessage = nil
+        let config = settings.aiConfiguration
+        Task {
+            do {
+                let message = try await AIClient.testConnection(configuration: config)
+                aiTestingConnection = false
+                aiConnectionSucceeded = true
+                aiConnectionMessage = message
+            } catch {
+                aiTestingConnection = false
+                aiConnectionSucceeded = false
+                aiConnectionMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func fetchLocalModels() {
+        aiFetchingModels = true
+        let config = settings.aiConfiguration
+        Task {
+            do {
+                let models = try await AIClient.fetchAvailableModels(configuration: config)
+                aiFetchingModels = false
+                aiFetchedModels = models
+                aiConnectionSucceeded = true
+                aiConnectionMessage = models.isEmpty
+                    ? L("Connected, but no models were returned.")
+                    : L("Found %d models.", models.count)
+                if let first = models.first, settings.aiModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    settings.aiModel = first
+                }
+            } catch {
+                aiFetchingModels = false
+                aiConnectionSucceeded = false
+                aiConnectionMessage = error.localizedDescription
             }
         }
     }

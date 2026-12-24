@@ -608,6 +608,7 @@ extension ModuleID {
         case .uninstaller: return Palette.blue
         case .updater, .power, .optimize: return Palette.green
         case .privacy, .extensions: return Palette.violet
+        case .organizer: return Palette.cyan
         case .permanentDelete: return Palette.coral
         }
     }

@@ -30,6 +30,7 @@ enum UpdaterScanner {
     struct ElectronLatestMac: Sendable, Equatable {
         var version: String
         var path: String?
+        var downloadURL: String? = nil
         var releaseDate: Date?
         var size: Int64?
     }
@@ -406,22 +407,38 @@ enum UpdaterScanner {
     static func parseElectronLatestMacYML(_ text: String) -> ElectronLatestMac? {
         var version: String?
         var path: String?
+        var fileURLs: [String] = []
         var releaseDate: Date?
         var size: Int64?
+        var inFilesSection = false
         for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces).lowercased()
-            var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            let isIndented = rawLine.first == " " || rawLine.first == "\t"
+            let normalized: String
+            if trimmed.hasPrefix("- ") {
+                normalized = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            } else {
+                if !isIndented { inFilesSection = false }
+                normalized = trimmed
+            }
+            guard let colon = normalized.firstIndex(of: ":") else { continue }
+            let key = String(normalized[..<colon]).trimmingCharacters(in: .whitespaces).lowercased()
+            var value = String(normalized[normalized.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
             if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")), value.count >= 2 {
                 value = String(value.dropFirst().dropLast())
             }
+            if !isIndented && key == "files" {
+                inFilesSection = true
+                continue
+            }
             switch key {
             case "version":
-                if version == nil, !value.isEmpty { version = value }
+                if !isIndented, version == nil, !value.isEmpty { version = value }
             case "path":
-                if path == nil, !value.isEmpty { path = value }
+                if !isIndented, path == nil, !value.isEmpty { path = value }
+            case "url":
+                if inFilesSection, !value.isEmpty { fileURLs.append(value) }
             case "size":
                 if size == nil { size = Int64(value) }
             case "releasedate":
@@ -435,7 +452,58 @@ enum UpdaterScanner {
             }
         }
         guard let version else { return nil }
-        return ElectronLatestMac(version: version, path: path, releaseDate: releaseDate, size: size)
+        let absoluteFileURLs = fileURLs.filter { candidate in
+            let lower = candidate.lowercased()
+            return lower.hasPrefix("https://") || lower.hasPrefix("http://")
+        }
+        let resolvedDownloadURL: String?
+        if let path,
+           case let targetName = URL(fileURLWithPath: path).lastPathComponent,
+           !targetName.isEmpty,
+           let matched = absoluteFileURLs.first(where: { URL(string: $0)?.lastPathComponent == targetName }) {
+            resolvedDownloadURL = matched
+        } else {
+            resolvedDownloadURL = absoluteFileURLs.first
+        }
+        return ElectronLatestMac(
+            version: version,
+            path: path ?? fileURLs.first,
+            downloadURL: resolvedDownloadURL,
+            releaseDate: releaseDate,
+            size: size
+        )
+    }
+
+    static var hostElectronArch: String {
+        #if arch(arm64)
+        return "arm64"
+        #else
+        return "x64"
+        #endif
+    }
+
+    /// Candidate Electron macOS manifest filenames for a channel and app bundle.
+    /// Most Electron apps publish `<channel>-mac.yml`, while some override
+    /// `autoUpdater.channel` at runtime with the CPU architecture
+    /// (e.g. `latest-arm64-mac.yml` or `latest-x64-mac.yml`).
+    static func electronManifestNames(channel: String?, appURL: URL) -> [String] {
+        let trimmed = channel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseChannel = (trimmed?.isEmpty == false) ? trimmed! : "latest"
+        var candidates = ["\(baseChannel)-mac.yml"]
+        let lower = baseChannel.lowercased()
+        if !lower.contains("arm64") && !lower.contains("x64") {
+            let arch: String
+            switch UninstallerScanner.detectArchitecture(at: appURL) {
+            case .appleSilicon:
+                arch = "arm64"
+            case .intel:
+                arch = "x64"
+            case .universal, .unknown:
+                arch = hostElectronArch
+            }
+            candidates.append("\(baseChannel)-\(arch)-mac.yml")
+        }
+        return candidates
     }
 
     private static func checkElectron(
@@ -456,35 +524,71 @@ enum UpdaterScanner {
             record.errorMessage = L("This Electron app uses a private update provider.")
             return record
         }
-        let manifestName = "\(config.channel ?? "latest")-mac.yml"
-        let manifestURL = baseURL.appendingPathComponent(manifestName)
-        record.feedURL = manifestURL
-        do {
-            let data = try await loadFeed(manifestURL)
-            guard let text = String(data: data, encoding: .utf8),
-                  let latest = parseElectronLatestMacYML(text) else {
-                record.status = .failed
-                record.errorMessage = L("The Electron update manifest could not be read.")
-                return record
+        let manifestNames = electronManifestNames(channel: config.channel, appURL: appURL)
+        var primaryError: Error?
+        var lastError: Error?
+        var fetchedData: Data?
+        var resolvedManifestURL: URL?
+
+        for (index, manifestName) in manifestNames.enumerated() {
+            let candidateURL = baseURL.appendingPathComponent(manifestName)
+            if index == 0 {
+                record.feedURL = candidateURL
             }
-            record.latestVersion = latest.version
-            record.releaseDate = latest.releaseDate
-            record.updateSize = latest.size
-            if let relPath = latest.path {
-                record.downloadURL = URL(string: relPath, relativeTo: baseURL)?.absoluteURL ?? baseURL
-            } else {
-                record.downloadURL = baseURL
+            do {
+                fetchedData = try await loadFeed(candidateURL)
+                resolvedManifestURL = candidateURL
+                break
+            } catch {
+                if index == 0 { primaryError = error }
+                lastError = error
+                let isNotFound: Bool
+                if case AppcastError.httpStatus(404) = error {
+                    isNotFound = true
+                } else if candidateURL.isFileURL && !FileManager.default.fileExists(atPath: candidateURL.path) {
+                    isNotFound = true
+                } else {
+                    isNotFound = false
+                }
+                if !isNotFound {
+                    break
+                }
             }
-            if !record.currentVersion.isEmpty && VersionOrder.isNewer(latest.version, than: record.currentVersion) {
-                record.status = .available
-                record.errorMessage = nil
-            } else {
-                record.status = .upToDate
-                record.errorMessage = L("The app's Electron manifest reports this version is current.")
-            }
-        } catch {
+        }
+
+        guard let manifestURL = resolvedManifestURL, let data = fetchedData else {
             record.status = .failed
-            record.errorMessage = error.localizedDescription
+            record.errorMessage = (primaryError ?? lastError)?.localizedDescription
+                ?? L("The Electron update manifest could not be read.")
+            return record
+        }
+
+        record.feedURL = manifestURL
+        guard let text = String(data: data, encoding: .utf8),
+              let latest = parseElectronLatestMacYML(text) else {
+            record.status = .failed
+            record.errorMessage = L("The Electron update manifest could not be read.")
+            return record
+        }
+        record.latestVersion = latest.version
+        record.releaseDate = latest.releaseDate
+        record.updateSize = latest.size
+        if let explicit = latest.downloadURL,
+           let url = URL(string: explicit),
+           let scheme = url.scheme?.lowercased(),
+           scheme == "https" || scheme == "http" {
+            record.downloadURL = url
+        } else if let relPath = latest.path {
+            record.downloadURL = URL(string: relPath, relativeTo: baseURL)?.absoluteURL ?? baseURL
+        } else {
+            record.downloadURL = baseURL
+        }
+        if !record.currentVersion.isEmpty && VersionOrder.isNewer(latest.version, than: record.currentVersion) {
+            record.status = .available
+            record.errorMessage = nil
+        } else {
+            record.status = .upToDate
+            record.errorMessage = L("The app's Electron manifest reports this version is current.")
         }
         return record
     }
@@ -681,6 +785,26 @@ enum UpdaterScanner {
 
     // MARK: Helpers
 
+    static func isLoopbackHost(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        let bare = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+        if bare == "localhost"
+            || bare.hasSuffix(".localhost")
+            || bare == "::1"
+            || bare == "::"
+            || bare == "0.0.0.0"
+            || bare.hasPrefix("::ffff:127.") {
+            return true
+        }
+        if bare.hasPrefix("127.") {
+            let octets = bare.split(separator: ".", omittingEmptySubsequences: false)
+            if octets.count == 4, octets.allSatisfy({ UInt8($0) != nil }) {
+                return true
+            }
+        }
+        return false
+    }
+
     private static func resolvedURL(_ value: String, relativeTo appURL: URL) -> URL? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -695,7 +819,8 @@ enum UpdaterScanner {
         }
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http" else {
+              scheme == "https" || scheme == "http",
+              !isLoopbackHost(url) else {
             return nil
         }
         return url
@@ -771,7 +896,7 @@ private final class BoundedFeedLoader: NSObject, URLSessionDataDelegate, @unchec
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            complete(.failure(AppcastError.malformed(L("The update feed returned HTTP %d.", http.statusCode))))
+            complete(.failure(AppcastError.httpStatus(http.statusCode)))
             completionHandler(.cancel)
             return
         }

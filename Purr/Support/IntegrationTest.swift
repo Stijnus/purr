@@ -344,6 +344,36 @@ enum IntegrationTest {
                     check(app.summary(for: .security).note == snapshot.checkupSummary, "Overview security summary does not match the check-up")
                 }
 
+                // Folder Organizer: offline preview -> confirmed apply -> one-click Undo.
+                let orgDir = home.appendingPathComponent("Desktop/OrganizerIntegration", isDirectory: true)
+                try? FileManager.default.createDirectory(at: orgDir, withIntermediateDirectories: true)
+                let orgShot = orgDir.appendingPathComponent("Screenshot 2026-12-20 at 12.00.00.png")
+                let orgDmg = orgDir.appendingPathComponent("SampleTool.dmg")
+                try? Data("shot".utf8).write(to: orgShot)
+                try? Data("dmg".utf8).write(to: orgDmg)
+                app.organizer.chooseRoot(URL(fileURLWithPath: "/System"))
+                check(app.organizer.rootRefusalMessage != nil, "organizer did not refuse /System")
+                app.organizer.chooseRoot(orgDir)
+                await waitUntil { !app.organizer.isScanning && app.organizer.plan != nil }
+                check(app.organizer.plan?.operations.count == 2, "organizer offline plan expected 2 moves, got \(app.organizer.plan?.operations.count ?? -1)")
+                app.organizer.requestApplySelected()
+                if app.organizer.pendingApplyConfirmation != nil {
+                    app.organizer.performConfirmedApply()
+                    await waitUntil { !app.organizer.isWorking && app.organizer.undoStore.batches.count == 1 }
+                    check(FileManager.default.fileExists(atPath: orgDir.appendingPathComponent("Screenshots/Screenshot 2026-12-20 at 12.00.00.png").path), "organizer did not move screenshot")
+                    check(FileManager.default.fileExists(atPath: orgDir.appendingPathComponent("Installers/SampleTool.dmg").path), "organizer did not move dmg")
+                    check(app.history.events.contains { $0.module == .organizer && $0.movedToTrash == false }, "organizer apply was not logged to history")
+                    if let batch = app.organizer.latestUndoableBatch {
+                        app.organizer.performUndo(batch)
+                        await waitUntil { !app.organizer.isWorking && app.organizer.undoableBatchesCount == 0 }
+                        check(FileManager.default.fileExists(atPath: orgShot.path) && FileManager.default.fileExists(atPath: orgDmg.path), "organizer Undo did not restore files")
+                    } else {
+                        failures.append("organizer latestUndoableBatch missing")
+                    }
+                } else {
+                    failures.append("organizer apply confirmation missing")
+                }
+
                 app.setBackgroundMode(true)
                 check(app.settings.backgroundMode && app.settings.menuBarEnabled, "background mode did not keep the menu bar available")
                 app.setBackgroundMode(false)

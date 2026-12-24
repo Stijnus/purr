@@ -59,6 +59,11 @@ struct AppCommands: Commands {
                 app.select(.security)
             }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
+            Button(L("Folder Organizer")) {
+                app.showMainWindow()
+                app.select(.organizer)
+            }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .help) {
             Button(L("Help & Safety")) {
@@ -98,6 +103,8 @@ extension AppModel {
         case .privacy: privacy.selectAll(query: searchText)
         case .uninstaller: uninstaller.selectAllApps(query: searchText)
         case .updater: updater.selectAll(query: searchText)
+        case .organizer:
+            if organizer.mode != .history { organizer.selectAll(query: searchText) }
         default: break
         }
     }
@@ -125,6 +132,8 @@ extension AppModel {
         case .privacy: privacy.deselectVisible(query: searchText)
         case .uninstaller: uninstaller.deselectVisibleApps(query: searchText)
         case .updater: updater.deselectVisible(query: searchText)
+        case .organizer:
+            if organizer.mode != .history { organizer.deselectVisible(query: searchText) }
         default: break
         }
     }

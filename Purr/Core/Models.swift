@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Modules
 
 enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
-    case overview, health, disk, optimize, maintenance, uninstaller, updater, extensions, power, security, loginItems, privacy, permanentDelete
+    case overview, health, disk, optimize, maintenance, uninstaller, updater, extensions, power, security, loginItems, privacy, organizer, permanentDelete
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .extensions: return L("Extensions")
         case .loginItems: return L("Login Items")
         case .privacy: return L("Privacy")
+        case .organizer: return L("Organizer")
         case .permanentDelete: return L("Permanent Delete")
         }
     }
@@ -39,6 +40,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .extensions: return L("System extensions and browser add-ons")
         case .loginItems: return L("Login items and background agents")
         case .privacy: return L("Browser data and recent items")
+        case .organizer: return L("Structure folders with offline rules or opt-in AI")
         case .permanentDelete: return L("Erase chosen files without the Trash")
         }
     }
@@ -57,6 +59,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .extensions: return "puzzlepiece.extension.fill"
         case .loginItems: return "person.badge.key.fill"
         case .privacy: return "hand.raised.fill"
+        case .organizer: return "folder.badge.gearshape"
         case .permanentDelete: return "xmark.bin.fill"
         }
     }
@@ -68,7 +71,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .disk, .optimize, .maintenance: return .care
         case .uninstaller, .updater, .extensions: return .apps
         case .power, .security, .loginItems, .privacy: return .control
-        case .permanentDelete: return .tools
+        case .organizer, .permanentDelete: return .tools
         }
     }
 
@@ -86,6 +89,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .extensions: return 6
         case .loginItems: return 7
         case .privacy: return 8
+        case .organizer: return nil
         case .permanentDelete: return 9
         }
     }

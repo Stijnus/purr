@@ -65,6 +65,7 @@ final class AppModel: ObservableObject {
     let extensions: ExtensionsModel
     let loginItems: LoginItemsModel
     let privacy: PrivacyModel
+    let organizer: OrganizerModel
     let permanentDelete: PermanentDeleteModel
     let health: HealthModel
     let menuBar: MenuBarController
@@ -77,6 +78,7 @@ final class AppModel: ObservableObject {
     @Published var searchText = ""
     @Published var searchFocusRequest = UUID()
     @Published var showSettings = false
+    @Published var requestedSettingsTab: SettingsView.SettingsTab?
     @Published var showAbout = false
     @Published var showHelp = false
     @Published var isGlobalScanning = false
@@ -124,6 +126,7 @@ final class AppModel: ObservableObject {
         self.extensions = ExtensionsModel(settings: settings, ignoreList: ignore)
         self.loginItems = LoginItemsModel(settings: settings, history: history)
         self.privacy = PrivacyModel(settings: settings, ignoreList: ignore, history: history)
+        self.organizer = OrganizerModel(settings: settings, ignoreList: ignore, history: history)
         self.permanentDelete = PermanentDeleteModel(settings: settings, ignoreList: ignore, history: history)
         self.health = HealthModel(settings: settings, cleanupHistory: history, activity: HealthHistoryStore())
         self.optimize = OptimizeModel(settings: settings, ignoreList: ignore, history: history, health: self.health)
@@ -198,6 +201,8 @@ final class AppModel: ObservableObject {
             uninstaller.$isScanning.eraseToAnyPublisher(),
             updater.$isScanning.eraseToAnyPublisher(),
             privacy.$isScanning.eraseToAnyPublisher(),
+            organizer.$isScanning.eraseToAnyPublisher(),
+            organizer.$isPlanningAI.eraseToAnyPublisher(),
             extensions.$isScanning.eraseToAnyPublisher(),
             loginItems.$isScanning.eraseToAnyPublisher()
         ])
@@ -378,6 +383,9 @@ final class AppModel: ObservableObject {
         case .health: Task { await health.refreshNow(rescanDisks: true) }
         case .power: Task { await power.refresh() }
         case .security: Task { await security.refresh() }
+        case .organizer:
+            if organizer.selectedRoot != nil { organizer.startScan() }
+            else { organizer.toast(L("Choose a folder to scan and organize.")) }
         case .permanentDelete: permanentDelete.toast(L("Permanent Delete has no scan. Add files to review them."))
         case .overview: startGlobalScan()
         }
@@ -398,6 +406,7 @@ final class AppModel: ObservableObject {
         case .extensions: if extensions.isScanning { extensions.cancel(); cancelledSelected = true }
         case .loginItems: if loginItems.isScanning { loginItems.cancel(); cancelledSelected = true }
         case .security: if security.isReading { security.cancelRefresh(); cancelledSelected = true }
+        case .organizer: if organizer.isScanning || organizer.isPlanningAI { organizer.cancel(); cancelledSelected = true }
         default: break
         }
         // The Security check-up can also be started from Overview's automatic
@@ -415,13 +424,14 @@ final class AppModel: ObservableObject {
             if privacy.isScanning { privacy.cancel() }
             if extensions.isScanning { extensions.cancel() }
             if loginItems.isScanning { loginItems.cancel() }
+            if organizer.isScanning || organizer.isPlanningAI { organizer.cancel() }
         }
     }
 
     // MARK: Global scan
 
     var isAnyModuleScanning: Bool {
-        disk.isScanning || optimize.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || privacy.isScanning || extensions.isScanning || loginItems.isScanning || security.isReading
+        disk.isScanning || optimize.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || privacy.isScanning || extensions.isScanning || loginItems.isScanning || security.isReading || organizer.isScanning || organizer.isPlanningAI
     }
 
     func startGlobalScan() {
@@ -567,6 +577,14 @@ final class AppModel: ObservableObject {
             ModuleSummary(id: .loginItems, bytes: 0, itemCount: loginItems.records.count, lastScan: loginItems.lastScan, note: loginItems.isScanning ? L("Scanning…") : (loginItems.lastScan == nil ? L("No scan results yet.") : (loginItems.readableBackgroundItems ? nil : L("Partial scan")))),
             ModuleSummary(id: .security, bytes: 0, itemCount: security.snapshot?.attentionCount ?? 0, lastScan: security.snapshot?.readAt, note: security.isReading ? L("Checking…") : (security.snapshot?.checkupSummary ?? L("Not checked yet"))),
             ModuleSummary(id: .power, bytes: 0, itemCount: power.snapshot?.settings.count ?? 0, lastScan: power.snapshot?.readAt, note: power.snapshot == nil ? L("Read-only") : nil),
+            ModuleSummary(
+                id: .organizer,
+                bytes: organizer.plan?.totalBytes ?? 0,
+                itemCount: organizer.plan?.operations.count ?? 0,
+                lastScan: organizer.snapshot?.scannedAt,
+                note: organizer.plan.map { $0.operations.isEmpty ? L("All tidy") : $0.sourceLabel }
+                    ?? (organizer.undoableBatchesCount > 0 ? L("%d undoable batches", organizer.undoableBatchesCount) : L("Offline rules & opt-in AI"))
+            ),
             ModuleSummary(id: .permanentDelete, bytes: permanentDelete.totalBytes, itemCount: permanentDelete.items.count, lastScan: nil, note: permanentDelete.items.isEmpty ? L("A separate, deliberate erase.") : nil),
         ]
     }

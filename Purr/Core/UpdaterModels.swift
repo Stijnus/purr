@@ -193,12 +193,14 @@ struct AppcastEntry: Sendable {
 enum AppcastError: LocalizedError, Sendable {
     case empty
     case malformed(String)
+    case httpStatus(Int)
     case tooLarge
 
     var errorDescription: String? {
         switch self {
         case .empty: return L("The update feed was empty.")
         case .malformed(let reason): return reason
+        case .httpStatus(let code): return L("The update feed returned HTTP %d.", code)
         case .tooLarge: return L("The update feed was too large to read.")
         }
     }

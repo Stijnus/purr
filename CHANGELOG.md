@@ -6,6 +6,16 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-24
+
+### Added
+
+- **Two-Layer Folder Organizer (Offline Rules + Opt-in AI with Preview & Undo)**: new **Organizer** tool under Tools (`⌘⇧G`) for explicitly chosen user folders (such as `~/Downloads` or `~/Desktop`, with quick presets and drag-and-drop). Layer 1 runs 100% offline with Smart Tidy, By File Type (optional `YYYY-MM` split), By Date, and exact SHA-256 duplicate isolation while protecting system folders, `~/Library`, app bundles, symlinks, ignored paths and Git repositories. Layer 2 adds strictly opt-in AI structuring in **Settings → AI Assistant** (off by default) supporting BYOK **DeepSeek** (`deepseek-flash` / DeepSeek-V4.1-Flash-1214) stored in macOS Keychain, **Local Ollama**, **Local LM Studio**, and custom OpenAI-compatible endpoints — sending metadata only (never file contents or home paths), showing an exact JSON payload review sheet before any cloud request, validating every AI suggestion locally in Swift, and logging every applied batch to a persistent **Undo History** for one-click reversal and empty-folder cleanup.
+
+### Fixed
+
+- **Electron App Updater arch-suffixed manifests & loopback placeholders**: `UpdaterScanner` now falls back to architecture-suffixed macOS manifests (such as `latest-arm64-mac.yml` / `latest-x64-mac.yml`) when `<channel>-mac.yml` returns HTTP 404, reads absolute download URLs from `files[].url`, and classifies loopback placeholder URLs (`localhost`, `127.0.0.1`, `::1`) as private in-app updaters instead of connection errors.
+
 ## [1.9.1] - 2026-12-24
 
 ### Added
@@ -269,6 +279,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.10.0]: https://github.com/Stijnus/purr/releases/tag/v1.10.0
 [1.9.1]: https://github.com/Stijnus/purr/releases/tag/v1.9.1
 [1.9.0]: https://github.com/Stijnus/purr/releases/tag/v1.9.0
 [1.8.0]: https://github.com/Stijnus/purr/releases/tag/v1.8.0

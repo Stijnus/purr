@@ -2699,6 +2699,83 @@ enum SelfTest {
             let macMeta = UpdaterScanner.parseElectronLatestMacYML(latestMac)
             try expect(macMeta?.version == "3.4.1" && macMeta?.path == "CoolApp-3.4.1-arm64.zip", "Electron latest-mac.yml parse failed")
 
+            let filesYML = """
+            version: 2.43.1
+            files:
+              - url: https://storage.example.test/builds/2.43.1/App.zip
+                sha512: abc
+                size: 241390574
+            path: App.zip
+            """
+            let filesMeta = UpdaterScanner.parseElectronLatestMacYML(filesYML)
+            try expect(filesMeta?.version == "2.43.1", "Electron files[] version parse failed")
+            try expect(filesMeta?.downloadURL == "https://storage.example.test/builds/2.43.1/App.zip", "Electron files[].url parse failed")
+            try expect(filesMeta?.size == 241_390_574, "Electron files[].size parse failed")
+
+            try expect(UpdaterScanner.isLoopbackHost(URL(string: "http://localhost:8081")!), "localhost not detected as loopback")
+            try expect(UpdaterScanner.isLoopbackHost(URL(string: "http://127.0.0.1:8081")!), "127.0.0.1 not detected as loopback")
+            try expect(UpdaterScanner.isLoopbackHost(URL(string: "http://[::1]:8081")!), "::1 not detected as loopback")
+            try expect(!UpdaterScanner.isLoopbackHost(URL(string: "https://example.test/manifest/")!), "remote host misclassified as loopback")
+            try expect(!UpdaterScanner.isLoopbackHost(URL(string: "https://127.example.test/manifest/")!), "127.example.test misclassified as loopback")
+
+            // End-to-end Electron scanner checks: arch-suffixed manifest fallback & loopback placeholder URL
+            let electronApps = home.appendingPathComponent("Applications", isDirectory: true)
+            let archFeedDir = home.appendingPathComponent("electron-arch-feed", isDirectory: true)
+            try FileManager.default.createDirectory(at: archFeedDir, withIntermediateDirectories: true)
+            try Data(filesYML.utf8).write(to: archFeedDir.appendingPathComponent("latest-\(UpdaterScanner.hostElectronArch)-mac.yml"))
+
+            func makeElectronApp(_ name: String, bundleID: String, version: String, yml: String) throws -> URL {
+                let contents = electronApps.appendingPathComponent("\(name).app/Contents", isDirectory: true)
+                try FileManager.default.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: contents.appendingPathComponent("Resources"), withIntermediateDirectories: true)
+                try Data("x".utf8).write(to: contents.appendingPathComponent("MacOS/\(name)"))
+                let info: [String: Any] = [
+                    "CFBundleIdentifier": bundleID,
+                    "CFBundleName": name,
+                    "CFBundleShortVersionString": version,
+                    "CFBundleVersion": version,
+                    "CFBundlePackageType": "APPL"
+                ]
+                try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                    .write(to: contents.appendingPathComponent("Info.plist"))
+                try Data(yml.utf8).write(to: contents.appendingPathComponent("Resources/app-update.yml"))
+                return contents.deletingLastPathComponent()
+            }
+
+            let archApp = try makeElectronApp(
+                "ElectronArchFallback",
+                bundleID: "com.test.electron.arch",
+                version: "2.40.0",
+                yml: "provider: generic\nurl: \(archFeedDir.absoluteString)\n"
+            )
+            let loopbackApp = try makeElectronApp(
+                "ElectronLoopback",
+                bundleID: "com.test.electron.loopback",
+                version: "1.0.0",
+                yml: "provider: generic\nurl: http://localhost:8081\n"
+            )
+            defer {
+                try? FileManager.default.removeItem(at: archApp)
+                try? FileManager.default.removeItem(at: loopbackApp)
+            }
+            try expect(
+                UpdaterScanner.electronManifestNames(channel: nil, appURL: archApp) == ["latest-mac.yml", "latest-\(UpdaterScanner.hostElectronArch)-mac.yml"],
+                "Electron manifest candidates wrong"
+            )
+            try expect(
+                UpdaterScanner.electronManifestNames(channel: "latest-arm64", appURL: archApp) == ["latest-arm64-mac.yml"],
+                "Electron explicit arch channel duplicated arch suffix"
+            )
+            let electronScan = runAsync {
+                await UpdaterScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            }
+            let archRecord = electronScan.records.first { $0.bundleID == "com.test.electron.arch" }
+            try expect(archRecord?.status == .available, "Electron arch fallback did not find update: \(archRecord?.errorMessage ?? "nil")")
+            try expect(archRecord?.latestVersion == "2.43.1", "Electron arch fallback version wrong")
+            try expect(archRecord?.downloadURL?.absoluteString == "https://storage.example.test/builds/2.43.1/App.zip", "Electron files[].url not used for downloadURL")
+            let loopbackRecord = electronScan.records.first { $0.bundleID == "com.test.electron.loopback" }
+            try expect(loopbackRecord?.status == .noChannel && loopbackRecord?.source == .electron, "Loopback Electron URL should report noChannel, not failed")
+
             let ghJSON = """
             {
               "tag_name": "v2.5.0",
@@ -3032,6 +3109,315 @@ enum SelfTest {
             }
             return "all 6 module models restored accurately with live disk/running reconciliation"
         }
+
+        runner.test("Organizer safety guards, offline scanner, duplicate detection and rule strategies") {
+            let fm = FileManager.default
+            let orgRoot = home.appendingPathComponent("org-test-downloads", isDirectory: true)
+            let gitRoot = home.appendingPathComponent("org-test-git-repo", isDirectory: true)
+            let ignoredDir = home.appendingPathComponent("org-test-ignored", isDirectory: true)
+            let symlinkRoot = home.appendingPathComponent("org-test-link", isDirectory: true)
+            try fm.createDirectory(at: orgRoot, withIntermediateDirectories: true)
+            try fm.createDirectory(at: gitRoot.appendingPathComponent(".git", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: ignoredDir, withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: symlinkRoot, withDestinationURL: orgRoot)
+            defer {
+                try? fm.removeItem(at: orgRoot)
+                try? fm.removeItem(at: gitRoot)
+                try? fm.removeItem(at: ignoredDir)
+                try? fm.removeItem(at: symlinkRoot)
+            }
+
+            // Protected roots must be refused
+            try expect(OrganizerSafety.validateRoot(URL(fileURLWithPath: "/System")) != nil, "/System should be refused")
+            try expect(OrganizerSafety.validateRoot(home) != nil, "Home root itself should be refused")
+            try expect(OrganizerSafety.validateRoot(home.appendingPathComponent("Library")) != nil, "~/Library should be refused")
+            try expect(OrganizerSafety.validateRoot(home.appendingPathComponent("Applications")) != nil, "~/Applications should be refused")
+            try expect(OrganizerSafety.validateRoot(gitRoot) != nil, "Git repository root should be refused")
+            try expect(OrganizerSafety.validateRoot(symlinkRoot) != nil, "Symlink root should be refused")
+            try expect(OrganizerSafety.validateRoot(ignoredDir, ignoreList: [ignoredDir.path]) != nil, "Ignored root should be refused")
+            try expect(OrganizerSafety.validateRoot(orgRoot) == nil, "Normal folder should be allowed")
+
+            // Populate realistic messy folder
+            let shot = orgRoot.appendingPathComponent("Screenshot 2026-12-20 at 10.00.00.png")
+            let dmg = orgRoot.appendingPathComponent("Purr-1.9.0.dmg")
+            let zip = orgRoot.appendingPathComponent("backup.zip")
+            let pdfOrig = orgRoot.appendingPathComponent("invoice.pdf")
+            let pdfDup = orgRoot.appendingPathComponent("invoice-copy.pdf")
+            let code = orgRoot.appendingPathComponent("helper.swift")
+            let unknown = orgRoot.appendingPathComponent("mystery.xyz")
+            let ignoredFile = orgRoot.appendingPathComponent("keep-me.pdf")
+            let symFile = orgRoot.appendingPathComponent("sym.pdf")
+            let nestedProject = orgRoot.appendingPathComponent("my-project", isDirectory: true)
+
+            try Data("png-bytes".utf8).write(to: shot)
+            try Data("dmg-bytes".utf8).write(to: dmg)
+            try Data("zip-bytes".utf8).write(to: zip)
+            let identicalPDF = Data("IDENTICAL-INVOICE-PAYLOAD-12345".utf8)
+            try identicalPDF.write(to: pdfOrig)
+            try identicalPDF.write(to: pdfDup)
+            try Data("let x = 1".utf8).write(to: code)
+            try Data("unknown-bytes".utf8).write(to: unknown)
+            try Data("ignored-bytes".utf8).write(to: ignoredFile)
+            try fm.createSymbolicLink(at: symFile, withDestinationURL: pdfOrig)
+            try fm.createDirectory(at: nestedProject.appendingPathComponent(".git", isDirectory: true), withIntermediateDirectories: true)
+            try Data("readme".utf8).write(to: nestedProject.appendingPathComponent("README.md"))
+
+            // Make pdfOrig older so it reliably wins as primary copy over pdfDup
+            let olderDate = Date(timeIntervalSince1970: 1_760_000_000)
+            let newerDate = Date(timeIntervalSince1970: 1_765_000_000)
+            try fm.setAttributes([.modificationDate: olderDate], ofItemAtPath: pdfOrig.path)
+            try fm.setAttributes([.modificationDate: newerDate], ofItemAtPath: pdfDup.path)
+            try fm.setAttributes([.modificationDate: olderDate], ofItemAtPath: shot.path)
+            try fm.setAttributes([.modificationDate: olderDate], ofItemAtPath: dmg.path)
+            try fm.setAttributes([.modificationDate: olderDate], ofItemAtPath: zip.path)
+            try fm.setAttributes([.modificationDate: olderDate], ofItemAtPath: code.path)
+            try fm.setAttributes([.modificationDate: olderDate], ofItemAtPath: unknown.path)
+
+            guard let snapshot = OrganizerScanner.scan(
+                root: orgRoot,
+                includeSubfolders: true,
+                ignoreList: [ignoredFile.path],
+                progress: { _ in },
+                cancelled: { false }
+            ) else {
+                throw TestFailure.failed("OrganizerScanner returned nil")
+            }
+
+            try expect(snapshot.items.count == 7, "expected 7 eligible files, got \(snapshot.items.count): \(snapshot.items.map(\.name))")
+            try expect(snapshot.duplicateGroupCount == 1, "expected 1 exact duplicate group, got \(snapshot.duplicateGroupCount)")
+            try expect(snapshot.skipped.count >= 3, "expected skipped entries for ignored file, symlink, and git project")
+            try expect(!snapshot.items.contains { $0.name == "README.md" }, "nested Git project file should never be scanned")
+            try expect(!snapshot.items.contains { $0.name == "keep-me.pdf" }, "ignored file should be skipped")
+            try expect(!snapshot.items.contains { $0.name == "sym.pdf" }, "symlink should be skipped")
+
+            // Strategy 1: Smart Tidy (leaves unknown in place, isolates duplicate)
+            let tidyPlan = OrganizerOfflinePlanner.buildPlan(from: snapshot, options: OfflineRuleOptions(strategy: .tidyDownloads, groupByYearMonth: false, isolateDuplicates: true, leaveRecentToday: false, leaveUnknownInPlace: true, includeSubfolders: true))
+            let tidyByName = Dictionary(uniqueKeysWithValues: tidyPlan.operations.map { ($0.originalName, $0) })
+            try expect(tidyByName["Screenshot 2026-12-20 at 10.00.00.png"]?.targetFolderRelative == "Screenshots", "screenshot misclassified")
+            try expect(tidyByName["Purr-1.9.0.dmg"]?.targetFolderRelative == "Installers", "installer misclassified")
+            try expect(tidyByName["backup.zip"]?.targetFolderRelative == "Archives", "archive misclassified")
+            try expect(tidyByName["invoice.pdf"]?.targetFolderRelative == "Documents", "primary pdf misclassified")
+            try expect(tidyByName["invoice-copy.pdf"]?.targetFolderRelative == "Duplicates", "duplicate pdf not isolated")
+            try expect(tidyByName["helper.swift"]?.targetFolderRelative == "Code & Data", "code file misclassified")
+            try expect(tidyByName["mystery.xyz"] == nil, "unknown file should stay in place when leaveUnknownInPlace=true")
+
+            // Strategy 2: Exact Duplicates Only
+            let dupPlan = OrganizerOfflinePlanner.buildPlan(from: snapshot, options: OfflineRuleOptions(strategy: .duplicatesOnly))
+            try expect(dupPlan.operations.count == 1 && dupPlan.operations[0].originalName == "invoice-copy.pdf", "duplicatesOnly should propose only invoice-copy.pdf")
+
+            // Strategy 3: By Date (YYYY/YYYY-MM)
+            let datePlan = OrganizerOfflinePlanner.buildPlan(from: snapshot, options: OfflineRuleOptions(strategy: .byDate, isolateDuplicates: false))
+            try expect(datePlan.operations.count == 7, "byDate should cover all 7 files")
+            try expect(datePlan.operations.allSatisfy { $0.targetFolderRelative.contains("/") }, "byDate should produce YYYY/YYYY-MM folders")
+
+            // Dutch localization check
+            let priorLang = L10n.languageCode
+            defer { L10n.languageCode = priorLang }
+            L10n.languageCode = "nl"
+            try expect(L("Folder Organizer") == "Mapordening", "Dutch Folder Organizer mismatch: \(L("Folder Organizer"))")
+            try expect(L("AI Assistant") == "AI-assistent", "Dutch AI Assistant mismatch")
+            try expect(L("Offline Rules") == "Offline regels", "Dutch Offline Rules mismatch")
+
+            return "root protection, scanner, SHA-256 duplicates, strategies and Dutch strings verified"
+        }
+
+        runner.test("Organizer apply re-validates fingerprints, avoids overwrites, persists Undo journal and reverts cleanly") {
+            let fm = FileManager.default
+            let root = home.appendingPathComponent("org-apply-undo-test", isDirectory: true)
+            let historyFile = home.appendingPathComponent("org-undo-store-test.json")
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            defer {
+                try? fm.removeItem(at: root)
+                try? fm.removeItem(at: historyFile)
+            }
+
+            let dmg = root.appendingPathComponent("App.dmg")
+            let doc = root.appendingPathComponent("notes.pdf")
+            let mutated = root.appendingPathComponent("mutated.zip")
+            try Data("dmg".utf8).write(to: dmg)
+            try Data("pdf".utf8).write(to: doc)
+            try Data("zip-v1".utf8).write(to: mutated)
+
+            guard let snapshot = OrganizerScanner.scan(root: root, includeSubfolders: false, ignoreList: [], progress: { _ in }, cancelled: { false }) else {
+                throw TestFailure.failed("scan returned nil")
+            }
+            let plan = OrganizerOfflinePlanner.buildPlan(from: snapshot, options: OfflineRuleOptions(strategy: .tidyDownloads))
+            try expect(plan.operations.count == 3, "expected 3 planned moves, got \(plan.operations.count)")
+
+            // Mutate mutated.zip on disk after planning -> Executor MUST skip it safely!
+            try Data("zip-v2-changed-size".utf8).write(to: mutated)
+
+            let applied = OrganizerExecutor.apply(operations: plan.operations, rootURL: root, sourceLabel: "Offline · Smart Tidy")
+            try expect(applied.outcome.successCount == 2, "expected 2 moves succeeded, got \(applied.outcome.successCount)")
+            try expect(applied.outcome.skippedCount == 1, "expected 1 skipped mutated file, got \(applied.outcome.skippedCount)")
+            try expect(fm.fileExists(atPath: root.appendingPathComponent("Installers/App.dmg").path), "App.dmg not moved")
+            try expect(fm.fileExists(atPath: root.appendingPathComponent("Documents/notes.pdf").path), "notes.pdf not moved")
+            try expect(fm.fileExists(atPath: mutated.path), "mutated.zip should stay untouched")
+            guard let batch = applied.batch else { throw TestFailure.failed("expected recorded OrganizerBatch") }
+            try expect(batch.createdDirectories.count == 2, "expected 2 created directories recorded")
+
+            // Persist and reload via OrganizerUndoStore
+            try MainActor.assumeIsolated {
+                let store = OrganizerUndoStore(fileURL: historyFile)
+                store.record(batch)
+                let reloaded = OrganizerUndoStore(fileURL: historyFile)
+                try expect(reloaded.batches.count == 1 && reloaded.batches[0].id == batch.id, "OrganizerUndoStore round-trip failed")
+            }
+
+            // Drop a Finder .DS_Store inside Installers/ (should still be removed on undo)
+            // and drop a real user file inside Documents/ (Documents/ must be preserved on undo!)
+            try Data("ds".utf8).write(to: root.appendingPathComponent("Installers/.DS_Store"))
+            let userAdded = root.appendingPathComponent("Documents/user-added.txt")
+            try Data("keep".utf8).write(to: userAdded)
+
+            // Undo batch
+            let undone = OrganizerExecutor.undo(batch: batch)
+            try expect(undone.fullyUndone && undone.outcome.successCount == 2, "expected full undo of 2 files")
+            try expect(fm.fileExists(atPath: dmg.path) && fm.fileExists(atPath: doc.path), "files were not restored to original paths")
+            try expect(!fm.fileExists(atPath: root.appendingPathComponent("Installers").path), "Installers folder (only .DS_Store) should be cleaned up on Undo")
+            try expect(fm.fileExists(atPath: userAdded.path), "Documents/user-added.txt must be preserved on Undo")
+
+            // Conflict protection on Undo: if original path is occupied, Undo must NOT overwrite it
+            let applied2 = OrganizerExecutor.apply(operations: [plan.operations.first(where: { $0.originalName == "App.dmg" })!], rootURL: root, sourceLabel: "Test")
+            guard let batch2 = applied2.batch else { throw TestFailure.failed("second apply failed") }
+            try Data("new-occupant".utf8).write(to: dmg)
+            let undoConflict = OrganizerExecutor.undo(batch: batch2)
+            try expect(!undoConflict.fullyUndone && undoConflict.outcome.successCount == 0, "Undo must skip when original path is occupied")
+            try expect((try? String(contentsOf: dmg, encoding: .utf8)) == "new-occupant", "Undo overwrote occupant file!")
+            return "fingerprint check, Undo persistence, empty/non-empty dir cleanup and conflict safety verified"
+        }
+
+        runner.test("AI Organizer client, DeepSeek deepseek-flash / Ollama mocks, metadata-only manifest and validator") {
+            let fm = FileManager.default
+            let root = home.appendingPathComponent("org-ai-test", isDirectory: true)
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: root) }
+
+            let f1 = root.appendingPathComponent("acme_2026_03.pdf")
+            let f2 = root.appendingPathComponent("vacation_photo.jpg")
+            let f3 = root.appendingPathComponent("random.txt")
+            let secretBody = "SUPER_SECRET_BODY_DO_NOT_UPLOAD_987654"
+            try Data(secretBody.utf8).write(to: f1)
+            try Data("jpg-bytes".utf8).write(to: f2)
+            try Data("txt-bytes".utf8).write(to: f3)
+
+            // Defaults & Keychain memory isolation
+            try MainActor.assumeIsolated {
+                let s = AppSettings(memoryDefaults: [:])
+                try expect(!s.aiOrganizerEnabled, "AI Organizer must default OFF")
+                try expect(!s.aiAllowRenames, "AI renames must default OFF")
+                try expect(s.aiProviderPreset == .deepseek && s.aiModel == "deepseek-flash", "DeepSeek preset defaults mismatch")
+            }
+            AIKeychainStore.clearAllKeys()
+            try expect(!AIKeychainStore.hasKey(for: .deepseek), "Keychain should start empty")
+            try expect(AIKeychainStore.saveKey("sk-test-1234", for: .deepseek), "Keychain save failed")
+            try expect(AIKeychainStore.loadKey(for: .deepseek) == "sk-test-1234", "Keychain load mismatch")
+            AIKeychainStore.deleteKey(for: .deepseek)
+            try expect(!AIKeychainStore.hasKey(for: .deepseek), "Keychain delete failed")
+
+            // Transport security: remote HTTP refused, local HTTP & remote HTTPS allowed
+            let insecureRemote = AIConfiguration(preset: .deepseek, baseURL: "http://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-x")
+            try expect(!insecureRemote.isTransportAllowed && !insecureRemote.isLocalEndpoint, "Remote HTTP must be rejected")
+            let secureDeepSeek = AIConfiguration(preset: .deepseek, baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-x")
+            try expect(secureDeepSeek.isTransportAllowed && !secureDeepSeek.isLocalEndpoint, "DeepSeek HTTPS should be valid")
+            try expect(secureDeepSeek.chatCompletionsURL()?.absoluteString == "https://api.deepseek.com/chat/completions", "DeepSeek URL normalization failed")
+            let localOllama = AIConfiguration(preset: .ollama, baseURL: "http://127.0.0.1:11434/v1", model: "qwen3:8b", apiKey: nil)
+            try expect(localOllama.isTransportAllowed && localOllama.isLocalEndpoint, "Local Ollama HTTP should be valid")
+
+            // Metadata-only manifest check: zero file contents and zero home path leaked
+            guard let snapshot = OrganizerScanner.scan(root: root, includeSubfolders: false, ignoreList: [], progress: { _ in }, cancelled: { false }) else {
+                throw TestFailure.failed("scan returned nil")
+            }
+            let preview = OrganizerAIPlanner.buildPayloadPreview(snapshot: snapshot, configuration: secureDeepSeek, allowRenames: false)
+            try expect(!preview.manifestJSON.contains(secretBody), "File contents leaked into AI manifest!")
+            try expect(!preview.manifestJSON.contains(home.path), "Home directory path leaked into AI manifest!")
+            try expect(preview.itemCount == 3, "expected 3 manifest items")
+
+            // Strict validator: blocks traversal, absolute path, hidden folder, unknown ID, duplicate ID, unauthorized rename, extension swap
+            let hostileJSON = """
+            {
+              "summary": "Grouped files",
+              "operations": [
+                { "id": 1, "targetFolder": "Finance/2026 Invoices", "newName": "Acme-March.exe", "reason": "March invoice", "confidence": "high" },
+                { "id": 1, "targetFolder": "DuplicateID", "reason": "Dup", "confidence": "high" },
+                { "id": 2, "targetFolder": "../EscapeOutsideRoot", "reason": "Traversal", "confidence": "high" },
+                { "id": 3, "targetFolder": "/tmp/absolute", "reason": "Absolute", "confidence": "high" },
+                { "id": 9999, "targetFolder": "Ghost", "reason": "Hallucinated ID", "confidence": "low" }
+              ]
+            }
+            """
+            let planNoRename = try OrganizerAIPlanner.validateAndBuildPlan(
+                jsonText: hostileJSON,
+                snapshot: snapshot,
+                allowRenames: false,
+                sourceLabel: "AI · deepseek-flash"
+            )
+            try expect(planNoRename.operations.count == 1, "expected exactly 1 safe operation, got \(planNoRename.operations.count)")
+            try expect(planNoRename.operations[0].targetFolderRelative == "Finance/2026 Invoices", "target folder wrong")
+            try expect(planNoRename.operations[0].targetName == "acme_2026_03.pdf", "rename should be ignored when allowRenames=false")
+            try expect(planNoRename.rejectedAICount == 4, "expected 4 rejected unsafe suggestions, got \(planNoRename.rejectedAICount)")
+
+            // With allowRenames=true, extension swap (.exe) must preserve original .pdf extension!
+            let planWithRename = try OrganizerAIPlanner.validateAndBuildPlan(
+                jsonText: hostileJSON,
+                snapshot: snapshot,
+                allowRenames: true,
+                sourceLabel: "AI · deepseek-flash"
+            )
+            try expect(planWithRename.operations[0].targetName == "Acme-March.pdf", "extension swap should preserve .pdf, got \(planWithRename.operations[0].targetName)")
+
+            // Mocked end-to-end DeepSeek response (including <think> block + markdown fence) & Ollama fallback
+            let mockConfig = URLSessionConfiguration.ephemeral
+            mockConfig.protocolClasses = [MockAIProtocol.self]
+            let mockSession = URLSession(configuration: mockConfig)
+
+            let deepSeekReply = """
+            {"model":"deepseek-flash","usage":{"prompt_tokens":120,"completion_tokens":45},"choices":[{"message":{"content":"<think>reasoning</think>\\n```json\\n{\\"summary\\":\\"Sorted by topic\\",\\"operations\\":[{\\"id\\":1,\\"targetFolder\\":\\"Finance\\",\\"reason\\":\\"Invoice PDF\\",\\"confidence\\":\\"high\\"}]}\\n```"}}]}
+            """
+            MockAIProtocol.handler = { req in
+                let response = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                return (response, Data(deepSeekReply.utf8))
+            }
+            let generatedPlan: OrganizerPlan = try runAsyncThrowing {
+                try await OrganizerAIPlanner.generatePlan(snapshot: snapshot, configuration: secureDeepSeek, allowRenames: false, ignoreList: [], session: mockSession)
+            }
+            try expect(generatedPlan.isAIGenerated && generatedPlan.operations.count == 1 && generatedPlan.operations[0].targetFolderRelative == "Finance", "DeepSeek mocked plan failed")
+            try expect(generatedPlan.promptTokens == 120 && generatedPlan.completionTokens == 45, "token usage parsing failed")
+
+            // Ollama fallback: first request with response_format returns 400 -> auto-retry without response_format succeeds
+            var ollamaCalls = 0
+            MockAIProtocol.handler = { req in
+                ollamaCalls += 1
+                if ollamaCalls == 1 {
+                    let resp = HTTPURLResponse(url: req.url!, statusCode: 400, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                    return (resp, Data("{\"error\":{\"message\":\"response_format is not supported\"}}".utf8))
+                }
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                let body = "{\"model\":\"qwen3:8b\",\"choices\":[{\"message\":{\"content\":\"{\\\"summary\\\":\\\"Local plan\\\",\\\"operations\\\":[{\\\"id\\\":2,\\\"targetFolder\\\":\\\"Photos\\\",\\\"reason\\\":\\\"JPEG photo\\\",\\\"confidence\\\":\\\"high\\\"}]}\"}}]}"
+                return (resp, Data(body.utf8))
+            }
+            let ollamaPlan: OrganizerPlan = try runAsyncThrowing {
+                try await OrganizerAIPlanner.generatePlan(snapshot: snapshot, configuration: localOllama, allowRenames: false, ignoreList: [], session: mockSession)
+            }
+            try expect(ollamaCalls == 2 && ollamaPlan.operations.count == 1 && ollamaPlan.operations[0].targetFolderRelative == "Photos", "Ollama response_format retry failed")
+
+            // Ollama /api/tags model discovery
+            MockAIProtocol.handler = { req in
+                if req.url!.path.hasSuffix("/api/tags") {
+                    let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                    return (resp, Data("{\"models\":[{\"name\":\"qwen3:8b\"},{\"name\":\"llama3.2:latest\"}]}".utf8))
+                }
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
+                return (resp, Data())
+            }
+            let localModels: [String] = try runAsyncThrowing {
+                try await AIClient.fetchAvailableModels(configuration: localOllama, session: mockSession)
+            }
+            try expect(localModels == ["llama3.2:latest", "qwen3:8b"], "Ollama /api/tags listing failed: \(localModels)")
+
+            MockAIProtocol.handler = nil
+            return "defaults, Keychain isolation, metadata-only manifest, validator and DeepSeek/Ollama mocks verified"
+        }
     }
 
     private static func awaitSelfUpdaterStage(feed: UpdateFeed, bundleID: String) throws -> StagedUpdate {
@@ -3224,6 +3610,39 @@ func runAsync<T>(_ operation: @escaping () async -> T) -> T {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
     return box.value!
+}
+
+final class MockAIProtocol: URLProtocol {
+    nonisolated(unsafe) static var handler: ((URLRequest) -> (HTTPURLResponse, Data))?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let handler = MockAIProtocol.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return
+        }
+        let (response, data) = handler(request)
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+func runAsyncThrowing<T>(_ operation: @escaping () async throws -> T) throws -> T {
+    let semaphore = DispatchSemaphore(value: 0)
+    let box = AsyncBox<Result<T, Error>>()
+    Task {
+        do {
+            box.value = .success(try await operation())
+        } catch {
+            box.value = .failure(error)
+        }
+        semaphore.signal()
+    }
+    while semaphore.wait(timeout: .now() + 0.02) == .timedOut {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    return try box.value!.get()
 }
 
 func runOnMainActor<T>(_ operation: @escaping @MainActor () async -> T) -> T {
