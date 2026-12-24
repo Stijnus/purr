@@ -196,10 +196,11 @@ struct SidebarView: View {
         VStack(spacing: 8) {
             Divider().overlay(Color.white.opacity(0.10))
             HStack(spacing: 7) {
-                Image(systemName: "lock.shield.fill")
+                let cloudAI = app.settings.aiOrganizerEnabled && !app.settings.aiConfiguration.isLocalEndpoint
+                Image(systemName: cloudAI ? "sparkles" : "lock.shield.fill")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Palette.accentBright)
-                Text(L("Local only"))
+                Text(cloudAI ? L("Local + opt-in AI") : L("Local only"))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.62))
                 Spacer()
@@ -240,6 +241,7 @@ struct SidebarView: View {
         case .extensions: return app.extensions.isScanning
         case .loginItems: return app.loginItems.isScanning
         case .security: return app.security.isReading
+        case .organizer: return app.organizer.isScanning || app.organizer.isPlanningAI
         default: return false
         }
     }
@@ -272,6 +274,9 @@ struct SidebarView: View {
             return app.health.activeAlerts.isEmpty ? nil : "\(app.health.activeAlerts.count)"
         case .security:
             let count = app.security.snapshot?.attentionCount ?? 0
+            return count > 0 ? "\(count)" : nil
+        case .organizer:
+            let count = app.organizer.plan?.operations.count ?? 0
             return count > 0 ? "\(count)" : nil
         case .power, .permanentDelete:
             return nil
@@ -424,6 +429,8 @@ struct ModuleDetailView: View {
                 LoginItemsView(model: app.loginItems)
             case .privacy:
                 PrivacyView(model: app.privacy)
+            case .organizer:
+                OrganizerView(model: app.organizer)
             case .permanentDelete:
                 PermanentDeleteView(model: app.permanentDelete)
             }
@@ -506,6 +513,7 @@ struct HelpView: View {
                     helpSection(icon: "menubar.rectangle", title: L("The menu bar popover offers Scan, Speed Up & Optimize, Quit Selected Apps, Eject All and live readings. Background mode keeps Purr available after the window closes; Open at Login uses the supported macOS login-item API."))
                     helpSection(icon: "gearshape.2", title: L("System settings that macOS does not let apps change are opened in System Settings or in the browser. Purr explains the limitation instead of pretending to change them."))
                     helpSection(icon: "arrow.triangle.2.circlepath", title: L("App Updater only reads the update feed each app publishes. It never downloads or runs an installer; App Store and Apple apps open their supported update pages."))
+                    helpSection(icon: "folder.badge.gearshape", title: L("Folder Organizer previews every file move before changing disk and records each batch for one-click Undo. Offline rules run locally; optional AI structuring (DeepSeek or local Ollama) is off by default and sends file metadata only, never file contents."))
                     HStack(alignment: .top, spacing: 12) {
                         IconTile(symbol: "keyboard", tint: Palette.violet, size: 30)
                         VStack(alignment: .leading, spacing: 5) {
