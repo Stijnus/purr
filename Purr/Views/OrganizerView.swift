@@ -11,6 +11,8 @@ struct OrganizerView: View {
     @State private var isHoveringDropZone = false
     @State private var showClearUndoHistory = false
     @State private var showRejectedDetails = false
+    @State private var showAIRunDetails = false
+    @State private var aiDetailsTab: Int = 0
     @State private var expandedBatchIDs: Set<UUID> = []
 
     init(model: OrganizerModel) {
@@ -73,11 +75,19 @@ struct OrganizerView: View {
             }
         }
         .sheet(item: $model.pendingAIPayload) { preview in
-            AIPayloadReviewSheet(preview: preview) {
-                model.executeAIPlan(preview: preview)
-            } onCancel: {
-                model.pendingAIPayload = nil
-            }
+            AIPayloadReviewSheet(
+                preview: preview,
+                aiEnabled: app.settings.aiOrganizerEnabled,
+                onToggleExcludeSensitive: { exclude in
+                    model.rebuildPendingAIPayload(excludeSensitive: exclude)
+                },
+                onSend: {
+                    model.executeAIPlan(preview: preview)
+                },
+                onCancel: {
+                    model.pendingAIPayload = nil
+                }
+            )
         }
         .sheet(item: $model.pendingApplyConfirmation) { request in
             ConfirmationSheet(request: request) {
@@ -180,7 +190,7 @@ struct OrganizerView: View {
         let active = model.mode == target
         return Button {
             model.mode = target
-            if target == .offline, model.snapshot != nil, model.plan?.isAIGenerated != false {
+            if target == .offline, model.snapshot != nil, model.offlinePlan == nil {
                 model.regenerateOfflinePlan()
             }
         } label: {
@@ -398,9 +408,18 @@ struct OrganizerView: View {
                     if snapshot.duplicateGroupCount > 0 {
                         Pill(
                             text: snapshot.duplicateGroupCount == 1
-                                ? L("1 duplicate group")
-                                : L("%d duplicate groups", snapshot.duplicateGroupCount),
+                                ? L("1 exact duplicate group")
+                                : L("%d exact duplicate groups", snapshot.duplicateGroupCount),
                             icon: "doc.on.doc",
+                            tint: Palette.amber
+                        )
+                    }
+                    if snapshot.repeatedDownloadGroupCount > 0 {
+                        Pill(
+                            text: snapshot.repeatedDownloadGroupCount == 1
+                                ? L("1 repeated download group")
+                                : L("%d repeated download groups", snapshot.repeatedDownloadGroupCount),
+                            icon: "arrow.triangle.2.circlepath.doc.on.clipboard",
                             tint: Palette.amber
                         )
                     }
@@ -558,93 +577,352 @@ struct OrganizerView: View {
                                 tint: config.isLocalEndpoint ? Palette.green : Palette.violet
                             )
                         }
-                        Text(config.isLocalEndpoint
-                             ? L("Runs locally on your Mac. Metadata only — never reads file contents.")
-                             : L("Metadata only (names, sizes, dates) — never file contents. You will inspect the exact JSON before sending."))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    SettingsLink {
-                        Label(L("AI Settings"), systemImage: "gearshape")
-                    }
-                    .simultaneousGesture(TapGesture().onEnded {
-                        app.requestedSettingsTab = .ai
-                    })
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                Text(config.isLocalEndpoint
+                     ? L("Runs locally on your Mac (%@). Metadata JSON only — nothing leaves this Mac.", config.endpointHost)
+                     : L("Sends a read-only JSON list of filenames, sizes and dates to %@ — never file contents. You review the exact JSON first.", config.endpointHost))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            SettingsLink {
+                Label(L("AI Settings"), systemImage: "gearshape")
+            }
+            .simultaneousGesture(TapGesture().onEnded {
+                app.requestedSettingsTab = .ai
+            })
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+
+        HStack(spacing: 8) {
+            TextField(L("Optional instructions (e.g. Group invoices by year, keep installers separate)"), text: $model.aiGoalOverride)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11.5))
+
+            Button {
+                model.inspectAIPayload()
+            } label: {
+                Label(L("Inspect Payload…"), systemImage: "doc.text.magnifyingglass")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .disabled(model.snapshot == nil || model.isBusy)
+
+            if model.isPlanningAI {
+                Button {
+                    model.cancelAIPlan()
+                } label: {
+                    Label(L("Cancel"), systemImage: "stop.fill")
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.coral)
+                .controlSize(.regular)
+            } else {
+                Button {
+                    model.requestAIPlan()
+                } label: {
+                    Label(L("Generate AI Plan"), systemImage: "sparkles")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.violet)
+                .controlSize(.regular)
+                .disabled(model.snapshot == nil || (model.snapshot?.items.isEmpty ?? true) || model.isBusy)
+            }
+        }
 
-                HStack(spacing: 8) {
-                    TextField(L("Optional instructions (e.g. Group invoices by year, keep installers separate)"), text: $model.aiGoalOverride)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11.5))
+        HStack(spacing: 14) {
+            Toggle(L("Isolate duplicates & repeated downloads"), isOn: $model.aiIsolateDuplicates)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
 
-                    Toggle(L("Allow renames"), isOn: Binding(
-                        get: { app.settings.aiAllowRenames },
-                        set: { app.settings.aiAllowRenames = $0 }
-                    ))
+            Toggle(L("Allow renames"), isOn: Binding(
+                get: { app.settings.aiAllowRenames },
+                set: { app.settings.aiAllowRenames = $0 }
+            ))
+            .toggleStyle(.checkbox)
+            .font(.system(size: 11.5))
+
+            if !config.isLocalEndpoint {
+                Toggle(L("Exclude sensitive filenames (keys, .env, credentials)"), isOn: $model.aiExcludeSensitiveFiles)
                     .toggleStyle(.checkbox)
                     .font(.system(size: 11.5))
-                    .fixedSize()
+            }
+            Spacer()
+            Text(config.endpointURLDisplay)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
 
-                    Button {
-                        model.inspectAIPayload()
-                    } label: {
-                        Label(L("Inspect Payload…"), systemImage: "doc.text.magnifyingglass")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .disabled(model.snapshot == nil || model.isBusy)
+        if let trace = model.aiRunTrace {
+            aiLiveActivityPanel(trace)
+        }
 
-                    if model.isPlanningAI {
-                        Button {
-                            model.cancelAIPlan()
-                        } label: {
-                            Label(L("Cancel"), systemImage: "stop.fill")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Palette.coral)
-                        .controlSize(.regular)
-                    } else {
-                        Button {
-                            model.requestAIPlan()
-                        } label: {
-                            Label(L("Generate AI Plan"), systemImage: "sparkles")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Palette.violet)
-                        .controlSize(.regular)
-                        .disabled(model.snapshot == nil || (model.snapshot?.items.isEmpty ?? true) || model.isBusy)
+        if let aiError = model.aiErrorMessage {
+            BannerView(
+                icon: "exclamationmark.triangle.fill",
+                title: L("AI plan unavailable"),
+                message: aiError,
+                tint: Palette.amber,
+                actionTitle: L("Use Offline Rules"),
+                action: {
+                    model.mode = .offline
+                    if model.offlinePlan == nil {
+                        model.regenerateOfflinePlan()
                     }
                 }
-
-                if model.isPlanningAI {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(model.phase.isEmpty ? L("Generating structure plan…") : model.phase)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.top, 2)
-                }
-
-                if let aiError = model.aiErrorMessage {
-                    BannerView(
-                        icon: "exclamationmark.triangle.fill",
-                        title: L("AI plan unavailable"),
-                        message: aiError,
-                        tint: Palette.amber,
-                        actionTitle: L("Use Offline Rules"),
-                        action: {
-                            model.mode = .offline
-                            model.regenerateOfflinePlan()
-                        }
-                    )
-                }
+            )
+        }
             }
         }
         .card(padding: 15, radius: 15)
+    }
+
+    // MARK: - Live AI Activity & Transparency Panel
+
+    private func aiLiveActivityPanel(_ trace: OrganizerAIRunTrace) -> some View {
+        TimelineView(.periodic(from: .now, by: trace.isActive ? 0.5 : 3600)) { context in
+            let elapsed = trace.elapsed(at: context.date)
+            let isExpanded = trace.isActive || showAIRunDetails
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    if trace.isActive {
+                        ProgressView().controlSize(.small)
+                    } else if trace.errorMessage != nil {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.amberText(scheme))
+                    } else if trace.cancelled {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.green)
+                    }
+
+                    Text(aiTraceHeadline(trace, elapsed: elapsed))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer()
+
+                    if let status = trace.httpStatus {
+                        Pill(
+                            text: trace.isStreaming ? L("HTTP %d · Live", status) : "HTTP \(status)",
+                            tint: (200..<300).contains(status) ? Palette.green : Palette.coral
+                        )
+                    }
+
+                    Text(Fmt.duration(elapsed))
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+
+                    if !trace.isActive {
+                        Button(showAIRunDetails ? L("Hide Details") : L("Show Activity & JSON")) {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                showAIRunDetails.toggle()
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+
+                // 4-step live pipeline indicator
+                HStack(spacing: 6) {
+                    ForEach([OrganizerAIStage.preparing, .connecting, .streaming, .validating], id: \.rawValue) { stage in
+                        let done = trace.stage.rawValue > stage.rawValue || trace.stage == .finished
+                        let current = trace.isActive && trace.stage == stage
+                        HStack(spacing: 4) {
+                            Image(systemName: done ? "checkmark.circle.fill" : (current ? "circle.dotted.circle" : "circle"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(done ? Palette.green : (current ? Palette.violet : Color.secondary.opacity(0.45)))
+                            Text(stage.title)
+                                .font(.system(size: 10.5, weight: current ? .semibold : .medium))
+                                .foregroundStyle(done || current ? Color.primary : Color.secondary)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            Capsule().fill(
+                                current
+                                    ? Palette.violet.opacity(scheme == .dark ? 0.18 : 0.11)
+                                    : (done ? Palette.green.opacity(scheme == .dark ? 0.12 : 0.08) : Color.primary.opacity(0.04))
+                            )
+                        )
+                        if stage != .validating {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    Spacer()
+                }
+
+                // Live streaming counters & drafted folder chips
+                if trace.isActive && (trace.detectedOperations > 0 || trace.receivedCharacters > 0 || trace.reasoningCharacters > 0) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            if trace.detectedOperations > 0 {
+                                Pill(
+                                    text: L("%d moves drafted", trace.detectedOperations),
+                                    icon: "arrow.right.doc.on.clipboard",
+                                    tint: Palette.violet
+                                )
+                            }
+                            if trace.receivedCharacters > 0 {
+                                Pill(
+                                    text: L("%@ received", Fmt.bytes(Int64(trace.receivedCharacters))),
+                                    icon: "arrow.down.circle",
+                                    tint: Palette.blue
+                                )
+                            }
+                            if trace.reasoningCharacters > 0 {
+                                Pill(
+                                    text: L("Reasoning: %d chars", trace.reasoningCharacters),
+                                    icon: "brain",
+                                    tint: Palette.cyan
+                                )
+                            }
+                            if trace.excludedSensitiveCount > 0 {
+                                Pill(
+                                    text: L("%d sensitive kept local", trace.excludedSensitiveCount),
+                                    icon: "lock.shield",
+                                    tint: Palette.green
+                                )
+                            }
+                        }
+
+                        if !trace.detectedFolders.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 5) {
+                                    Text(L("Drafted folders:"))
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                    ForEach(trace.detectedFolders, id: \.self) { folder in
+                                        HStack(spacing: 3) {
+                                            Image(systemName: "folder.fill")
+                                                .font(.system(size: 9))
+                                                .foregroundStyle(Palette.violet)
+                                            Text(folder)
+                                                .font(.system(size: 10, weight: .medium))
+                                        }
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if isExpanded {
+                    if !trace.isActive {
+                        Picker("", selection: $aiDetailsTab) {
+                            Text(L("Activity Log")).tag(0)
+                            Text(L("Sent JSON")).tag(1)
+                            if trace.rawResponseText != nil {
+                                Text(L("AI Reply JSON")).tag(2)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 360)
+                    }
+
+                    if trace.isActive || aiDetailsTab == 0 {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(trace.log) { entry in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text(String(format: "%4.1fs", entry.offsetSeconds))
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(.tertiary)
+                                        .frame(width: 38, alignment: .trailing)
+                                    Text(entry.message)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(entry.isWarning ? Palette.amberText(scheme) : .secondary)
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .padding(9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
+                        )
+                    } else if aiDetailsTab == 1 {
+                        aiCodeBlock(text: trace.sentManifestJSON, label: L("Exact metadata JSON sent to %@", trace.endpointHost))
+                    } else if let raw = trace.rawResponseText {
+                        aiCodeBlock(text: raw, label: L("Structured JSON returned by %@", trace.modelUsed ?? trace.modelRequested))
+                    }
+                }
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.primary.opacity(scheme == .dark ? 0.04 : 0.025))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(
+                                trace.isActive ? Palette.violet.opacity(0.32) : Palette.stroke(scheme),
+                                lineWidth: 1
+                            )
+                    )
+            )
+        }
+    }
+
+    private func aiTraceHeadline(_ trace: OrganizerAIRunTrace, elapsed: TimeInterval) -> String {
+        if trace.isActive {
+            return model.phase.isEmpty ? L("Generating structure plan…") : model.phase
+        }
+        if let err = trace.errorMessage {
+            return L("AI request failed: %@", err)
+        }
+        if trace.cancelled {
+            return L("AI request cancelled after %@", Fmt.duration(elapsed))
+        }
+        let used = trace.modelUsed ?? trace.modelRequested
+        return L("%@ finished — %d moves validated (%d blocked)", used, trace.acceptedCount, trace.rejectedCount)
+    }
+
+    private func aiCodeBlock(text: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(label)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(L("Copy JSON")) {
+                    FileSafety.copyPath(text)
+                    model.toast(L("Copied"))
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.mini)
+            }
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 10, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(8)
+            }
+            .frame(maxHeight: 190)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
+            )
+        }
     }
 
     // MARK: - Plan Summary, Selection Bar & Grouped Diff Preview
@@ -660,6 +938,18 @@ struct OrganizerView: View {
         }
         if let prompt = plan.promptTokens, let completion = plan.completionTokens {
             facts.append(SummaryFact(icon: "cpu", label: L("Tokens"), value: "\(prompt + completion)", tint: Palette.cyan))
+        }
+        if let elapsed = plan.elapsedSeconds {
+            facts.append(SummaryFact(icon: "clock", label: L("Duration"), value: Fmt.duration(elapsed), tint: Palette.blue))
+        }
+        if plan.excludedSensitiveCount > 0 {
+            facts.append(SummaryFact(icon: "lock.shield", label: L("Sensitive kept local"), value: "\(plan.excludedSensitiveCount)", tint: Palette.green))
+        }
+        if plan.exactDuplicateCount > 0 {
+            facts.append(SummaryFact(icon: "doc.on.doc", label: L("Exact duplicates"), value: "\(plan.exactDuplicateCount)", tint: Palette.amber))
+        }
+        if plan.repeatedDownloadCount > 0 {
+            facts.append(SummaryFact(icon: "arrow.triangle.2.circlepath.doc.on.clipboard", label: L("Repeated downloads"), value: "\(plan.repeatedDownloadCount)", tint: Palette.amber))
         }
         return SummaryCard(
             label: plan.sourceLabel,
@@ -813,6 +1103,13 @@ struct OrganizerView: View {
                     if op.isRename {
                         Pill(text: L("Renamed"), tint: Palette.amber)
                     }
+                    if let dupNote = op.duplicateNote {
+                        Pill(
+                            text: dupNote,
+                            icon: op.duplicateKind != nil ? "doc.on.doc" : "checkmark.circle",
+                            tint: op.duplicateKind != nil ? Palette.amber : Palette.cyan
+                        )
+                    }
                 }
                 HStack(spacing: 8) {
                     Text(op.reason)
@@ -875,6 +1172,7 @@ struct OrganizerView: View {
         switch source {
         case .offlineRule: return Palette.accent
         case .duplicate: return Palette.amber
+        case .repeatedDuplicate: return Palette.amber
         case .aiHigh: return Palette.violet
         case .aiMedium: return Palette.blue
         case .aiLow: return Palette.amber
@@ -1108,10 +1406,30 @@ struct OrganizerView: View {
 
 struct AIPayloadReviewSheet: View {
     var preview: OrganizerAIPayloadPreview
+    var aiEnabled: Bool
+    var onToggleExcludeSensitive: (Bool) -> Void
     var onSend: () -> Void
     var onCancel: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var copied = false
+    @State private var payloadTab: Int = 0
+
+    private var sendValidationError: String? {
+        if !aiEnabled { return AIClientError.disabled.localizedDescription }
+        if preview.itemCount == 0 {
+            return L("No eligible files remain in this payload. Disable the sensitive-file filter or use Offline Rules.")
+        }
+        do {
+            try AIClient.validate(preview.configuration)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private var activeJSONText: String {
+        payloadTab == 0 ? preview.manifestJSON : preview.fullRequestJSON
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1127,19 +1445,97 @@ struct AIPayloadReviewSheet: View {
                          : L("Review metadata before sending to %@", preview.configuration.endpointHost))
                         .font(.system(size: 18, weight: .bold, design: .rounded))
                     Text(preview.configuration.isLocalEndpoint
-                         ? L("This request stays on your Mac (%@). Review the exact JSON manifest below.", preview.configuration.endpointHost)
-                         : L("Only file names, extensions, sizes and dates are included — zero bytes of file content. Your home path is omitted."))
+                         ? L("This request stays on your Mac (%@). Review the exact JSON below.", preview.configuration.endpointHost)
+                         : L("Sent only to the AI endpoint you configured — never to Purr's developers. Zero bytes of file content and no Home path."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            HStack(spacing: 10) {
+            // Plain-language "Why is Purr sending JSON & where does it go?" box
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "questionmark.circle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Palette.accent)
+                    Text(L("Why is Purr sending a JSON file?"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                Text(L("The AI model cannot see your Mac's filesystem. Purr sends only this read-only JSON catalog of file names, extensions, sizes and dates so the AI can propose a clean folder layout. Every suggested move is then checked locally by Purr's safety validator before you decide whether to apply it."))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Text(L("Destination:"))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text("POST \(preview.endpointURL)")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Palette.green)
+                    Text(preview.configuration.isLocalEndpoint
+                         ? L("Local loopback only · HTTP redirects blocked · API key not required")
+                         : L("HTTPS TLS 1.2+ · HTTP redirects blocked · Keychain API key sent only in Authorization header"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Palette.accent.opacity(scheme == .dark ? 0.08 : 0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Palette.accent.opacity(0.22), lineWidth: 1)
+                    )
+            )
+
+            HStack(spacing: 8) {
                 Pill(text: preview.configuration.displaySummary, icon: preview.configuration.preset.symbol, tint: Palette.violet)
                 Pill(text: Fmt.items(preview.itemCount), icon: "doc", tint: Palette.blue)
                 Pill(text: Fmt.bytes(Int64(preview.estimatedBytes)), icon: "arrow.up.circle", tint: Palette.accent)
                 Pill(text: L("0 bytes of content"), icon: "lock.shield", tint: Palette.green)
+                let flaggedDups = preview.exactDuplicateCount + preview.repeatedDownloadCount
+                if flaggedDups > 0 {
+                    Pill(text: L("%d duplicates flagged", flaggedDups), icon: "doc.on.doc", tint: Palette.amber)
+                }
+            }
+
+            if !preview.configuration.isLocalEndpoint {
+                VStack(alignment: .leading, spacing: 5) {
+                    Toggle(
+                        L("Automatically exclude sensitive filenames (keys, .env, certificates, credentials)"),
+                        isOn: Binding(
+                            get: { preview.excludeSensitiveFiles },
+                            set: { onToggleExcludeSensitive($0) }
+                        )
+                    )
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11.5, weight: .medium))
+
+                    if preview.excludedSensitiveCount > 0 {
+                        let sample = preview.excludedSensitiveNames.prefix(5).joined(separator: ", ")
+                        let extra = preview.excludedSensitiveCount > 5 ? " (+\(preview.excludedSensitiveCount - 5))" : ""
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Palette.green)
+                            Text(L("Kept off the cloud (%d): %@%@", preview.excludedSensitiveCount, sample, extra))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
             }
 
             if preview.omittedItemCount > 0 {
@@ -1150,25 +1546,29 @@ struct AIPayloadReviewSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(L("Exact JSON manifest"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                    Picker("", selection: $payloadTab) {
+                        Text(L("File Metadata JSON")).tag(0)
+                        Text(L("Full HTTP Request Body")).tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 320)
                     Spacer()
                     Button(copied ? L("Copied") : L("Copy JSON")) {
-                        FileSafety.copyPath(preview.manifestJSON)
+                        FileSafety.copyPath(activeJSONText)
                         copied = true
                     }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
                 }
                 ScrollView {
-                    Text(preview.manifestJSON)
+                    Text(activeJSONText)
                         .font(.system(size: 10.5, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                         .padding(10)
                 }
-                .frame(minHeight: 200, maxHeight: 290)
+                .frame(minHeight: 190, maxHeight: 270)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
@@ -1177,6 +1577,18 @@ struct AIPayloadReviewSheet: View {
                                 .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
                         )
                 )
+            }
+
+            if let validationError = sendValidationError {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.amberText(scheme))
+                    Text(validationError)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.amberText(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Divider()
@@ -1194,9 +1606,10 @@ struct AIPayloadReviewSheet: View {
                 .buttonStyle(.borderedProminent)
                 .tint(preview.configuration.isLocalEndpoint ? Palette.accent : Palette.violet)
                 .keyboardShortcut(.defaultAction)
+                .disabled(sendValidationError != nil)
             }
         }
         .padding(22)
-        .frame(width: 620)
+        .frame(width: 660)
     }
 }

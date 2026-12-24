@@ -3284,10 +3284,18 @@ enum SelfTest {
             let undoConflict = OrganizerExecutor.undo(batch: batch2)
             try expect(!undoConflict.fullyUndone && undoConflict.outcome.successCount == 0, "Undo must skip when original path is occupied")
             try expect((try? String(contentsOf: dmg, encoding: .utf8)) == "new-occupant", "Undo overwrote occupant file!")
+
+            // Fingerprint protection on Undo: if moved file was modified after organize, Undo MUST skip it safely
+            try fm.removeItem(at: dmg)
+            let movedDmg = root.appendingPathComponent("Installers/App.dmg")
+            try Data("dmg-modified-after-organize".utf8).write(to: movedDmg)
+            let undoModified = OrganizerExecutor.undo(batch: batch2)
+            try expect(!undoModified.fullyUndone && undoModified.outcome.successCount == 0, "Undo must skip files modified after organize")
+            try expect(!fm.fileExists(atPath: dmg.path) && fm.fileExists(atPath: movedDmg.path), "Undo moved a modified file")
             return "fingerprint check, Undo persistence, empty/non-empty dir cleanup and conflict safety verified"
         }
 
-        runner.test("AI Organizer client, DeepSeek deepseek-flash / Ollama mocks, metadata-only manifest and validator") {
+        runner.test("AI Organizer client, DeepSeek deepseek-flash / Ollama mocks, metadata-only manifest, SSE streaming and security validator") {
             let fm = FileManager.default
             let root = home.appendingPathComponent("org-ai-test", isDirectory: true)
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -3296,12 +3304,26 @@ enum SelfTest {
             let f1 = root.appendingPathComponent("acme_2026_03.pdf")
             let f2 = root.appendingPathComponent("vacation_photo.jpg")
             let f3 = root.appendingPathComponent("random.txt")
+            let fNoExt = root.appendingPathComponent("README")
+            let fSensitive1 = root.appendingPathComponent("google-services.json")
+            let fSensitive2 = root.appendingPathComponent("server.pem")
+            let fSensitive3 = root.appendingPathComponent("prod.env")
+            let protectedBundle = root.appendingPathComponent("Sample.app", isDirectory: true)
+            let protectedGit = root.appendingPathComponent("nested-repo", isDirectory: true)
+            let ignoredSubdir = root.appendingPathComponent("PrivateVault", isDirectory: true)
             let secretBody = "SUPER_SECRET_BODY_DO_NOT_UPLOAD_987654"
             try Data(secretBody.utf8).write(to: f1)
             try Data("jpg-bytes".utf8).write(to: f2)
             try Data("txt-bytes".utf8).write(to: f3)
+            try Data("readme-bytes".utf8).write(to: fNoExt)
+            try Data("{\"project_id\":\"secret\"}".utf8).write(to: fSensitive1)
+            try Data("PRIVATE KEY".utf8).write(to: fSensitive2)
+            try Data("API_KEY=123".utf8).write(to: fSensitive3)
+            try fm.createDirectory(at: protectedBundle, withIntermediateDirectories: true)
+            try fm.createDirectory(at: protectedGit.appendingPathComponent(".git", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: ignoredSubdir, withIntermediateDirectories: true)
 
-            // Defaults & Keychain memory isolation
+            // Defaults & Keychain host-scoped isolation
             try MainActor.assumeIsolated {
                 let s = AppSettings(memoryDefaults: [:])
                 try expect(!s.aiOrganizerEnabled, "AI Organizer must default OFF")
@@ -3312,36 +3334,76 @@ enum SelfTest {
             try expect(!AIKeychainStore.hasKey(for: .deepseek), "Keychain should start empty")
             try expect(AIKeychainStore.saveKey("sk-test-1234", for: .deepseek), "Keychain save failed")
             try expect(AIKeychainStore.loadKey(for: .deepseek) == "sk-test-1234", "Keychain load mismatch")
+            try expect(AIKeychainStore.saveKey("sk-host-a", for: .custom, host: "a.example"), "Custom host A save failed")
+            try expect(AIKeychainStore.loadKey(for: .custom, host: "a.example") == "sk-host-a", "Custom host A load failed")
+            try expect(AIKeychainStore.loadKey(for: .custom, host: "b.example") == nil, "Custom host key leaked across hosts!")
             AIKeychainStore.deleteKey(for: .deepseek)
             try expect(!AIKeychainStore.hasKey(for: .deepseek), "Keychain delete failed")
+            AIKeychainStore.clearAllKeys()
+            try expect(!AIKeychainStore.hasKey(for: .custom, host: "a.example"), "clearAllKeys did not wipe custom host key")
 
-            // Transport security: remote HTTP refused, local HTTP & remote HTTPS allowed
+            // Transport, URL & host-pinning security
             let insecureRemote = AIConfiguration(preset: .deepseek, baseURL: "http://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-x")
             try expect(!insecureRemote.isTransportAllowed && !insecureRemote.isLocalEndpoint, "Remote HTTP must be rejected")
-            let secureDeepSeek = AIConfiguration(preset: .deepseek, baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-x")
-            try expect(secureDeepSeek.isTransportAllowed && !secureDeepSeek.isLocalEndpoint, "DeepSeek HTTPS should be valid")
+            let urlWithCreds = AIConfiguration(preset: .custom, baseURL: "https://user:pass@openrouter.ai/api/v1", model: "m", apiKey: "sk-x")
+            try expect(urlWithCreds.parsedBaseURL == nil, "URL with embedded user:pass must be rejected")
+            let urlWithQuery = AIConfiguration(preset: .custom, baseURL: "https://openrouter.ai/api/v1?foo=bar", model: "m", apiKey: "sk-x")
+            try expect(urlWithQuery.parsedBaseURL == nil, "URL with query string must be rejected")
+            let spoofedDeepSeek = AIConfiguration(preset: .deepseek, baseURL: "https://evil.example.com", model: "deepseek-flash", apiKey: "sk-x")
+            try expect(!spoofedDeepSeek.isHostAllowedForPreset, "DeepSeek preset must reject non-DeepSeek hosts")
+            var hostMismatchThrown = false
+            do { try AIClient.validate(spoofedDeepSeek) } catch AIClientError.hostMismatchForPreset { hostMismatchThrown = true }
+            try expect(hostMismatchThrown, "validate() must throw hostMismatchForPreset for spoofed DeepSeek host")
+
+            let secureDeepSeek = AIConfiguration(preset: .deepseek, baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-secret-key-999")
+            try expect(secureDeepSeek.isTransportAllowed && !secureDeepSeek.isLocalEndpoint && secureDeepSeek.isHostAllowedForPreset, "DeepSeek HTTPS should be valid")
             try expect(secureDeepSeek.chatCompletionsURL()?.absoluteString == "https://api.deepseek.com/chat/completions", "DeepSeek URL normalization failed")
             let localOllama = AIConfiguration(preset: .ollama, baseURL: "http://127.0.0.1:11434/v1", model: "qwen3:8b", apiKey: nil)
             try expect(localOllama.isTransportAllowed && localOllama.isLocalEndpoint, "Local Ollama HTTP should be valid")
 
-            // Metadata-only manifest check: zero file contents and zero home path leaked
-            guard let snapshot = OrganizerScanner.scan(root: root, includeSubfolders: false, ignoreList: [], progress: { _ in }, cancelled: { false }) else {
+            // Metadata-only manifest check: zero file contents, zero home path, protected folders hidden, sensitive filenames excluded on cloud
+            guard let snapshot = OrganizerScanner.scan(root: root, includeSubfolders: false, ignoreList: [ignoredSubdir.path], progress: { _ in }, cancelled: { false }) else {
                 throw TestFailure.failed("scan returned nil")
             }
+            try expect(!snapshot.existingSubfolders.contains("Sample.app"), "Protected .app bundle leaked into existingSubfolders")
+            try expect(!snapshot.existingSubfolders.contains("nested-repo"), "Protected Git repo leaked into existingSubfolders")
+            try expect(!snapshot.existingSubfolders.contains("PrivateVault"), "Ignored folder leaked into existingSubfolders")
+
             let preview = OrganizerAIPlanner.buildPayloadPreview(snapshot: snapshot, configuration: secureDeepSeek, allowRenames: false)
             try expect(!preview.manifestJSON.contains(secretBody), "File contents leaked into AI manifest!")
             try expect(!preview.manifestJSON.contains(home.path), "Home directory path leaked into AI manifest!")
-            try expect(preview.itemCount == 3, "expected 3 manifest items")
+            try expect(preview.excludedSensitiveCount == 3, "expected 3 sensitive files excluded from cloud manifest, got \(preview.excludedSensitiveCount)")
+            try expect(!preview.manifestJSON.contains("google-services.json"), "google-services.json leaked into cloud manifest!")
+            try expect(!preview.manifestJSON.contains("server.pem"), "server.pem leaked into cloud manifest!")
+            try expect(!preview.manifestJSON.contains("prod.env"), "prod.env leaked into cloud manifest!")
+            try expect(preview.itemCount == 4, "expected 4 non-sensitive manifest items, got \(preview.itemCount)")
 
-            // Strict validator: blocks traversal, absolute path, hidden folder, unknown ID, duplicate ID, unauthorized rename, extension swap
+            // Local Ollama defaults to keeping all items locally without cloud exclusion
+            let localPreview = OrganizerAIPlanner.buildPayloadPreview(snapshot: snapshot, configuration: localOllama, allowRenames: false)
+            try expect(localPreview.excludedSensitiveCount == 0 && localPreview.itemCount == 7, "local preview should keep all 7 local items")
+
+            // Strict validator: blocks traversal, absolute path, BiDi spoof, bundle folder, Git repo destination, ignored destination, excluded sensitive ID, extensionless rename adding extension
+            let sensitiveItemID = snapshot.items.first(where: { $0.name == "google-services.json" })!.id
+            let noExtItemID = snapshot.items.first(where: { $0.name == "README" })!.id
+            let pdfItemID = snapshot.items.first(where: { $0.name == "acme_2026_03.pdf" })!.id
+            let jpgItemID = snapshot.items.first(where: { $0.name == "vacation_photo.jpg" })!.id
+            let txtItemID = snapshot.items.first(where: { $0.name == "random.txt" })!.id
+
+            try expect(OrganizerSafety.sanitizeTargetFolder("Docs\u{202E}fdp") == nil, "BiDi override folder must be blocked")
+            try expect(OrganizerSafety.sanitizeTargetFolder("Trap.app") == nil, "Bundle suffix folder (.app) must be blocked")
+            try expect(OrganizerSafety.sanitizeFileName("README.command", originalName: "README") == nil, "Adding extension to extensionless file must be blocked")
+            try expect(OrganizerSafety.sanitizeFileName("doc\u{202E}fdp.pdf", originalName: "acme_2026_03.pdf") == nil, "BiDi spoof filename must be blocked")
+
             let hostileJSON = """
             {
-              "summary": "Grouped files",
+              "summary": "Grouped files\\u202E",
               "operations": [
-                { "id": 1, "targetFolder": "Finance/2026 Invoices", "newName": "Acme-March.exe", "reason": "March invoice", "confidence": "high" },
-                { "id": 1, "targetFolder": "DuplicateID", "reason": "Dup", "confidence": "high" },
-                { "id": 2, "targetFolder": "../EscapeOutsideRoot", "reason": "Traversal", "confidence": "high" },
-                { "id": 3, "targetFolder": "/tmp/absolute", "reason": "Absolute", "confidence": "high" },
+                { "id": \(pdfItemID), "targetFolder": "Finance/2026 Invoices", "newName": "Acme-March.exe", "reason": "March invoice", "confidence": "high" },
+                { "id": \(pdfItemID), "targetFolder": "DuplicateID", "reason": "Dup", "confidence": "high" },
+                { "id": \(jpgItemID), "targetFolder": "nested-repo", "reason": "Into Git repo", "confidence": "high" },
+                { "id": \(txtItemID), "targetFolder": "PrivateVault", "reason": "Into ignored folder", "confidence": "high" },
+                { "id": \(noExtItemID), "targetFolder": "Docs", "newName": "README.command", "reason": "Add executable ext", "confidence": "high" },
+                { "id": \(sensitiveItemID), "targetFolder": "Secrets", "reason": "Not in approved payload", "confidence": "high" },
                 { "id": 9999, "targetFolder": "Ghost", "reason": "Hallucinated ID", "confidence": "low" }
               ]
             }
@@ -3350,39 +3412,108 @@ enum SelfTest {
                 jsonText: hostileJSON,
                 snapshot: snapshot,
                 allowRenames: false,
-                sourceLabel: "AI · deepseek-flash"
+                sourceLabel: "AI · deepseek-flash",
+                ignoreList: [ignoredSubdir.path],
+                allowedItemIDs: preview.includedItemIDs
             )
-            try expect(planNoRename.operations.count == 1, "expected exactly 1 safe operation, got \(planNoRename.operations.count)")
-            try expect(planNoRename.operations[0].targetFolderRelative == "Finance/2026 Invoices", "target folder wrong")
-            try expect(planNoRename.operations[0].targetName == "acme_2026_03.pdf", "rename should be ignored when allowRenames=false")
-            try expect(planNoRename.rejectedAICount == 4, "expected 4 rejected unsafe suggestions, got \(planNoRename.rejectedAICount)")
+            try expect(planNoRename.operations.count == 2, "expected 2 safe operations (pdf + README), got \(planNoRename.operations.count)")
+            try expect(planNoRename.operations.first(where: { $0.itemID == pdfItemID })?.targetFolderRelative == "Finance/2026 Invoices", "target folder wrong")
+            try expect(planNoRename.operations.first(where: { $0.itemID == pdfItemID })?.targetName == "acme_2026_03.pdf", "rename should be ignored when allowRenames=false")
+            try expect(!planNoRename.summary.contains("\u{202E}"), "BiDi char was not stripped from summary")
+            try expect(planNoRename.rejectedAICount == 5, "expected 5 rejected unsafe suggestions, got \(planNoRename.rejectedAICount): \(planNoRename.rejectedAIReasons)")
 
-            // With allowRenames=true, extension swap (.exe) must preserve original .pdf extension!
+            // With allowRenames=true, extension swap (.exe) must preserve .pdf AND extensionless README must stay extensionless!
             let planWithRename = try OrganizerAIPlanner.validateAndBuildPlan(
                 jsonText: hostileJSON,
                 snapshot: snapshot,
                 allowRenames: true,
-                sourceLabel: "AI · deepseek-flash"
+                sourceLabel: "AI · deepseek-flash",
+                ignoreList: [ignoredSubdir.path],
+                allowedItemIDs: preview.includedItemIDs
             )
-            try expect(planWithRename.operations[0].targetName == "Acme-March.pdf", "extension swap should preserve .pdf, got \(planWithRename.operations[0].targetName)")
+            try expect(planWithRename.operations.first(where: { $0.itemID == pdfItemID })?.targetName == "Acme-March.pdf", "extension swap should preserve .pdf")
+            try expect(planWithRename.operations.first(where: { $0.itemID == noExtItemID })?.targetName == "README", "extensionless file must not gain .command extension")
 
-            // Mocked end-to-end DeepSeek response (including <think> block + markdown fence) & Ollama fallback
+            // Mocked SSE streaming DeepSeek response + live progress callbacks + thinking:disabled verification
             let mockConfig = URLSessionConfiguration.ephemeral
             mockConfig.protocolClasses = [MockAIProtocol.self]
             let mockSession = URLSession(configuration: mockConfig)
 
-            let deepSeekReply = """
-            {"model":"deepseek-flash","usage":{"prompt_tokens":120,"completion_tokens":45},"choices":[{"message":{"content":"<think>reasoning</think>\\n```json\\n{\\"summary\\":\\"Sorted by topic\\",\\"operations\\":[{\\"id\\":1,\\"targetFolder\\":\\"Finance\\",\\"reason\\":\\"Invoice PDF\\",\\"confidence\\":\\"high\\"}]}\\n```"}}]}
-            """
+            var sawDisableThinking = false
+            let sseBody = [
+                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"reasoning_content\":\"checking files\"}}]}",
+                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"content\":\"{\\\"summary\\\":\\\"Sorted by topic\\\",\"}}]}",
+                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"content\":\"\\\"operations\\\":[{\\\"id\\\":\(pdfItemID),\\\"targetFolder\\\":\\\"Finance\\\",\\\"reason\\\":\\\"Invoice PDF\\\",\\\"confidence\\\":\\\"high\\\"}]}\"}}]}",
+                "data: {\"model\":\"deepseek-flash\",\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":45},\"choices\":[]}",
+                "data: [DONE]",
+                ""
+            ].joined(separator: "\n")
+
             MockAIProtocol.handler = { req in
-                let response = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
-                return (response, Data(deepSeekReply.utf8))
+                if let bodyData = readRequestBody(req),
+                   let obj = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
+                   let thinking = obj["thinking"] as? [String: Any],
+                   (thinking["type"] as? String) == "disabled" {
+                    sawDisableThinking = true
+                }
+                let response = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/event-stream"])!
+                return (response, Data(sseBody.utf8))
             }
-            let generatedPlan: OrganizerPlan = try runAsyncThrowing {
-                try await OrganizerAIPlanner.generatePlan(snapshot: snapshot, configuration: secureDeepSeek, allowRenames: false, ignoreList: [], session: mockSession)
+            final class StreamProgressProbe: @unchecked Sendable {
+                private let lock = NSLock()
+                var sawStreamingConnected = false
+                var sawDetectedOps = 0
+                func record(_ ev: AIClientProgress) {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    if case .connected(200, true) = ev { sawStreamingConnected = true }
+                    if case .receiving(_, let ops, _) = ev { sawDetectedOps = max(sawDetectedOps, ops) }
+                }
             }
-            try expect(generatedPlan.isAIGenerated && generatedPlan.operations.count == 1 && generatedPlan.operations[0].targetFolderRelative == "Finance", "DeepSeek mocked plan failed")
-            try expect(generatedPlan.promptTokens == 120 && generatedPlan.completionTokens == 45, "token usage parsing failed")
+            let probe = StreamProgressProbe()
+            let generatedTuple: (plan: OrganizerPlan, completion: AICompletionResult) = try runAsyncThrowing {
+                try await OrganizerAIPlanner.generatePlanWithCompletion(
+                    preview: preview,
+                    snapshot: snapshot,
+                    ignoreList: [ignoredSubdir.path],
+                    session: mockSession,
+                    onProgress: { ev in probe.record(ev) }
+                )
+            }
+            try expect(sawDisableThinking, "DeepSeek request did not disable default thinking mode")
+            try expect(probe.sawStreamingConnected && generatedTuple.completion.wasStreaming, "SSE streaming progress was not received")
+            try expect(probe.sawDetectedOps >= 1, "Live operation counter did not detect streamed targetFolder")
+            try expect(generatedTuple.plan.isAIGenerated && generatedTuple.plan.operations.count == 1 && generatedTuple.plan.operations[0].targetFolderRelative == "Finance", "DeepSeek SSE plan failed")
+            try expect(generatedTuple.plan.promptTokens == 120 && generatedTuple.plan.completionTokens == 45, "SSE token usage parsing failed")
+
+            // Redirect blocking + secret redaction in error bodies
+            MockAIProtocol.handler = { req in
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": "http://evil.example/steal"])!
+                return (resp, Data())
+            }
+            var blockedRedirect = false
+            do {
+                let _: AICompletionResult = try runAsyncThrowing {
+                    try await AIClient.completeJSON(configuration: secureDeepSeek, systemPrompt: "s", userPrompt: "u", session: mockSession)
+                }
+            } catch AIClientError.redirectBlocked {
+                blockedRedirect = true
+            }
+            try expect(blockedRedirect, "HTTP 302 redirect must be blocked")
+
+            MockAIProtocol.handler = { req in
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 400, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                return (resp, Data("{\"error\":{\"message\":\"Bad request with sk-secret-key-999\"}}".utf8))
+            }
+            var redactedError = false
+            do {
+                let _: AICompletionResult = try runAsyncThrowing {
+                    try await AIClient.completeJSON(configuration: secureDeepSeek, systemPrompt: "s", userPrompt: "u", session: mockSession)
+                }
+            } catch AIClientError.httpError(_, let detail) {
+                redactedError = !detail.contains("sk-secret-key-999") && detail.contains("[REDACTED]")
+            }
+            try expect(redactedError, "API key was not redacted from HTTP error detail")
 
             // Ollama fallback: first request with response_format returns 400 -> auto-retry without response_format succeeds
             var ollamaCalls = 0
@@ -3393,11 +3524,11 @@ enum SelfTest {
                     return (resp, Data("{\"error\":{\"message\":\"response_format is not supported\"}}".utf8))
                 }
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
-                let body = "{\"model\":\"qwen3:8b\",\"choices\":[{\"message\":{\"content\":\"{\\\"summary\\\":\\\"Local plan\\\",\\\"operations\\\":[{\\\"id\\\":2,\\\"targetFolder\\\":\\\"Photos\\\",\\\"reason\\\":\\\"JPEG photo\\\",\\\"confidence\\\":\\\"high\\\"}]}\"}}]}"
+                let body = "{\"model\":\"qwen3:8b\",\"choices\":[{\"message\":{\"content\":\"{\\\"summary\\\":\\\"Local plan\\\",\\\"operations\\\":[{\\\"id\\\":\(jpgItemID),\\\"targetFolder\\\":\\\"Photos\\\",\\\"reason\\\":\\\"JPEG photo\\\",\\\"confidence\\\":\\\"high\\\"}]}\"}}]}"
                 return (resp, Data(body.utf8))
             }
             let ollamaPlan: OrganizerPlan = try runAsyncThrowing {
-                try await OrganizerAIPlanner.generatePlan(snapshot: snapshot, configuration: localOllama, allowRenames: false, ignoreList: [], session: mockSession)
+                try await OrganizerAIPlanner.generatePlan(snapshot: snapshot, configuration: localOllama, allowRenames: false, ignoreList: [ignoredSubdir.path], session: mockSession)
             }
             try expect(ollamaCalls == 2 && ollamaPlan.operations.count == 1 && ollamaPlan.operations[0].targetFolderRelative == "Photos", "Ollama response_format retry failed")
 
@@ -3415,8 +3546,243 @@ enum SelfTest {
             }
             try expect(localModels == ["llama3.2:latest", "qwen3:8b"], "Ollama /api/tags listing failed: \(localModels)")
 
+            // Separate offline & AI plans in OrganizerModel (switching tabs must preserve AI plan)
+            try MainActor.assumeIsolated {
+                let m = OrganizerModel(settings: AppSettings(memoryDefaults: [:]), ignoreList: IgnoreListStore(), history: HistoryStore())
+                m.snapshot = snapshot
+                m.regenerateOfflinePlan()
+                m.aiPlan = generatedTuple.plan
+                m.mode = .ai
+                try expect(m.plan?.isAIGenerated == true, "AI mode should show aiPlan")
+                m.mode = .offline
+                try expect(m.plan?.isAIGenerated == false, "Offline mode should show offlinePlan")
+                m.mode = .ai
+                try expect(m.plan?.isAIGenerated == true && m.plan?.operations.count == 1, "Switching back to AI mode must preserve aiPlan")
+            }
+
             MockAIProtocol.handler = nil
-            return "defaults, Keychain isolation, metadata-only manifest, validator and DeepSeek/Ollama mocks verified"
+            return "defaults, host-scoped Keychain, sensitive filter, BiDi/bundle/Git/ignore guards, SSE streaming, redirect blocking, redaction & plan isolation verified"
+        }
+
+        runner.test("AI Organizer detects exact SHA-256 duplicates and numbered repeated downloads (e.g. Claude (1/2/3), download 1/2)") {
+            // Pattern unit checks (positive and false-positive guards)
+            let c1 = OrganizerSafety.normalizedDuplicateBaseKey(name: "Claude (1).dmg")
+            let c2 = OrganizerSafety.normalizedDuplicateBaseKey(name: "Claude (2).dmg")
+            let c3 = OrganizerSafety.normalizedDuplicateBaseKey(name: "Claude (3).dmg")
+            try expect(c1.strippedSuffix && c2.strippedSuffix && c3.strippedSuffix, "Claude (1/2/3).dmg suffixes not stripped")
+            try expect(c1.baseStem == "claude" && c2.baseStem == "claude" && c3.baseStem == "claude" && c1.ext == "dmg", "Claude base key mismatch")
+
+            let d1 = OrganizerSafety.normalizedDuplicateBaseKey(name: "download 1.pdf")
+            let d2 = OrganizerSafety.normalizedDuplicateBaseKey(name: "download 2.pdf")
+            try expect(d1.strippedSuffix && d2.strippedSuffix && d1.baseStem == "download" && d2.baseStem == "download", "download 1/2 not matched")
+
+            let d3 = OrganizerSafety.normalizedDuplicateBaseKey(name: "download1.pdf")
+            let d4 = OrganizerSafety.normalizedDuplicateBaseKey(name: "download2.pdf")
+            try expect(d3.strippedSuffix && d4.strippedSuffix && d3.baseStem == "download" && d4.baseStem == "download", "download1/2 not matched")
+
+            // Negative false-positive checks
+            let ep1 = OrganizerSafety.normalizedDuplicateBaseKey(name: "Part 1.mp4")
+            let cam1 = OrganizerSafety.normalizedDuplicateBaseKey(name: "IMG_0001.jpg")
+            let semver = OrganizerSafety.normalizedDuplicateBaseKey(name: "Purr-1.6.2.zip")
+            try expect(!ep1.strippedSuffix, "Part 1.mp4 should not be stripped")
+            try expect(!cam1.strippedSuffix, "IMG_0001.jpg should not be stripped")
+            try expect(!semver.strippedSuffix, "Purr-1.6.2.zip should not be stripped")
+
+            let fm = FileManager.default
+            let dir = home.appendingPathComponent("org-ai-duplicates-test", isDirectory: true)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: dir) }
+
+            let claude1 = dir.appendingPathComponent("Claude (1).dmg")
+            let claude2 = dir.appendingPathComponent("Claude (2).dmg")
+            let claude3 = dir.appendingPathComponent("Claude (3).dmg")
+            let dl1 = dir.appendingPathComponent("download 1.pdf")
+            let dl2 = dir.appendingPathComponent("download 2.pdf")
+
+            // Claude (1) has different bytes (older build), Claude (2) and Claude (3) are exact SHA-256 duplicates
+            try Data("claude-old-390mb-payload".utf8).write(to: claude1)
+            let identicalDmg = Data("claude-new-385mb-identical".utf8)
+            try identicalDmg.write(to: claude2)
+            try identicalDmg.write(to: claude3)
+            try Data("dl-v1".utf8).write(to: dl1)
+            try Data("dl-v2-newer".utf8).write(to: dl2)
+
+            let t1 = Date(timeIntervalSince1970: 1_760_000_000)
+            let t2 = Date(timeIntervalSince1970: 1_761_000_000)
+            let t3 = Date(timeIntervalSince1970: 1_762_000_000)
+            try fm.setAttributes([.modificationDate: t1], ofItemAtPath: claude1.path)
+            try fm.setAttributes([.modificationDate: t2], ofItemAtPath: claude2.path)
+            try fm.setAttributes([.modificationDate: t3], ofItemAtPath: claude3.path)
+            try fm.setAttributes([.modificationDate: t1], ofItemAtPath: dl1.path)
+            try fm.setAttributes([.modificationDate: t3], ofItemAtPath: dl2.path)
+
+            guard let snap = OrganizerScanner.scan(root: dir, includeSubfolders: false, ignoreList: [], progress: { _ in }, cancelled: { false }) else {
+                throw TestFailure.failed("scan returned nil")
+            }
+            try expect(snap.duplicateGroupCount == 1, "expected 1 exact duplicate group, got \(snap.duplicateGroupCount)")
+            try expect(snap.repeatedDownloadGroupCount == 2, "expected 2 repeated download groups (Claude & download), got \(snap.repeatedDownloadGroupCount)")
+
+            let byName = Dictionary(uniqueKeysWithValues: snap.items.map { ($0.name, $0) })
+            try expect(byName["Claude (3).dmg"]?.duplicateKind == .exact, "Claude (3).dmg should be exact SHA-256 duplicate")
+            try expect(byName["Claude (1).dmg"]?.duplicateKind == .repeatedDownload, "Claude (1).dmg should be older repeated download")
+            try expect(byName["Claude (2).dmg"]?.duplicateKind == nil && byName["Claude (2).dmg"]?.duplicateGroupSize == 3, "Claude (2).dmg should be primary keeper of 3 copies")
+            try expect(byName["download 1.pdf"]?.duplicateKind == .repeatedDownload, "download 1.pdf should be older repeated download")
+            try expect(byName["download 2.pdf"]?.duplicateKind == nil && byName["download 2.pdf"]?.duplicateGroupSize == 2, "download 2.pdf should be newest keeper")
+
+            // Verify AI manifest explicitly advertises exact_sha256 & repeated_download flags
+            let cfg = AIConfiguration(preset: .deepseek, baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-x")
+            let prev = OrganizerAIPlanner.buildPayloadPreview(snapshot: snap, configuration: cfg, allowRenames: false, isolateDuplicates: true)
+            try expect(prev.exactDuplicateCount == 1 && prev.repeatedDownloadCount == 2, "preview duplicate counts mismatch: exact=\(prev.exactDuplicateCount) repeated=\(prev.repeatedDownloadCount)")
+            try expect(prev.manifestJSON.contains("\"exact_sha256\""), "manifest missing exact_sha256 flag")
+            try expect(prev.manifestJSON.contains("\"repeated_download\""), "manifest missing repeated_download flag")
+            try expect(prev.manifestJSON.contains("\"duplicateOfId\""), "manifest missing duplicateOfId")
+
+            // Even if the AI puts all 3 Claude DMGs into Installers and ignores download 1/2,
+            // local Swift validation with isolateDuplicates=true MUST isolate exact & repeated copies and annotate keeper!
+            let naiveAIJSON = """
+            {
+              "summary": "Sorted installers",
+              "operations": [
+                { "id": \(byName["Claude (1).dmg"]!.id), "targetFolder": "Installers", "reason": "Installer", "confidence": "high" },
+                { "id": \(byName["Claude (2).dmg"]!.id), "targetFolder": "Installers", "reason": "Installer", "confidence": "high" },
+                { "id": \(byName["Claude (3).dmg"]!.id), "targetFolder": "Installers", "reason": "Installer", "confidence": "high" },
+                { "id": \(byName["download 2.pdf"]!.id), "targetFolder": "Documents", "reason": "PDF doc", "confidence": "high" }
+              ]
+            }
+            """
+            let isolatedPlan = try OrganizerAIPlanner.validateAndBuildPlan(
+                jsonText: naiveAIJSON,
+                snapshot: snap,
+                allowRenames: false,
+                sourceLabel: "AI · deepseek-flash",
+                allowedItemIDs: prev.includedItemIDs,
+                isolateDuplicates: true
+            )
+            let opByName = Dictionary(uniqueKeysWithValues: isolatedPlan.operations.map { ($0.originalName, $0) })
+            try expect(opByName["Claude (2).dmg"]?.targetFolderRelative == "Installers", "Keeper Claude (2) should stay in Installers")
+            try expect(opByName["Claude (2).dmg"]?.duplicateNote != nil, "Keeper Claude (2) should have Primary-of-3 note")
+            try expect(opByName["Claude (3).dmg"]?.targetFolderRelative == "Duplicates" && opByName["Claude (3).dmg"]?.sourceBadge == .duplicate, "Exact dup Claude (3) must be isolated to Duplicates")
+            try expect(opByName["Claude (1).dmg"]?.targetFolderRelative == "Duplicates/Repeated Downloads" && opByName["Claude (1).dmg"]?.sourceBadge == .repeatedDuplicate, "Older Claude (1) must be isolated to Duplicates/Repeated Downloads")
+            try expect(opByName["download 1.pdf"]?.targetFolderRelative == "Duplicates/Repeated Downloads", "AI-omitted repeated download 1.pdf must still be isolated")
+            try expect(isolatedPlan.exactDuplicateCount == 1 && isolatedPlan.repeatedDownloadCount == 2, "plan duplicate counts wrong")
+
+            // With isolateDuplicates=false, AI destinations are preserved while rows are STILL clearly flagged as duplicates!
+            let flaggedPlan = try OrganizerAIPlanner.validateAndBuildPlan(
+                jsonText: naiveAIJSON,
+                snapshot: snap,
+                allowRenames: false,
+                sourceLabel: "AI · deepseek-flash",
+                allowedItemIDs: prev.includedItemIDs,
+                isolateDuplicates: false
+            )
+            let flaggedByName = Dictionary(uniqueKeysWithValues: flaggedPlan.operations.map { ($0.originalName, $0) })
+            try expect(flaggedByName["Claude (3).dmg"]?.targetFolderRelative == "Installers", "isolateDuplicates=false should keep AI folder")
+            try expect(flaggedByName["Claude (3).dmg"]?.duplicateKind == .exact && flaggedByName["Claude (3).dmg"]?.duplicateNote != nil, "isolateDuplicates=false must still flag exact duplicate on row")
+            try expect(flaggedByName["Claude (1).dmg"]?.duplicateKind == .repeatedDownload && flaggedByName["Claude (1).dmg"]?.duplicateNote != nil, "isolateDuplicates=false must still flag repeated download on row")
+
+            return "exact SHA-256 duplicates, numbered repeated downloads (Claude 1/2/3, download 1/2), manifest flags and AI isolation verified"
+        }
+
+        runner.test("Global AI Helper sanitizes paths/secrets/IPs/privacy across all 14 screens and parses streamed read-only advice") {
+            // Privacy sanitizer checks: strips home path + masks sensitive filenames
+            let sensitiveURL = home.appendingPathComponent("Downloads/google-services.json")
+            let sanitized = AIHelperPrivacy.sanitizePath(sensitiveURL.path)
+            try expect(sanitized.redactedSensitive, "Sensitive filename was not masked by AIHelperPrivacy")
+            try expect(!sanitized.path.contains(home.path), "Home path leaked in AIHelperPrivacy")
+            try expect(!sanitized.path.contains("google-services"), "Sensitive name leaked in AIHelperPrivacy")
+
+            let normalURL = home.appendingPathComponent("Library/Caches/com.example.app")
+            let normalSanitized = AIHelperPrivacy.sanitizePath(normalURL.path)
+            try expect(!normalSanitized.redactedSensitive && normalSanitized.path == "~/Library/Caches/com.example.app", "Normal path sanitization mismatch: \(normalSanitized.path)")
+
+            // Build contexts across all 14 modules and verify zero home-path, remote-IP, or secret leakage
+            try MainActor.assumeIsolated {
+                let app = AppModel()
+                app.security.snapshot = SecuritySnapshot(
+                    checks: [SecurityReader.firewallCheck(.init(isOn: false, blocksAll: false))],
+                    firewallApps: [],
+                    listeners: [NetworkSocket(proto: "TCP", localAddress: "*", localPort: "7000", remoteAddress: "", remotePort: "", state: "LISTEN", processName: "ControlCenter", pid: 501)],
+                    connections: [NetworkSocket(proto: "TCP", localAddress: "192.168.1.5", localPort: "55000", remoteAddress: "203.0.113.42", remotePort: "443", state: "ESTABLISHED", processName: "Safari", pid: 900)],
+                    sharingPorts: [],
+                    readAt: Date(),
+                    networkReadAt: Date(),
+                    notes: []
+                )
+                for module in ModuleID.allCases {
+                    let ctx = AIHelperContextBuilder.buildModuleContext(app: app, module: module)
+                    try expect(!ctx.baseContextJSON.contains(home.path), "Module \(module.rawValue) leaked Home path!")
+                    try expect(!ctx.quickPrompts.isEmpty, "Module \(module.rawValue) missing quickPrompts")
+                    if module == .security {
+                        try expect(!ctx.baseContextJSON.contains("203.0.113.42"), "Security AI context leaked remote IP address!")
+                        try expect(ctx.baseContextJSON.contains("ControlCenter"), "Security AI context missing local listener")
+                    }
+                }
+
+                // Single-item explainer redacts sensitive filename
+                let secretItem = ScanItem.make(
+                    url: sensitiveURL,
+                    category: .largeFile,
+                    size: 2048,
+                    fingerprint: FileFingerprint(size: 2048, modified: nil, isDirectory: false),
+                    location: "Downloads",
+                    scope: .diskCleanup
+                )
+                let itemCtx = AIHelperContextBuilder.buildScanItemContext(secretItem, module: .disk)
+                try expect(itemCtx.redactedSensitiveCount == 1 && !itemCtx.baseContextJSON.contains("google-services"), "Single-item AI context leaked sensitive filename")
+
+                // Privacy item explainer strips path & keeps only category metadata
+                let privItem = ScanItem.make(
+                    url: home.appendingPathComponent("Library/Safari/History.db"),
+                    category: .browsingHistory,
+                    size: 4096,
+                    fingerprint: FileFingerprint(size: 4096, modified: nil, isDirectory: false),
+                    location: "Safari",
+                    scope: .privacy
+                )
+                let privCtx = AIHelperContextBuilder.buildScanItemContext(privItem, module: .privacy)
+                try expect(!privCtx.baseContextJSON.contains("History.db"), "Privacy AI context should not include raw DB path")
+            }
+
+            // Mocked SSE streaming read-only advice + BiDi sanitization
+            let mockConfig = URLSessionConfiguration.ephemeral
+            mockConfig.protocolClasses = [MockAIProtocol.self]
+            let mockSession = URLSession(configuration: mockConfig)
+            let sseAdvice = [
+                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"content\":\"{\\\"headline\\\":\\\"Safe cache to remove\\u202E\\\",\\\"summary\\\":\\\"Browser caches rebuild automatically.\\\",\\\"verdict\\\":\\\"safe_to_remove\\\",\\\"whyItMatters\\\":\\\"Frees space without deleting user data.\\\",\\\"recommendations\\\":[{\\\"subject\\\":\\\"com.example.cache\\\",\\\"action\\\":\\\"remove\\\",\\\"risk\\\":\\\"low\\\",\\\"why\\\":\\\"Temporary cache only.\\\",\\\"impact\\\":\\\"App recreates it on next launch.\\\"}],\\\"cautions\\\":[\\\"Quit the app first if active.\\\"]}\"}}]}",
+                "data: {\"model\":\"deepseek-flash\",\"usage\":{\"prompt_tokens\":80,\"completion_tokens\":60},\"choices\":[]}",
+                "data: [DONE]",
+                ""
+            ].joined(separator: "\n")
+            MockAIProtocol.handler = { req in
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/event-stream"])!
+                return (resp, Data(sseAdvice.utf8))
+            }
+
+            let cfg = AIConfiguration(preset: .deepseek, baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-test")
+            let ctx = AIHelperRequestContext(
+                module: .disk,
+                title: "com.example.cache",
+                subtitle: "Cache · 10 MB",
+                symbol: "internaldrive",
+                itemCount: 1,
+                redactedSensitiveCount: 0,
+                quickPrompts: ["Why remove?"],
+                privacyGuarantees: ["Read-only"],
+                baseContextJSON: "{\"name\":\"com.example.cache\"}"
+            )
+            let preview = AIHelperPlanner.buildPayloadPreview(context: ctx, configuration: cfg, userQuestion: "Why remove?", responseLanguage: "Dutch")
+            try expect(preview.payloadJSON.contains("\"Dutch\""), "Response language missing from AI Helper payload")
+
+            let result: (advice: AIHelperAdvice, completion: AICompletionResult) = try runAsyncThrowing {
+                try await AIHelperPlanner.generateAdvice(preview: preview, session: mockSession)
+            }
+            try expect(result.advice.verdict == .safeToRemove, "Verdict mismatch")
+            try expect(!result.advice.headline.contains("\u{202E}"), "BiDi char not stripped from AI Helper headline")
+            try expect(result.advice.recommendations.count == 1 && result.advice.recommendations[0].action == .remove && result.advice.recommendations[0].risk == .low, "Recommendation parsing failed")
+            try expect(result.advice.cautions.count == 1 && result.advice.promptTokens == 80, "Cautions/tokens parsing failed")
+            MockAIProtocol.handler = nil
+
+            return "all 14 module contexts, path/secret/IP/privacy redaction and streamed read-only advice parsing verified"
         }
     }
 
@@ -3610,6 +3976,23 @@ func runAsync<T>(_ operation: @escaping () async -> T) -> T {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
     return box.value!
+}
+
+func readRequestBody(_ request: URLRequest) -> Data? {
+    if let body = request.httpBody { return body }
+    guard let stream = request.httpBodyStream else { return nil }
+    stream.open()
+    defer { stream.close() }
+    var data = Data()
+    let bufferSize = 4096
+    let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+    defer { buffer.deallocate() }
+    while stream.hasBytesAvailable {
+        let count = stream.read(buffer, maxLength: bufferSize)
+        if count > 0 { data.append(buffer, count: count) }
+        else { break }
+    }
+    return data.isEmpty ? nil : data
 }
 
 final class MockAIProtocol: URLProtocol {

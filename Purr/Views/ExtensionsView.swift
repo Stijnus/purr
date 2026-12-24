@@ -202,6 +202,10 @@ struct ExtensionRow: View {
                 }
             }
             Spacer()
+            ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                AppModel.current?.explainExtensionWithAI(record)
+            }
+            .opacity(hovering ? 1 : 0.55)
             if let action {
                 Button(record.kind == .safari ? L("Open Safari") : L("Review in Browser"), action: action)
                     .buttonStyle(.bordered)
@@ -215,6 +219,12 @@ struct ExtensionRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovering ? tint.opacity(0.35) : Palette.stroke(scheme), lineWidth: 1))
         )
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button(L("Explain with AI")) { AppModel.current?.explainExtensionWithAI(record) }
+            if let action {
+                Button(record.kind == .safari ? L("Open Safari") : L("Review in Browser"), action: action)
+            }
+        }
     }
 
     /// A readable name. System extensions often only report a bundle

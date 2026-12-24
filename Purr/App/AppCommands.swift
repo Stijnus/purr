@@ -66,6 +66,12 @@ struct AppCommands: Commands {
                 .keyboardShortcut("g", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .help) {
+            Button(L("AI Helper…")) {
+                app.showMainWindow()
+                app.openAIHelperForCurrentModule()
+            }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+            Divider()
             Button(L("Help & Safety")) {
                 app.showMainWindow()
                 app.showHelp = true
@@ -82,7 +88,7 @@ extension AppModel {
             return
         }
         if isMainSheetKey {
-            guard !showAbout, !showHelp, drivePrompt == nil, trashedAppPrompt == nil else { return }
+            guard !showAbout, !showHelp, !aiHelper.isPresented, drivePrompt == nil, trashedAppPrompt == nil else { return }
             if selectedModule == .uninstaller, uninstaller.showReview {
                 uninstaller.selectAllReview()
             } else if selectedModule == .uninstaller, uninstaller.showLeftovers {
@@ -111,7 +117,7 @@ extension AppModel {
 
     func deselectAllCurrent() {
         if isMainSheetKey {
-            guard !showAbout, !showHelp, drivePrompt == nil, trashedAppPrompt == nil else { return }
+            guard !showAbout, !showHelp, !aiHelper.isPresented, drivePrompt == nil, trashedAppPrompt == nil else { return }
             if selectedModule == .uninstaller, uninstaller.showReview {
                 uninstaller.deselectAllReview()
             } else if selectedModule == .uninstaller, uninstaller.showLeftovers {

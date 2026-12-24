@@ -391,6 +391,10 @@ struct AppRow: View {
             }
             .frame(width: 78, alignment: .trailing)
             .help(L("App bundle: %@ · Associated files: %@", Fmt.bytes(record.size), Fmt.bytes(record.associationsSize)))
+            ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                AppModel.current?.explainAppWithAI(record)
+            }
+            .opacity(hovering ? 1 : 0.55)
             if record.fingerprint != nil {
                 ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
                     .opacity(hovering ? 1 : 0.55)
@@ -407,6 +411,7 @@ struct AppRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu {
+            Button(L("Explain with AI")) { AppModel.current?.explainAppWithAI(record) }
             if selectable && !record.associations.isEmpty {
                 Button(L("Reset App…"), action: onReset)
             }

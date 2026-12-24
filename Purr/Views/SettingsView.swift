@@ -984,14 +984,14 @@ struct SettingsView: View {
         return VStack(alignment: .leading, spacing: 18) {
             settingsTitle(
                 L("AI Assistant"),
-                L("Strictly opt-in semantic structuring for Folder Organizer. Bring your own DeepSeek key or run privately with local Ollama.")
+                L("Strictly opt-in AI Helper across Purr (read-only explanations) and semantic structuring in Folder Organizer. Bring your own DeepSeek key or run privately with local Ollama.")
             )
 
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
                     settingsToggle(
-                        title: L("Enable AI Folder Organizer"),
-                        subtitle: L("Off by default. Offline Rules always work locally without AI. When enabled, Purr sends only file names, extensions, sizes and dates — never file contents."),
+                        title: L("Enable AI Assistant (Helper & Folder Organizer)"),
+                        subtitle: L("Off by default. Offline Rules and all cleanup/security tools always work locally without AI. When enabled, Purr unlocks both the read-only AI Helper across every screen and AI Folder Structure — sending only sanitized metadata, never file contents."),
                         isOn: $settings.aiOrganizerEnabled
                     )
                     Divider().opacity(0.45)
@@ -1052,14 +1052,37 @@ struct SettingsView: View {
                     Divider().opacity(0.45)
 
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(L("Base URL")).font(.system(size: 11.5, weight: .semibold))
+                        HStack {
+                            Text(L("Base URL")).font(.system(size: 11.5, weight: .semibold))
+                            if let pinned = settings.aiProviderPreset.pinnedHost {
+                                Spacer()
+                                Pill(text: L("Pinned to %@", pinned), icon: "lock.fill", tint: Palette.green)
+                            }
+                        }
                         TextField(settings.aiProviderPreset.defaultBaseURL, text: $settings.aiBaseURL)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 11.5, design: .monospaced))
+                            .disabled(settings.aiProviderPreset.pinnedHost != nil)
+                            .onChange(of: settings.aiBaseURL) { _, _ in
+                                if settings.aiProviderPreset == .custom {
+                                    refreshAIKeyState()
+                                }
+                            }
                         if !settings.aiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !config.isTransportAllowed {
                             Text(L("Remote AI endpoints must use HTTPS. Plain HTTP is allowed only for local servers on this Mac."))
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(Palette.coral)
+                        } else if !config.isHostAllowedForPreset, let pinned = settings.aiProviderPreset.pinnedHost {
+                            HStack(spacing: 8) {
+                                Text(L("For security, this provider's API key can only be sent to %@ (not %@). Switch to Custom to use another endpoint.", pinned, config.endpointHost))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Palette.coral)
+                                Button(L("Reset URL")) {
+                                    settings.aiBaseURL = settings.aiProviderPreset.defaultBaseURL
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
                         }
                     }
 
@@ -1107,6 +1130,9 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text(L("API Key (macOS Keychain)")).font(.system(size: 11.5, weight: .semibold))
+                                if settings.aiProviderPreset == .custom, let host = settings.aiKeyHostScope {
+                                    Pill(text: L("Bound to %@", host), icon: "lock.fill", tint: Palette.blue)
+                                }
                                 Spacer()
                                 Pill(
                                     text: aiHasStoredKey ? L("Saved in Keychain") : L("Not set"),
@@ -1123,10 +1149,12 @@ struct SettingsView: View {
                                 .font(.system(size: 11.5, design: .monospaced))
 
                                 Button(L("Save Key")) {
-                                    if AIKeychainStore.saveKey(aiKeyDraft, for: settings.aiProviderPreset) {
+                                    if AIKeychainStore.saveKey(aiKeyDraft, for: settings.aiProviderPreset, host: settings.aiKeyHostScope) {
                                         aiKeyDraft = ""
                                         refreshAIKeyState()
-                                        aiKeySavedNotice = L("Saved securely in macOS Keychain.")
+                                        aiKeySavedNotice = L("Saved securely in macOS Keychain (this Mac only).")
+                                    } else {
+                                        aiKeySavedNotice = L("Could not save API key to macOS Keychain.")
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -1136,7 +1164,7 @@ struct SettingsView: View {
 
                                 if aiHasStoredKey {
                                     Button(L("Remove")) {
-                                        AIKeychainStore.deleteKey(for: settings.aiProviderPreset)
+                                        AIKeychainStore.deleteKey(for: settings.aiProviderPreset, host: settings.aiKeyHostScope)
                                         aiKeyDraft = ""
                                         refreshAIKeyState()
                                         aiKeySavedNotice = L("Removed key from Keychain.")
@@ -1145,7 +1173,7 @@ struct SettingsView: View {
                                     .controlSize(.small)
                                 }
                             }
-                            Text(aiKeySavedNotice ?? L("Stored only in your macOS Keychain — never written to preferences, exports or logs."))
+                            Text(aiKeySavedNotice ?? L("Stored only in this Mac's Keychain (not synced to iCloud) and pinned to its host — never written to preferences, exports or logs."))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
@@ -1193,13 +1221,13 @@ struct SettingsView: View {
             settingsCard {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L("Privacy & safety boundaries")).font(.system(size: 12, weight: .semibold))
-                    Text(L("• Only relative file names, extensions, sizes and dates are included in AI requests — never file contents and never your Home path."))
+                    Text(L("• Only relative file names, extensions, sizes and dates are included in AI requests — never file contents and never your Home path. Sensitive filenames (.pem, .key, .env, credentials, google-services.json, password vaults) are automatically excluded from cloud requests by default."))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Text(L("• Cloud providers such as DeepSeek (api.deepseek.com) always display the exact JSON payload for confirmation before sending. Their provider privacy policy applies to any file names you choose to send."))
+                    Text(L("• Cloud providers such as DeepSeek (api.deepseek.com) always show the exact destination URL and JSON payload for confirmation before sending. HTTPS TLS 1.2+ is enforced, HTTP redirects are blocked, and API keys are host-pinned in macOS Keychain."))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(L("• Local Ollama or LM Studio on 127.0.0.1 keeps all requests on this Mac with zero external network traffic."))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Text(L("• Purr validates every AI suggestion locally in Swift, blocks unsafe paths, never deletes files and logs every batch for one-click Undo."))
+                    Text(L("• Purr validates every AI suggestion locally in Swift, blocks unsafe paths, Unicode spoofing, Git repos, app bundles and extension swaps, never deletes files and logs every batch for one-click Undo."))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1207,7 +1235,7 @@ struct SettingsView: View {
     }
 
     private func refreshAIKeyState() {
-        aiHasStoredKey = AIKeychainStore.hasKey(for: settings.aiProviderPreset)
+        aiHasStoredKey = AIKeychainStore.hasKey(for: settings.aiProviderPreset, host: settings.aiKeyHostScope)
         aiKeySavedNotice = nil
     }
 

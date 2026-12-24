@@ -6,6 +6,21 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-24
+
+### Added
+
+- **Read-only AI Helper across all 14 screens (`⌘⇧E`)**: opt-in global **AI Helper** button in the top bar (plus per-item **Explain with AI** actions in scan result rows, detail sheets, Login Items, Extensions, Uninstaller, Security checks/local listeners, and Permanent Delete). Builds a compact, privacy-sanitized JSON summary of the current screen or selected item — stripping the macOS username (`~/`), masking sensitive filenames, and never sending file contents, browser URLs/cookies/passwords, or remote IP addresses — shows the exact JSON with a plain-language explanation before sending, streams live progress, and returns structured Dutch or English verdicts, recommendations, and cautions without ever modifying, deleting, or moving anything automatically.
+- **Live AI streaming, activity trace & "Why JSON?" review in Folder Organizer**: streams OpenAI-compatible Server-Sent Events (`stream: true`, with automatic fallback if a provider rejects optional parameters), displays a live 4-stage progress and payload activity panel (endpoint, bytes sent/received, elapsed time, and full post-run payload inspection), and explains why structured JSON metadata is sent instead of raw files. DeepSeek preset (`deepseek-flash`) disables slow reasoning mode by default for ~5× faster planning.
+- **Large-file duplicate & repeated-download isolation in Folder Organizer**: extends exact SHA-256 duplicate detection up to 4 GB using a fast 128 KB head+tail pre-check for files over 32 MB, detects numbered/repeated downloads (`Claude (1)/(2)/(3).dmg`, `download 1/2`, `-copy`/`kopie`), annotates duplicates in the AI manifest and preview rows, and isolates them into `Duplicates` and `Duplicates/Repeated Downloads` (toggleable in Settings, on by default).
+- **Security Policy**: added `SECURITY.md` documenting supported versions, private vulnerability reporting, and Purr's security boundaries.
+
+### Fixed & Hardened
+
+- **AI Assistant transport, credential & consent hardening**: blocks all HTTP redirects (`URLSessionTaskDelegate`), enforces TLS 1.2+, disables cookies/caches/credential storage on ephemeral sessions invalidated after each call, caps wire/decoded/error response sizes, rejects embedded URL credentials/query strings/fragments, pins DeepSeek to `api.deepseek.com`, stores custom Keychain API keys per host (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, non-synced), redacts API keys from error messages, excludes sensitive filenames (`.pem`, `.key`, `.p12`, `.kdbx`, `.env`, `id_rsa`, `credentials`, etc.) from cloud payloads by default, and enforces exact-payload consent integrity by sending the verbatim approved preview snapshot.
+- **Organizer path, Unicode & Undo safety**: keeps Offline and AI plans separate when switching tabs; blocks Unicode BiDi override characters (`U+202E`, etc.), bundle-named destination folders (`.app`/`.pkg`), extensionless renames adding file extensions, and destinations inside symlinks, ignored folders, Git repositories, or protected bundles; excludes protected projects from `existingSubfolders`; and verifies live `movedFingerprint` before reverting files during Undo.
+- **Repository security**: hardened `.github/workflows/claude.yml` (collaborator check before starting macOS runner, `permissions: {}`, SHA-pinned actions) and expanded `.gitignore` for QA runs, signing keys, and secrets.
+
 ## [1.10.0] - 2026-12-24
 
 ### Added
@@ -279,6 +294,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.11.0]: https://github.com/Stijnus/purr/releases/tag/v1.11.0
 [1.10.0]: https://github.com/Stijnus/purr/releases/tag/v1.10.0
 [1.9.1]: https://github.com/Stijnus/purr/releases/tag/v1.9.1
 [1.9.0]: https://github.com/Stijnus/purr/releases/tag/v1.9.0

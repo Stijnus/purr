@@ -20,7 +20,23 @@ struct RootView: View {
                     UpdateBannerView()
                 }
                 if moduleSupportsSearch {
-                    DetailSearchBar(prompt: searchPrompt)
+                    HStack(spacing: 8) {
+                        DetailSearchBar(prompt: searchPrompt, embedded: true)
+                        AIHelperTopBarButton()
+                    }
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.top, 12)
+                    .padding(.bottom, 2)
+                } else {
+                    HStack {
+                        Spacer()
+                        AIHelperTopBarButton()
+                    }
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.top, 12)
+                    .padding(.bottom, 0)
                 }
                 ModuleDetailView()
                     .background(Palette.background(scheme))
@@ -31,6 +47,13 @@ struct RootView: View {
         .preferredColorScheme(app.settings.appearance.colorScheme)
         .sheet(isPresented: $app.showAbout) { AboutView() }
         .sheet(isPresented: $app.showHelp) { HelpView() }
+        .sheet(isPresented: Binding(
+            get: { app.aiHelper.isPresented },
+            set: { app.aiHelper.isPresented = $0 }
+        )) {
+            AIHelperSheet(helper: app.aiHelper)
+                .environmentObject(app)
+        }
         .sheet(item: $app.drivePrompt) { volume in
             DrivePromptView(volume: volume)
                 .environmentObject(app)
@@ -70,12 +93,13 @@ struct RootView: View {
 
 struct DetailSearchBar: View {
     var prompt: String
+    var embedded: Bool = false
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        let bar = HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(focused ? Palette.link(scheme) : .secondary)
@@ -119,11 +143,61 @@ struct DetailSearchBar: View {
                     lineWidth: focused ? 1.4 : 1
                 )
         )
-        .padding(.horizontal, Layout.horizontalPadding)
-        .contentColumn()
-        .padding(.top, 12)
-        .padding(.bottom, 2)
         .onChange(of: app.searchFocusRequest) { _, _ in focused = true }
+
+        if embedded {
+            bar
+        } else {
+            bar
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
+                .padding(.top, 12)
+                .padding(.bottom, 2)
+        }
+    }
+}
+
+struct AIHelperTopBarButton: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    private var enabled: Bool { app.settings.aiOrganizerEnabled }
+    private var isLocal: Bool { app.settings.aiConfiguration.isLocalEndpoint }
+
+    var body: some View {
+        Button {
+            app.openAIHelperForCurrentModule()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(enabled ? (isLocal ? Palette.green : Palette.violet) : .secondary)
+                Text(L("AI Helper"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(enabled ? Color.primary : Color.secondary)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 34)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(hovering ? Palette.cardHover(scheme) : Palette.cardStrong(scheme))
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.14 : 0.03), radius: 6, y: 2)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(
+                        enabled
+                            ? (isLocal ? Palette.green : Palette.violet).opacity(hovering ? 0.55 : 0.30)
+                            : Palette.stroke(scheme),
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(L("Ask AI to explain what is on this screen and why to remove, move, disable, or keep items (⌘⇧E)"))
     }
 }
 

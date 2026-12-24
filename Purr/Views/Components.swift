@@ -939,6 +939,9 @@ struct ScanItemRow: View {
                     }
                     ActionIconButton(symbol: "folder", help: L("Reveal in Finder"), size: 11.5, action: onReveal)
                 }
+                ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                    AppModel.current?.explainItemWithAI(item)
+                }
                 ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
             }
             .opacity(hovering ? 1 : 0.55)
@@ -957,6 +960,7 @@ struct ScanItemRow: View {
                 Button(L("Reveal in Finder"), action: onReveal)
             }
             Button(L("Copy Path")) { FileSafety.copyPath(item.path) }
+            Button(L("Explain with AI")) { AppModel.current?.explainItemWithAI(item) }
             Button(L("Show Details"), action: onInfo)
             if let onIgnore, !item.isInformational {
                 Divider()
@@ -1008,6 +1012,15 @@ struct ItemDetailView: View {
             Divider()
             HStack {
                 Button(L("Copy Path")) { FileSafety.copyPath(item.path) }
+                Button {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        AppModel.current?.explainItemWithAI(item)
+                    }
+                } label: {
+                    Label(L("Explain with AI"), systemImage: "sparkles")
+                }
+                .buttonStyle(.bordered)
                 Spacer()
                 if item.canReveal {
                     Button(L("Reveal in Finder")) { FileSafety.revealInFinder(item.url) }

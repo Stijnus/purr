@@ -21,32 +21,62 @@ build/
 dist/
 *.dmg
 .build/
-.build-release/
+.build-*
 *.ipa
 *.dSYM
 *.dSYM.zip
 *.app
 *.zip
+*.pkg
+*.xcarchive
+*.xcresult
+*.xccrashpoint
+*.hmap
+*.profraw
+*.profdata
 CHECKSUMS.txt
+SHA256SUMS.txt
 
 # Swift Package Manager
 .swiftpm/
 Package.resolved
 
-# Test and preview output
+# QA, test and preview output
+qa-runs/
 *.log
 purr-*.json
-purr-preview.png
+fettle-*.json
+purr-preview*.png
+purr-defaults-backup.plist
 
-# Editors
+# Editors and local agent config
 .vscode/
 .idea/
+.cursor/
+.claude/settings.local.json
 *.swp
+*.swo
 *~
 
-# Secrets and signing
+# Secrets, keys and signing
+*.key
+*.pem
+*.p8
 *.p12
+*.pfx
+*.cer
+*.crt
+*.der
+*.csr
+*.jks
+*.keystore
 *.mobileprovision
 *.provisionprofile
 .env
 .env.*
+!.env.example
+.envrc
+*.local.xcconfig
+Secrets.xcconfig
+*notary*.json
+credentials*.json

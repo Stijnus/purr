@@ -189,6 +189,9 @@ struct PermanentDeleteView: View {
                     }
                     Spacer()
                     Text(Fmt.bytes(item.size)).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
+                    ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                        AppModel.current?.explainItemWithAI(item, module: .permanentDelete)
+                    }
                     ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12) {
                         detailItem = item
                     }

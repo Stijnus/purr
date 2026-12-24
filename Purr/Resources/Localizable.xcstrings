@@ -18,6 +18,23 @@
         }
       }
     },
+    " (%d sensitive excluded)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (%d sensitive excluded)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (%d gevoelige uitgesloten)"
+          }
+        }
+      }
+    },
     " 1 new subfolder will be created inside %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -133,6 +150,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ is niet gestopt. Je kunt Geforceerd stoppen proberen."
+          }
+        }
+      }
+    },
+    "%@ finished — %d moves validated (%d blocked)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ finished — %d moves validated (%d blocked)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ klaar — %d verplaatsingen goedgekeurd (%d geblokkeerd)"
           }
         }
       }
@@ -388,6 +422,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ is gestopt."
+          }
+        }
+      }
+    },
+    "%@ received": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ received"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ontvangen"
           }
         }
       }
@@ -885,6 +936,40 @@
         }
       }
     },
+    "%d duplicates flagged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d duplicates flagged"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d duplicaten gemarkeerd"
+          }
+        }
+      }
+    },
+    "%d exact duplicate groups": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d exact duplicate groups"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d exacte duplicaatgroepen"
+          }
+        }
+      }
+    },
     "%d files moved": {
       "extractionState": "manual",
       "localizations": {
@@ -1361,6 +1446,23 @@
         }
       }
     },
+    "%d moves drafted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d moves drafted"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d verplaatsingen opgesteld"
+          }
+        }
+      }
+    },
     "%d moves selected · %@": {
       "extractionState": "manual",
       "localizations": {
@@ -1531,6 +1633,23 @@
         }
       }
     },
+    "%d repeated download groups": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d repeated download groups"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d herhaalde downloadgroepen"
+          }
+        }
+      }
+    },
     "%d running": {
       "extractionState": "manual",
       "localizations": {
@@ -1629,6 +1748,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d geselecteerd · %@"
+          }
+        }
+      }
+    },
+    "%d sensitive filenames masked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sensitive filenames masked"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d gevoelige bestandsnamen gemaskeerd"
+          }
+        }
+      }
+    },
+    "%d sensitive kept local": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sensitive kept local"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d gevoelige lokaal gehouden"
           }
         }
       }
@@ -1888,6 +2041,23 @@
         }
       }
     },
+    "0 bytes of file content": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 bytes of file content"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 bytes bestandsinhoud"
+          }
+        }
+      }
+    },
     "0 — sleep only": {
       "extractionState": "manual",
       "localizations": {
@@ -2139,6 +2309,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 duplicaatgroep"
+          }
+        }
+      }
+    },
+    "1 exact duplicate group": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 exact duplicate group"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 exacte duplicaatgroep"
           }
         }
       }
@@ -2534,6 +2721,23 @@
         }
       }
     },
+    "1 repeated download group": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 repeated download group"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 herhaalde downloadgroep"
+          }
+        }
+      }
+    },
     "1 security check could not be read": {
       "extractionState": "manual",
       "localizations": {
@@ -2785,6 +2989,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Een rustig hulpmiddel voor Mac-onderhoud."
+          }
+        }
+      }
+    },
+    "A file already exists at the destination folder path.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A file already exists at the destination folder path."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er bestaat al een bestand op het pad van de doelmap."
           }
         }
       }
@@ -3044,6 +3265,57 @@
         }
       }
     },
+    "AI Helper": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Helper"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-hulp"
+          }
+        }
+      }
+    },
+    "AI Helper is off by default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Helper is off by default"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-hulp staat standaard uit"
+          }
+        }
+      }
+    },
+    "AI Helper…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Helper…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-hulp…"
+          }
+        }
+      }
+    },
     "AI Organize": {
       "extractionState": "manual",
       "localizations": {
@@ -3074,6 +3346,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "AI-ordening staat uit in Instellingen."
+          }
+        }
+      }
+    },
+    "AI Reply JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Reply JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-antwoord JSON"
           }
         }
       }
@@ -3129,6 +3418,40 @@
         }
       }
     },
+    "AI explanation unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI explanation unavailable"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-uitleg niet beschikbaar"
+          }
+        }
+      }
+    },
+    "AI explanation was missing a summary.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI explanation was missing a summary."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De AI-uitleg bevatte geen samenvatting."
+          }
+        }
+      }
+    },
     "AI plan ready": {
       "extractionState": "manual",
       "localizations": {
@@ -3163,6 +3486,23 @@
         }
       }
     },
+    "AI request cancelled after %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI request cancelled after %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-aanvraag geannuleerd na %@"
+          }
+        }
+      }
+    },
     "AI request cancelled.": {
       "extractionState": "manual",
       "localizations": {
@@ -3176,6 +3516,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "AI-verzoek geannuleerd."
+          }
+        }
+      }
+    },
+    "AI request failed: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI request failed: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-aanvraag mislukt: %@"
           }
         }
       }
@@ -3401,6 +3758,23 @@
         }
       }
     },
+    "Action recommended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action recommended"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actie aanbevolen"
+          }
+        }
+      }
+    },
     "Actions": {
       "extractionState": "manual",
       "localizations": {
@@ -3482,6 +3856,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Activiteit"
+          }
+        }
+      }
+    },
+    "Activity Log": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity Log"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activiteitenlog"
           }
         }
       }
@@ -3945,6 +4336,40 @@
         }
       }
     },
+    "Aggregate storage, performance, maintenance and security summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggregate storage, performance, maintenance and security summary"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gecombineerd overzicht van opslag, prestaties, onderhoud en beveiliging"
+          }
+        }
+      }
+    },
+    "Aggregate summaries only — no personal file paths": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggregate summaries only — no personal file paths"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen samenvattingen — geen persoonlijke bestandspaden"
+          }
+        }
+      }
+    },
     "AirPlay Receiver": {
       "extractionState": "manual",
       "localizations": {
@@ -4128,6 +4553,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alles in orde"
+          }
+        }
+      }
+    },
+    "All files in this folder were excluded by the sensitive-filename filter. Use Offline Rules or a local Ollama model instead.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All files in this folder were excluded by the sensitive-filename filter. Use Offline Rules or a local Ollama model instead."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle bestanden in deze map zijn uitgesloten door het filter voor gevoelige bestandsnamen. Gebruik Offline regels of een lokaal Ollama-model."
           }
         }
       }
@@ -4506,6 +4948,23 @@
         }
       }
     },
+    "Analyzing… (%d chars)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyzing… (%d chars)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyseren… (%d tekens)"
+          }
+        }
+      }
+    },
     "Another file now exists at the original path.": {
       "extractionState": "manual",
       "localizations": {
@@ -4587,6 +5046,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "App"
+          }
+        }
+      }
+    },
+    "App & support path metadata only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App & support path metadata only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen app- en ondersteuningspad-metadata"
           }
         }
       }
@@ -4893,6 +5369,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Applogboeken"
+          }
+        }
+      }
+    },
+    "App metadata only — no user documents": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App metadata only — no user documents"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen app-metadata — geen gebruikersdocumenten"
+          }
+        }
+      }
+    },
+    "App names, versions & update channels only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App names, versions & update channels only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen appnamen, versies en updatekanalen"
           }
         }
       }
@@ -5543,6 +6053,108 @@
         }
       }
     },
+    "Are any of these files risky to delete permanently?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Are any of these files risky to delete permanently?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zijn sommige van deze bestanden risicovol om permanent te verwijderen?"
+          }
+        }
+      }
+    },
+    "Are any of these risky or slow to re-download?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Are any of these risky or slow to re-download?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zijn sommige hiervan risicovol of traag om opnieuw te downloaden?"
+          }
+        }
+      }
+    },
+    "Are there any downsides to turning this on?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Are there any downsides to turning this on?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zijn er nadelen aan het inschakelen hiervan?"
+          }
+        }
+      }
+    },
+    "Ask AI to explain what is on this screen and why to remove, move, disable, or keep items (⌘⇧E)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask AI to explain what is on this screen and why to remove, move, disable, or keep items (⌘⇧E)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag AI om uit te leggen wat er op dit scherm staat en waarom je items wilt verwijderen, verplaatsen, uitschakelen of bewaren (⌘⇧E)"
+          }
+        }
+      }
+    },
+    "Ask Follow-up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Follow-up"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vervolgvraag stellen"
+          }
+        }
+      }
+    },
+    "Ask a question (optional)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask a question (optional)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel een vraag (optioneel)"
+          }
+        }
+      }
+    },
     "Ask macOS": {
       "extractionState": "manual",
       "localizations": {
@@ -5828,6 +6440,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Automatisch"
+          }
+        }
+      }
+    },
+    "Automatically exclude sensitive filenames (keys, .env, certificates, credentials)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically exclude sensitive filenames (keys, .env, certificates, credentials)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gevoelige bestandsnamen automatisch uitsluiten (sleutels, .env, certificaten, inloggegevens)"
           }
         }
       }
@@ -6274,6 +6903,40 @@
         }
       }
     },
+    "Blocked an unexpected HTTP redirect from %@. Purr never forwards AI requests or API keys across redirects.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked an unexpected HTTP redirect from %@. Purr never forwards AI requests or API keys across redirects."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onverwachte HTTP-omleiding van %@ geblokkeerd. Purr stuurt AI-aanvragen of API-sleutels nooit door via omleidingen."
+          }
+        }
+      }
+    },
+    "Blocked destination for %@: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked destination for %@: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doel geblokkeerd voor %@: %@"
+          }
+        }
+      }
+    },
     "Blocked destination outside chosen folder for %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -6287,6 +6950,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bestemming buiten de gekozen map geblokkeerd voor %@."
+          }
+        }
+      }
+    },
+    "Blocked file ID #%d because it was not in the approved payload.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked file ID #%d because it was not in the approved payload."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestands-ID #%d geblokkeerd omdat dit niet in de goedgekeurde gegevens zat."
           }
         }
       }
@@ -6308,6 +6988,23 @@
         }
       }
     },
+    "Bottlenecks, heavy apps, startup agents and safe caches": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bottlenecks, heavy apps, startup agents and safe caches"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Knelpunten, zware apps, opstartagents en veilige caches"
+          }
+        }
+      }
+    },
     "Bound to": {
       "extractionState": "manual",
       "localizations": {
@@ -6321,6 +7018,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gebonden aan"
+          }
+        }
+      }
+    },
+    "Bound to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bound to %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gekoppeld aan %@"
           }
         }
       }
@@ -6525,6 +7239,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Browsergegevens en recente items"
+          }
+        }
+      }
+    },
+    "Browser data categories and macOS privacy permissions (aggregated only)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser data categories and macOS privacy permissions (aggregated only)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsergegevenscategorieën en macOS-privacyrechten (alleen geaggregeerd)"
           }
         }
       }
@@ -7311,6 +8042,23 @@
         }
       }
     },
+    "Cancelled by user.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled by user."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geannuleerd door gebruiker."
+          }
+        }
+      }
+    },
     "Cannot update in place.": {
       "extractionState": "manual",
       "localizations": {
@@ -7379,6 +8127,40 @@
         }
       }
     },
+    "Category metadata only — zero browsing history or cookies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category metadata only — zero browsing history or cookies"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen categoriemetadata — geen browsegeschiedenis of cookies"
+          }
+        }
+      }
+    },
+    "Category totals only — zero URLs, cookies, or browsing history": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category totals only — zero URLs, cookies, or browsing history"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen categorietotalen — nul URL’s, cookies of browsegeschiedenis"
+          }
+        }
+      }
+    },
     "Change Folder…": {
       "extractionState": "manual",
       "localizations": {
@@ -7409,6 +8191,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gewijzigde of ontbrekende items worden automatisch overgeslagen."
+          }
+        }
+      }
+    },
+    "Changed since organize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changed since organize"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gewijzigd sinds ordening"
           }
         }
       }
@@ -9521,6 +10320,23 @@
         }
       }
     },
+    "Connect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden"
+          }
+        }
+      }
+    },
     "Connected": {
       "extractionState": "manual",
       "localizations": {
@@ -9551,6 +10367,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aangesloten schijven"
+          }
+        }
+      }
+    },
+    "Connected to %@ (%@ · %@).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected to %@ (%@ · %@)."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbonden met %@ (%@ · %@)."
           }
         }
       }
@@ -9640,6 +10473,40 @@
         }
       }
     },
+    "Connecting to %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden met %@…"
+          }
+        }
+      }
+    },
+    "Connecting to local model %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to local model %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden met lokaal model %@…"
+          }
+        }
+      }
+    },
     "Connections": {
       "extractionState": "manual",
       "localizations": {
@@ -9687,6 +10554,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "pnpm-pakketcache — wordt bij installatie opnieuw gedownload."
+          }
+        }
+      }
+    },
+    "Context JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Context JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Context-JSON"
           }
         }
       }
@@ -10048,6 +10932,57 @@
         }
       }
     },
+    "Could any of these impact browser speed or privacy?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could any of these impact browser speed or privacy?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunnen sommige hiervan invloed hebben op browsersnelheid of privacy?"
+          }
+        }
+      }
+    },
+    "Could any of these leftovers still be needed by an installed app?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could any of these leftovers still be needed by an installed app?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kan een geïnstalleerde app sommige van deze restbestanden nog nodig hebben?"
+          }
+        }
+      }
+    },
+    "Could any of these settings drain battery while sleeping?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could any of these settings drain battery while sleeping?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunnen sommige van deze instellingen de batterij leegtrekken in slaapstand?"
+          }
+        }
+      }
+    },
     "Could not flush the Directory Service cache.": {
       "extractionState": "manual",
       "localizations": {
@@ -10201,6 +11136,23 @@
         }
       }
     },
+    "Could not save API key to macOS Keychain.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save API key to macOS Keychain."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kon de API-sleutel niet opslaan in de macOS Sleutelhanger."
+          }
+        }
+      }
+    },
     "Could not start the update helper.": {
       "extractionState": "manual",
       "localizations": {
@@ -10214,6 +11166,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kon de updatehulp niet starten."
+          }
+        }
+      }
+    },
+    "Could this extension slow down my browser or Mac?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could this extension slow down my browser or Mac?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kan deze extensie mijn browser of Mac vertragen?"
           }
         }
       }
@@ -10911,6 +11880,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bureaublad"
+          }
+        }
+      }
+    },
+    "Destination folder contains a symbolic link.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination folder contains a symbolic link."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De doelmap bevat een symbolische koppeling."
+          }
+        }
+      }
+    },
+    "Destination folder is on your ignore list.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination folder is on your ignore list."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De doelmap staat op je negeerlijst."
+          }
+        }
+      }
+    },
+    "Destination is on your ignore list.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination is on your ignore list."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De bestemming staat op je negeerlijst."
+          }
+        }
+      }
+    },
+    "Destination targets a protected app bundle or code project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination targets a protected app bundle or code project."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De bestemming wijst naar een beschermde app-bundel of codeproject."
+          }
+        }
+      }
+    },
+    "Destination:": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination:"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestemming:"
           }
         }
       }
@@ -11731,6 +12785,57 @@
         }
       }
     },
+    "Drafted folders:": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drafted folders:"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voorgestelde mappen:"
+          }
+        }
+      }
+    },
+    "Drafting moves… %d proposed so far": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drafting moves… %d proposed so far"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verplaatsingen opstellen… %d tot nu toe voorgesteld"
+          }
+        }
+      }
+    },
+    "Drafting moves… %d proposed so far (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drafting moves… %d proposed so far (%@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verplaatsingen opstellen… %d tot nu toe voorgesteld (%@)"
+          }
+        }
+      }
+    },
     "Drive": {
       "extractionState": "manual",
       "localizations": {
@@ -12033,6 +13138,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Duplicaat"
+          }
+        }
+      }
+    },
+    "Duration": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duur"
           }
         }
       }
@@ -12390,6 +13512,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aanzetten"
+          }
+        }
+      }
+    },
+    "Enable AI Assistant (Helper & Folder Organizer)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable AI Assistant (Helper & Folder Organizer)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-assistent inschakelen (AI-hulp & Mapordening)"
+          }
+        }
+      }
+    },
+    "Enable AI Assistant in Settings with your own DeepSeek API key or a local Ollama / LM Studio model. Purr stays strictly read-only: AI only explains what items are and why you might remove, move, disable, or keep them — and always shows the exact sanitized JSON before sending anything to the cloud.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable AI Assistant in Settings with your own DeepSeek API key or a local Ollama / LM Studio model. Purr stays strictly read-only: AI only explains what items are and why you might remove, move, disable, or keep them — and always shows the exact sanitized JSON before sending anything to the cloud."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schakel de AI-assistent in bij Instellingen met je eigen DeepSeek API-sleutel of een lokaal Ollama- / LM Studio-model. Purr blijft strikt alleen-lezen: AI legt alleen uit wat items zijn en waarom je ze kunt verwijderen, verplaatsen, uitschakelen of bewaren — en toont altijd eerst de exacte opgeschoonde JSON voordat iets naar de cloud gaat."
           }
         }
       }
@@ -12955,6 +14111,40 @@
         }
       }
     },
+    "Exact byte-identical duplicate of %@ (SHA-256)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact byte-identical duplicate of %@ (SHA-256)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact byte-identiek duplicaat van %@ (SHA-256)"
+          }
+        }
+      }
+    },
+    "Exact duplicate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact duplicate"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact duplicaat"
+          }
+        }
+      }
+    },
     "Exact duplicate of %@": {
       "extractionState": "manual",
       "localizations": {
@@ -12968,6 +14158,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Exact duplicaat van %@"
+          }
+        }
+      }
+    },
+    "Exact duplicates": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact duplicates"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exacte duplicaten"
           }
         }
       }
@@ -12989,6 +14196,23 @@
         }
       }
     },
+    "Exact metadata JSON sent to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact metadata JSON sent to %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exacte metadata-JSON verzonden naar %@"
+          }
+        }
+      }
+    },
     "Exact path": {
       "extractionState": "manual",
       "localizations": {
@@ -13006,6 +14230,23 @@
         }
       }
     },
+    "Exclude sensitive filenames (keys, .env, credentials)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclude sensitive filenames (keys, .env, credentials)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gevoelige bestandsnamen uitsluiten (sleutels, .env, inloggegevens)"
+          }
+        }
+      }
+    },
     "Expand all": {
       "extractionState": "manual",
       "localizations": {
@@ -13019,6 +14260,414 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alles uitklappen"
+          }
+        }
+      }
+    },
+    "Explain any cryptic or unfamiliar LaunchAgents here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain any cryptic or unfamiliar LaunchAgents here"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg onbekende of cryptische LaunchAgents hier uit"
+          }
+        }
+      }
+    },
+    "Explain any health or security warnings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain any health or security warnings"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg eventuele gezondheids- of beveiligingswaarschuwingen uit"
+          }
+        }
+      }
+    },
+    "Explain any security warnings and why I should turn them on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain any security warnings and why I should turn them on"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg beveiligingswaarschuwingen uit en waarom ik ze moet inschakelen"
+          }
+        }
+      }
+    },
+    "Explain how these update channels work safely": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain how these update channels work safely"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg uit hoe deze updatekanalen veilig werken"
+          }
+        }
+      }
+    },
+    "Explain my battery condition and SSD SMART health": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain my battery condition and SSD SMART health"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg mijn batterijconditie en SSD SMART-gezondheid uit"
+          }
+        }
+      }
+    },
+    "Explain the broken startup agents or preferences": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain the broken startup agents or preferences"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg de defecte opstartagents of voorkeuren uit"
+          }
+        }
+      }
+    },
+    "Explain the macOS system extensions listed here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain the macOS system extensions listed here"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg de vermelde macOS-systeemextensies uit"
+          }
+        }
+      }
+    },
+    "Explain these macOS power settings in plain language": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain these macOS power settings in plain language"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg deze macOS-energie-instellingen in gewone taal uit"
+          }
+        }
+      }
+    },
+    "Explain these macOS privacy permission categories": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain these macOS privacy permission categories"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg deze macOS-privacyrechten uit"
+          }
+        }
+      }
+    },
+    "Explain what is taking up the most storage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain what is taking up the most storage"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg uit wat de meeste opslagruimte inneemt"
+          }
+        }
+      }
+    },
+    "Explain what these apps and their support files do": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain what these apps and their support files do"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg uit wat deze apps en hun ondersteuningsbestanden doen"
+          }
+        }
+      }
+    },
+    "Explain what these files are before I erase them": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain what these files are before I erase them"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg uit wat deze bestanden zijn voordat ik ze wis"
+          }
+        }
+      }
+    },
+    "Explain which optimizations have the biggest real impact": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain which optimizations have the biggest real impact"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg uit welke optimalisaties het meeste effect hebben"
+          }
+        }
+      }
+    },
+    "Explain with AI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain with AI"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleggen met AI"
+          }
+        }
+      }
+    },
+    "Explaining %d available app updates": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d available app updates"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d beschikbare app-updates"
+          }
+        }
+      }
+    },
+    "Explaining %d maintenance findings and leftovers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d maintenance findings and leftovers"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d onderhoudsbevindingen en restbestanden"
+          }
+        }
+      }
+    },
+    "Explaining %d selected apps and their support files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d selected apps and their support files"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d geselecteerde apps en hun ondersteuningsbestanden"
+          }
+        }
+      }
+    },
+    "Explaining %d selected items (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d selected items (%@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d geselecteerde items (%@)"
+          }
+        }
+      }
+    },
+    "Explaining %d startup agents and background items": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d startup agents and background items"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d opstartagents en achtergronditems"
+          }
+        }
+      }
+    },
+    "Explaining %d system and browser extensions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d system and browser extensions"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d systeem- en browserextensies"
+          }
+        }
+      }
+    },
+    "Explaining planned moves, duplicates and folder structure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining planned moves, duplicates and folder structure"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over geplande verplaatsingen, duplicaten en mapstructuur"
+          }
+        }
+      }
+    },
+    "Explaining top %d largest findings in Disk Cleanup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining top %d largest findings in Disk Cleanup"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over de %d grootste bevindingen in Schijfopruiming"
+          }
+        }
+      }
+    },
+    "Explaining top %d largest installed apps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining top %d largest installed apps"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over de %d grootste geïnstalleerde apps"
+          }
+        }
+      }
+    },
+    "Explanation ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explanation ready"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg klaar"
           }
         }
       }
@@ -13104,6 +14753,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extensie-informatie is beperkt tot wat het systeem beschikbaar stelt."
+          }
+        }
+      }
+    },
+    "Extension metadata only — no browsing data": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extension metadata only — no browsing data"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen extensie-metadata — geen browsegegevens"
+          }
+        }
+      }
+    },
+    "Extension names & hosts only — no browsing data": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extension names & hosts only — no browsing data"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen extensienamen & hosts — geen browsegegevens"
           }
         }
       }
@@ -13274,6 +14957,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modellen ophalen"
+          }
+        }
+      }
+    },
+    "File Metadata JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Metadata JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestandsmetadata JSON"
           }
         }
       }
@@ -13567,6 +15267,23 @@
         }
       }
     },
+    "Folder & move summary only — no file contents": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder & move summary only — no file contents"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen map- en verplaatsingsoverzicht — geen bestandsinhoud"
+          }
+        }
+      }
+    },
     "Folder Organizer": {
       "extractionState": "manual",
       "localizations": {
@@ -13597,6 +15314,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mapordening toont eerst elke verplaatsing voordat er iets op schijf verandert en slaat elke batch op voor ongedaan maken met één klik. Offline regels draaien lokaal; optionele AI-structurering (DeepSeek of lokaal Ollama) staat standaard uit en verstuurt alleen bestandsmetadata, nooit bestandsinhoud."
+          }
+        }
+      }
+    },
+    "Folder contents changed after the payload was prepared. Review the refreshed payload before sending.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder contents changed after the payload was prepared. Review the refreshed payload before sending."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De mapinhoud is gewijzigd nadat de gegevens zijn voorbereid. Controleer de vernieuwde gegevens voordat je verstuurt."
           }
         }
       }
@@ -13665,6 +15399,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lettertypen & ontwerp"
+          }
+        }
+      }
+    },
+    "For security, this provider's API key can only be sent to %@ (not %@). Switch to Custom to use another endpoint.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For security, this provider's API key can only be sent to %@ (not %@). Switch to Custom to use another endpoint."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uit veiligheidsoverwegingen mag de API-sleutel van deze aanbieder alleen naar %@ worden gestuurd (niet naar %@). Kies Aangepast voor een ander eindpunt."
           }
         }
       }
@@ -13907,6 +15658,23 @@
         }
       }
     },
+    "Full HTTP Request Body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full HTTP Request Body"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volledige HTTP-aanvraagbody"
+          }
+        }
+      }
+    },
     "Full processor performance is available; Low Power Mode is not throttling this Mac.": {
       "extractionState": "manual",
       "localizations": {
@@ -14141,6 +15909,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Maak een semantische mappenstructuur met %@. Alleen bestandsnamen, extensies, groottes en datums worden meegestuurd — nooit bestandsinhoud."
+          }
+        }
+      }
+    },
+    "Generating explanation…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generating explanation…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg genereren…"
           }
         }
       }
@@ -14519,6 +16304,91 @@
         }
       }
     },
+    "HTTP %d OK — receiving explanation from %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — receiving explanation from %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — uitleg ontvangen van %@…"
+          }
+        }
+      }
+    },
+    "HTTP %d OK — receiving response from %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — receiving response from %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — antwoord ontvangen van %@…"
+          }
+        }
+      }
+    },
+    "HTTP %d OK — streaming explanation from %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — streaming explanation from %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — uitleg live ontvangen van %@…"
+          }
+        }
+      }
+    },
+    "HTTP %d OK — streaming structure plan from %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — streaming structure plan from %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d OK — structuurplan live ontvangen van %@…"
+          }
+        }
+      }
+    },
+    "HTTP %d · Live": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d · Live"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %d · Live"
+          }
+        }
+      }
+    },
     "HTTP error": {
       "extractionState": "manual",
       "localizations": {
@@ -14549,6 +16419,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "HTTPS-cloud"
+          }
+        }
+      }
+    },
+    "HTTPS TLS 1.2+ · HTTP redirects blocked · Keychain API key sent only in Authorization header": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS TLS 1.2+ · HTTP redirects blocked · Keychain API key sent only in Authorization header"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS TLS 1.2+ · HTTP-omleidingen geblokkeerd · Sleutelhanger-API-sleutel alleen in Authorization-header"
+          }
+        }
+      }
+    },
+    "HTTPS TLS 1.2+, redirects blocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS TLS 1.2+, redirects blocked"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS TLS 1.2+, omleidingen geblokkeerd"
           }
         }
       }
@@ -14740,6 +16644,23 @@
         }
       }
     },
+    "Hide Activity & JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Activity & JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activiteit & JSON verbergen"
+          }
+        }
+      }
+    },
     "Hide Details": {
       "extractionState": "manual",
       "localizations": {
@@ -14753,6 +16674,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verberg details"
+          }
+        }
+      }
+    },
+    "Hide JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON verbergen"
           }
         }
       }
@@ -14859,6 +16797,23 @@
         }
       }
     },
+    "High risk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High risk"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoog risico"
+          }
+        }
+      }
+    },
     "High standby threshold": {
       "extractionState": "manual",
       "localizations": {
@@ -14940,6 +16895,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thuismap"
+          }
+        }
+      }
+    },
+    "Home username stripped (~)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home username stripped (~)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruikersnaam verwijderd (~)"
           }
         }
       }
@@ -15488,6 +17460,23 @@
         }
       }
     },
+    "Impact:": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impact:"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gevolg:"
+          }
+        }
+      }
+    },
     "In use": {
       "extractionState": "manual",
       "localizations": {
@@ -15722,6 +17711,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Informatief"
+          }
+        }
+      }
+    },
+    "Inspect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspecteren"
+          }
+        }
+      }
+    },
+    "Inspect JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON bekijken"
           }
         }
       }
@@ -16185,6 +18208,74 @@
         }
       }
     },
+    "Is it normal for this port to be reachable, or should Firewall block it?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is it normal for this port to be reachable, or should Firewall block it?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is het normaal dat deze poort bereikbaar is, of moet de firewall dit blokkeren?"
+          }
+        }
+      }
+    },
+    "Is it safe to disable, and what breaks if I turn it off?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is it safe to disable, and what breaks if I turn it off?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is het veilig om uit te schakelen en wat werkt er dan niet meer?"
+          }
+        }
+      }
+    },
+    "Is my Mac's memory pressure, swap and CPU usage healthy?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is my Mac's memory pressure, swap and CPU usage healthy?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zijn de geheugendruk, swap en CPU-belasting van mijn Mac gezond?"
+          }
+        }
+      }
+    },
+    "Isolate duplicates & repeated downloads": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolate duplicates & repeated downloads"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicaten & herhaalde downloads apart zetten"
+          }
+        }
+      }
+    },
     "Isolate exact duplicates": {
       "extractionState": "manual",
       "localizations": {
@@ -16300,6 +18391,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zojuist"
+          }
+        }
+      }
+    },
+    "Keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bewaren"
           }
         }
       }
@@ -16436,6 +18544,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Informatief gehouden"
+          }
+        }
+      }
+    },
+    "Kept off the cloud (%d): %@%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept off the cloud (%d): %@%@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokaal gehouden, niet naar cloud (%d): %@%@"
           }
         }
       }
@@ -16831,6 +18956,40 @@
         }
       }
     },
+    "LaunchAgent identifiers & paths only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LaunchAgent identifiers & paths only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen LaunchAgent-identificaties en paden"
+          }
+        }
+      }
+    },
+    "LaunchAgent metadata only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LaunchAgent metadata only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen LaunchAgent-metadata"
+          }
+        }
+      }
+    },
     "Layer 1 organizes by file type, screenshots, date and exact SHA-256 duplicates completely offline. Layer 2 optionally uses your own DeepSeek (deepseek-flash) key or a local Ollama model to propose semantic folder structures from file names only.": {
       "extractionState": "manual",
       "localizations": {
@@ -17065,6 +19224,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Live"
+          }
+        }
+      }
+    },
+    "Live CPU, GPU, memory pressure, battery, drives and top processes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live CPU, GPU, memory pressure, battery, drives and top processes"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live CPU, GPU, geheugendruk, batterij, schijven en topprocessen"
           }
         }
       }
@@ -17545,6 +19721,40 @@
         }
       }
     },
+    "Local loopback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local loopback"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale loopback"
+          }
+        }
+      }
+    },
+    "Local loopback only · HTTP redirects blocked · API key not required": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local loopback only · HTTP redirects blocked · API key not required"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen lokale loopback · HTTP-omleidingen geblokkeerd · geen API-sleutel vereist"
+          }
+        }
+      }
+    },
     "Local on this Mac": {
       "extractionState": "manual",
       "localizations": {
@@ -17579,6 +19789,40 @@
         }
       }
     },
+    "Local process name & port only — zero remote IPs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local process name & port only — zero remote IPs"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen lokale procesnaam & poort — nul externe IP’s"
+          }
+        }
+      }
+    },
+    "Local safety validator verified every path: %d accepted, %d unchanged, %d blocked.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local safety validator verified every path: %d accepted, %d unchanged, %d blocked."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale veiligheidsvalidator controleerde elk pad: %d goedgekeurd, %d ongewijzigd, %d geblokkeerd."
+          }
+        }
+      }
+    },
     "Local scans": {
       "extractionState": "manual",
       "localizations": {
@@ -17592,6 +19836,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lokale scans"
+          }
+        }
+      }
+    },
+    "Local · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local · %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokaal · %@"
+          }
+        }
+      }
+    },
+    "Local-only JSON context (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local-only JSON context (%@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen lokale JSON-context (%@)"
           }
         }
       }
@@ -17915,6 +20193,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Energiebesparingsmodus"
+          }
+        }
+      }
+    },
+    "Low risk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low risk"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laag risico"
           }
         }
       }
@@ -18548,6 +20843,23 @@
         }
       }
     },
+    "Medium risk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium risk"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemiddeld risico"
+          }
+        }
+      }
+    },
     "Memory": {
       "extractionState": "manual",
       "localizations": {
@@ -18956,6 +21268,57 @@
         }
       }
     },
+    "Model is analyzing the context…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model is analyzing the context…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model analyseert de context…"
+          }
+        }
+      }
+    },
+    "Model is reasoning before drafting the JSON plan…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model is reasoning before drafting the JSON plan…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model redeneert eerst voordat het JSON-plan wordt opgesteld…"
+          }
+        }
+      }
+    },
+    "Model reasoning… (%d chars)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model reasoning… (%d chars)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model redeneert… (%d tekens)"
+          }
+        }
+      }
+    },
     "Modules scanned": {
       "extractionState": "manual",
       "localizations": {
@@ -19122,6 +21485,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d items naar de prullenmand verplaatsen?"
+          }
+        }
+      }
+    },
+    "Move / Organize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move / Organize"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verplaatsen / ordenen"
           }
         }
       }
@@ -20350,6 +22730,23 @@
         }
       }
     },
+    "No eligible files remain in this payload. Disable the sensitive-file filter or use Offline Rules.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No eligible files remain in this payload. Disable the sensitive-file filter or use Offline Rules."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er blijven geen geschikte bestanden over in deze gegevens. Schakel het filter voor gevoelige bestanden uit of gebruik Offline regels."
+          }
+        }
+      }
+    },
     "No enabled personal LaunchAgents were found. System-managed login items can still be reviewed in System Settings.": {
       "extractionState": "manual",
       "localizations": {
@@ -20448,6 +22845,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Er worden geen bestanden verwijderd of overschreven. Elke verplaatsing wordt lokaal opgeslagen zodat je deze batch met één klik ongedaan kunt maken."
+          }
+        }
+      }
+    },
+    "No files queued yet — ask about permanent deletion safety": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No files queued yet — ask about permanent deletion safety"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog geen bestanden in wachtrij — vraag naar veilig permanent verwijderen"
           }
         }
       }
@@ -21829,6 +24243,23 @@
         }
       }
     },
+    "Numeric metrics & process names only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numeric metrics & process names only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen numerieke metingen en procesnamen"
+          }
+        }
+      }
+    },
     "Numeric readings stored only on this Mac. Process names and paths are not kept.": {
       "extractionState": "manual",
       "localizations": {
@@ -21893,6 +24324,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Staat standaard uit. Offline regels werken altijd lokaal zonder AI. Wanneer ingeschakeld stuurt Purr alleen bestandsnamen, extensies, groottes en datums — nooit bestandsinhoud."
+          }
+        }
+      }
+    },
+    "Off by default. Offline Rules and all cleanup/security tools always work locally without AI. When enabled, Purr unlocks both the read-only AI Helper across every screen and AI Folder Structure — sending only sanitized metadata, never file contents.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default. Offline Rules and all cleanup/security tools always work locally without AI. When enabled, Purr unlocks both the read-only AI Helper across every screen and AI Folder Structure — sending only sanitized metadata, never file contents."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standaard uit. Offline regels en alle opruim- en beveiligingstools werken altijd lokaal zonder AI. Indien ingeschakeld activeert Purr zowel de alleen-lezen AI-hulp op elk scherm als AI-mapordening — met alleen opgeschoonde metadata, nooit bestandsinhoud."
           }
         }
       }
@@ -24158,6 +26606,40 @@
         }
       }
     },
+    "Overview Checkup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overview Checkup"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overzichtscheck"
+          }
+        }
+      }
+    },
+    "POST %@ (%@ · %@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "POST %@ (%@ · %@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "POST %@ (%@ · %@)"
+          }
+        }
+      }
+    },
     "Partial scan": {
       "extractionState": "manual",
       "localizations": {
@@ -24379,6 +26861,23 @@
         }
       }
     },
+    "Performance metrics & app names only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Performance metrics & app names only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen prestatiemetingen en appnamen"
+          }
+        }
+      }
+    },
     "Permanent Delete": {
       "extractionState": "manual",
       "localizations": {
@@ -24392,6 +26891,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Permanent verwijderen"
+          }
+        }
+      }
+    },
+    "Permanent Delete Safety Check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanent Delete Safety Check"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veiligheidscheck Permanent verwijderen"
           }
         }
       }
@@ -24668,6 +27184,23 @@
         }
       }
     },
+    "Pinned to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned to %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vastgezet op %@"
+          }
+        }
+      }
+    },
     "Play a sound when an action finishes": {
       "extractionState": "manual",
       "localizations": {
@@ -24855,6 +27388,57 @@
         }
       }
     },
+    "Prepare JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON voorbereiden"
+          }
+        }
+      }
+    },
+    "Prepared metadata-only JSON: %d items%@, %@ — 0 bytes of file content.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepared metadata-only JSON: %d items%@, %@ — 0 bytes of file content."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metadata-JSON voorbereid: %d items%@, %@ — 0 bytes bestandsinhoud."
+          }
+        }
+      }
+    },
+    "Prepared read-only context JSON (%@ · 0 bytes of file content).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepared read-only context JSON (%@ · 0 bytes of file content)."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen-lezen context-JSON voorbereid (%@ · 0 bytes bestandsinhoud)."
+          }
+        }
+      }
+    },
     "Preparing…": {
       "extractionState": "manual",
       "localizations": {
@@ -24923,6 +27507,23 @@
         }
       }
     },
+    "Primary of %d copies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primary of %d copies"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoofdbestand van %d kopieën"
+          }
+        }
+      }
+    },
     "Privacy": {
       "extractionState": "manual",
       "localizations": {
@@ -24953,6 +27554,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Privacy- en veiligheidsgrenzen"
+          }
+        }
+      }
+    },
+    "Privacy category explanation (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy category explanation (%@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over privacycategorie (%@)"
           }
         }
       }
@@ -26334,6 +28952,23 @@
         }
       }
     },
+    "Purr sends only this read-only metadata summary so the AI can explain what these items are and why to remove, move, disable, or keep them. The AI cannot touch any files on your Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purr sends only this read-only metadata summary so the AI can explain what these items are and why to remove, move, disable, or keep them. The AI cannot touch any files on your Mac."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purr stuurt alleen deze alleen-lezen metadata-samenvatting zodat de AI kan uitleggen wat deze items zijn en waarom je ze kunt verwijderen, verplaatsen, uitschakelen of bewaren. De AI kan geen enkel bestand op je Mac wijzigen."
+          }
+        }
+      }
+    },
     "Purr stays in the menu bar instead of quitting. The Dock icon remains available.": {
       "extractionState": "manual",
       "localizations": {
@@ -27065,6 +29700,40 @@
         }
       }
     },
+    "Read-only advice — AI cannot delete, move or change anything": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only advice — AI cannot delete, move or change anything"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen-lezen advies — AI kan niets verwijderen, verplaatsen of wijzigen"
+          }
+        }
+      }
+    },
+    "Read-only advice — Purr never changes files automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only advice — Purr never changes files automatically."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen-lezen advies — Purr wijzigt nooit automatisch bestanden."
+          }
+        }
+      }
+    },
     "Read-only check across memory pressure, CPU and thermals, Low Power Mode, disk headroom, startup agents and caches. Nothing changes until you confirm.": {
       "extractionState": "manual",
       "localizations": {
@@ -27354,6 +30023,23 @@
         }
       }
     },
+    "Ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klaar"
+          }
+        }
+      }
+    },
     "Ready to draft an AI structure plan": {
       "extractionState": "manual",
       "localizations": {
@@ -27405,6 +30091,23 @@
         }
       }
     },
+    "Reasoning: %d chars": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reasoning: %d chars"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redeneren: %d tekens"
+          }
+        }
+      }
+    },
     "Rebuild user Launch Services database": {
       "extractionState": "manual",
       "localizations": {
@@ -27422,6 +30125,23 @@
         }
       }
     },
+    "Receive Plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receive Plan"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan ontvangen"
+          }
+        }
+      }
+    },
     "Received": {
       "extractionState": "manual",
       "localizations": {
@@ -27435,6 +30155,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ontvangen"
+          }
+        }
+      }
+    },
+    "Receiving explanation from %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving explanation from %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg ontvangen van %@…"
+          }
+        }
+      }
+    },
+    "Receiving explanation… (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving explanation… (%@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg ontvangen… (%@)"
+          }
+        }
+      }
+    },
+    "Receiving plan… %d moves drafted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving plan… %d moves drafted"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan ontvangen… %d verplaatsingen opgesteld"
+          }
+        }
+      }
+    },
+    "Receiving plan… (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving plan… (%@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan ontvangen… (%@)"
+          }
+        }
+      }
+    },
+    "Receiving response from %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving response from %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwoord ontvangen van %@…"
           }
         }
       }
@@ -27554,6 +30359,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Maak ruimte vrij zonder te raken aan wat belangrijk is."
+          }
+        }
+      }
+    },
+    "Recommendations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommendations"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aanbevelingen"
+          }
+        }
+      }
+    },
+    "Recommended to keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommended to keep"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aanbevolen om te bewaren"
           }
         }
       }
@@ -27809,6 +30648,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Externe Apple-events"
+          }
+        }
+      }
+    },
+    "Remote IP addresses & hostnames are never sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote IP addresses & hostnames are never sent"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Externe IP-adressen en hostnamen worden nooit verzonden"
           }
         }
       }
@@ -28374,6 +31230,125 @@
         }
       }
     },
+    "Repeated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeated"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhaald"
+          }
+        }
+      }
+    },
+    "Repeated download": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeated download"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhaalde download"
+          }
+        }
+      }
+    },
+    "Repeated download (%d copies)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeated download (%d copies)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhaalde download (%d kopieën)"
+          }
+        }
+      }
+    },
+    "Repeated download of %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeated download of %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhaalde download van %@"
+          }
+        }
+      }
+    },
+    "Repeated download of %@ (%d copies)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeated download of %@ (%d copies)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhaalde download van %@ (%d kopieën)"
+          }
+        }
+      }
+    },
+    "Repeated download · %d copies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeated download · %d copies"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhaalde download · %d kopieën"
+          }
+        }
+      }
+    },
+    "Repeated downloads": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeated downloads"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhaalde downloads"
+          }
+        }
+      }
+    },
     "Replace Now": {
       "extractionState": "manual",
       "localizations": {
@@ -28642,6 +31617,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick Look-miniatuurcache resetten"
+          }
+        }
+      }
+    },
+    "Reset URL": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset URL"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL herstellen"
           }
         }
       }
@@ -29054,6 +32046,23 @@
         }
       }
     },
+    "Review carefully": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review carefully"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zorgvuldig bekijken"
+          }
+        }
+      }
+    },
     "Review external drive results": {
       "extractionState": "manual",
       "localizations": {
@@ -29139,6 +32148,23 @@
         }
       }
     },
+    "Review sanitized JSON before sending to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review sanitized JSON before sending to %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer opgeschoonde JSON voordat je verstuurt naar %@"
+          }
+        }
+      }
+    },
     "Review selected apps…": {
       "extractionState": "manual",
       "localizations": {
@@ -29207,6 +32233,23 @@
         }
       }
     },
+    "Review this folder plan and point out anything to double-check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review this folder plan and point out anything to double-check"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beoordeel dit mapplan en wijs op zaken om extra te controleren"
+          }
+        }
+      }
+    },
     "Review what will change below. Every path and process identity is rechecked immediately before acting.": {
       "extractionState": "manual",
       "localizations": {
@@ -29220,6 +32263,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Controleer hieronder wat er verandert. Elk pad en elke procesidentiteit wordt vlak voor uitvoering opnieuw gecontroleerd."
+          }
+        }
+      }
+    },
+    "Reviewing %d queued items before permanent erasure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reviewing %d queued items before permanent erasure"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d geselecteerde items controleren voor permanent wissen"
           }
         }
       }
@@ -29339,6 +32399,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lokaal AI-plan uitvoeren"
+          }
+        }
+      }
+    },
+    "Run Local Explanation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Local Explanation"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale uitleg uitvoeren"
           }
         }
       }
@@ -29475,6 +32552,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Draait lokaal op deze Mac via Ollama · niets verlaat je Mac"
+          }
+        }
+      }
+    },
+    "Runs locally on your Mac (%@). Metadata JSON only — nothing leaves this Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs locally on your Mac (%@). Metadata JSON only — nothing leaves this Mac."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draait lokaal op je Mac (%@). Alleen metadata-JSON — niets verlaat deze Mac."
           }
         }
       }
@@ -29666,6 +32760,40 @@
         }
       }
     },
+    "Safe to remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safe to remove"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veilig te verwijderen"
+          }
+        }
+      }
+    },
+    "Safety Check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safety Check"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veiligheidscheck"
+          }
+        }
+      }
+    },
     "Same as battery": {
       "extractionState": "manual",
       "localizations": {
@@ -29747,6 +32875,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Opgeslagen in sleutelhanger"
+          }
+        }
+      }
+    },
+    "Saved securely in macOS Keychain (this Mac only).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved securely in macOS Keychain (this Mac only)."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veilig opgeslagen in de macOS Sleutelhanger (alleen op deze Mac)."
           }
         }
       }
@@ -31162,6 +34307,23 @@
         }
       }
     },
+    "Send Metadata & Explain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send Metadata & Explain"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metadata versturen & uitleggen"
+          }
+        }
+      }
+    },
     "Send Metadata & Generate Plan": {
       "extractionState": "manual",
       "localizations": {
@@ -31175,6 +34337,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Metadata versturen & plan maken"
+          }
+        }
+      }
+    },
+    "Sending context JSON to %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending context JSON to %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Context-JSON versturen naar %@…"
+          }
+        }
+      }
+    },
+    "Sending metadata JSON to %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending metadata JSON to %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metadata-JSON versturen naar %@…"
+          }
+        }
+      }
+    },
+    "Sends a read-only JSON list of filenames, sizes and dates to %@ — never file contents. You review the exact JSON first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sends a read-only JSON list of filenames, sizes and dates to %@ — never file contents. You review the exact JSON first."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verstuurt alleen een lees-only JSON-lijst met bestandsnamen, groottes en datums naar %@ — nooit bestandsinhoud. Je controleert eerst de exacte JSON."
+          }
+        }
+      }
+    },
+    "Sensitive filenames masked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sensitive filenames masked"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gevoelige bestandsnamen gemaskeerd"
+          }
+        }
+      }
+    },
+    "Sensitive kept local": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sensitive kept local"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gevoelig lokaal gehouden"
           }
         }
       }
@@ -31196,6 +34443,40 @@
         }
       }
     },
+    "Sent JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verzonden JSON"
+          }
+        }
+      }
+    },
+    "Sent only to the AI endpoint you configured — never to Purr's developers. Zero bytes of file content and no Home path.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent only to the AI endpoint you configured — never to Purr's developers. Zero bytes of file content and no Home path."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wordt alleen verzonden naar het AI-eindpunt dat jij hebt ingesteld — nooit naar de makers van Purr. Nul bytes bestandsinhoud en geen Thuismap-pad."
+          }
+        }
+      }
+    },
     "Serious": {
       "extractionState": "manual",
       "localizations": {
@@ -31209,6 +34490,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ernstig"
+          }
+        }
+      }
+    },
+    "Server rejected response_format — retrying cleanly…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server rejected response_format — retrying cleanly…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server weigerde response_format — opnieuw proberen…"
+          }
+        }
+      }
+    },
+    "Server rejected stream_options — retrying cleanly…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server rejected stream_options — retrying cleanly…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server weigerde stream_options — opnieuw proberen…"
+          }
+        }
+      }
+    },
+    "Server rejected streaming — retrying in standard mode…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server rejected streaming — retrying in standard mode…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server weigerde streaming — opnieuw proberen in standaardmodus…"
+          }
+        }
+      }
+    },
+    "Server rejected thinking parameter — retrying cleanly…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server rejected thinking parameter — retrying cleanly…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server weigerde thinking-parameter — opnieuw proberen…"
           }
         }
       }
@@ -31430,6 +34779,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kortere intervallen zijn gedetailleerder maar gebruiken iets meer energie."
+          }
+        }
+      }
+    },
+    "Should I Reset this app, Uninstall it, or keep its app data?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Should I Reset this app, Uninstall it, or keep its app data?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moet ik deze app resetten, verwijderen of de appgegevens bewaren?"
+          }
+        }
+      }
+    },
+    "Should I remove, move, or keep this?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Should I remove, move, or keep this?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moet ik dit verwijderen, verplaatsen of bewaren?"
+          }
+        }
+      }
+    },
+    "Should I use Trash or archive any of these instead?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Should I use Trash or archive any of these instead?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kan ik beter de Prullenmand gebruiken of iets archiveren?"
+          }
+        }
+      }
+    },
+    "Show Activity & JSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Activity & JSON"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activiteit & JSON tonen"
           }
         }
       }
@@ -31872,6 +35289,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sinds deze Mac startte"
+          }
+        }
+      }
+    },
+    "Single macOS security setting status only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single macOS security setting status only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen status van één macOS-beveiligingsinstelling"
           }
         }
       }
@@ -33117,6 +36551,23 @@
         }
       }
     },
+    "Stored only in this Mac's Keychain (not synced to iCloud) and pinned to its host — never written to preferences, exports or logs.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored only in this Mac's Keychain (not synced to iCloud) and pinned to its host — never written to preferences, exports or logs."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen opgeslagen in de Sleutelhanger van deze Mac (niet gesynchroniseerd met iCloud) en gekoppeld aan de host — nooit in voorkeuren, exports of logs."
+          }
+        }
+      }
+    },
     "Stored only in your macOS Keychain — never written to preferences, exports or logs.": {
       "extractionState": "manual",
       "localizations": {
@@ -33147,6 +36598,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cache voor gestreamde audio en albumhoezen — groeit weer aan tijdens het luisteren."
+          }
+        }
+      }
+    },
+    "Streaming structure plan from %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming structure plan from %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Structuurplan live ontvangen van %@…"
+          }
+        }
+      }
+    },
+    "Strictly opt-in AI Helper across Purr (read-only explanations) and semantic structuring in Folder Organizer. Bring your own DeepSeek key or run privately with local Ollama.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strictly opt-in AI Helper across Purr (read-only explanations) and semantic structuring in Folder Organizer. Bring your own DeepSeek key or run privately with local Ollama."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strikt optionele AI-hulp door heel Purr (alleen-lezen uitleg) en semantische ordening in Mapordening. Gebruik je eigen DeepSeek-sleutel of draai privé met lokale Ollama."
           }
         }
       }
@@ -33202,6 +36687,23 @@
         }
       }
     },
+    "Structured JSON returned by %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Structured JSON returned by %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestructureerde JSON ontvangen van %@"
+          }
+        }
+      }
+    },
     "Success": {
       "extractionState": "manual",
       "localizations": {
@@ -33215,6 +36717,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gelukt"
+          }
+        }
+      }
+    },
+    "Summarize what changed in these updates": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize what changed in these updates"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vat samen wat er is veranderd in deze updates"
           }
         }
       }
@@ -33916,6 +37435,23 @@
         }
       }
     },
+    "The AI model cannot see your Mac's filesystem. Purr sends only this read-only JSON catalog of file names, extensions, sizes and dates so the AI can propose a clean folder layout. Every suggested move is then checked locally by Purr's safety validator before you decide whether to apply it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI model cannot see your Mac's filesystem. Purr sends only this read-only JSON catalog of file names, extensions, sizes and dates so the AI can propose a clean folder layout. Every suggested move is then checked locally by Purr's safety validator before you decide whether to apply it."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het AI-model kan het bestandssysteem van je Mac niet zien. Purr stuurt alleen deze lees-only JSON-lijst met bestandsnamen, extensies, groottes en datums zodat de AI een nette mapindeling kan voorstellen. Elke voorgestelde verplaatsing wordt daarna lokaal gecontroleerd door Purrs veiligheidsvalidator voordat jij beslist om deze toe te passen."
+          }
+        }
+      }
+    },
     "The AI model returned an empty response.": {
       "extractionState": "manual",
       "localizations": {
@@ -33929,6 +37465,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Het AI-model gaf een leeg antwoord terug."
+          }
+        }
+      }
+    },
+    "The AI response exceeded Purr's safety size limit (%@).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI response exceeded Purr's safety size limit (%@)."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het AI-antwoord overschreed Purrs veiligheidslimiet (%@)."
           }
         }
       }
@@ -34885,6 +38438,23 @@
         }
       }
     },
+    "There are no eligible files in this payload to send.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no eligible files in this payload to send."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er zijn geen geschikte bestanden in deze gegevens om te versturen."
+          }
+        }
+      }
+    },
     "There are no eligible files to organize in this folder.": {
       "extractionState": "manual",
       "localizations": {
@@ -35017,6 +38587,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deze deelservices antwoordden lokaal, maar de netwerksockettabel kon niet worden gelezen. Controleer Algemeen → Delen voor het volledige overzicht."
+          }
+        }
+      }
+    },
+    "Things to keep in mind": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Things to keep in mind"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Om rekening mee te houden"
           }
         }
       }
@@ -35820,6 +39407,23 @@
         }
       }
     },
+    "This request stays on your Mac (%@). Review the exact JSON below.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This request stays on your Mac (%@). Review the exact JSON below."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze aanvraag blijft op je Mac (%@). Controleer de exacte JSON hieronder."
+          }
+        }
+      }
+    },
     "This request stays on your Mac (%@). Review the exact JSON manifest below.": {
       "extractionState": "manual",
       "localizations": {
@@ -36126,6 +39730,23 @@
         }
       }
     },
+    "Top %d space consumers in %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top %d space consumers in %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top %d ruimteverbruikers in %@"
+          }
+        }
+      }
+    },
     "Total": {
       "extractionState": "manual",
       "localizations": {
@@ -36360,6 +39981,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boomkaart"
+          }
+        }
+      }
+    },
+    "Truncated excessive AI operations beyond safety limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Truncated excessive AI operations beyond safety limit."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buitensporig aantal AI-bewerkingen afgekapt bij de veiligheidslimiet."
           }
         }
       }
@@ -37180,6 +40818,23 @@
         }
       }
     },
+    "Update": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bijwerken"
+          }
+        }
+      }
+    },
     "Update available": {
       "extractionState": "manual",
       "localizations": {
@@ -37877,6 +41532,23 @@
         }
       }
     },
+    "Validated read-only explanation (%d recommendations).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Validated read-only explanation (%d recommendations)."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen-lezen uitleg gevalideerd (%d aanbevelingen)."
+          }
+        }
+      }
+    },
     "Vendor uninstaller": {
       "extractionState": "manual",
       "localizations": {
@@ -38353,6 +42025,244 @@
         }
       }
     },
+    "What are the differences between battery and plugged-in mode?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What are the differences between battery and plugged-in mode?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat zijn de verschillen tussen batterij en netstroom?"
+          }
+        }
+      }
+    },
+    "What are these listening network processes and are they normal?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What are these listening network processes and are they normal?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat zijn deze luisterende netwerkprocessen en zijn ze normaal?"
+          }
+        }
+      }
+    },
+    "What does this app do and what data is stored in its support files?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What does this app do and what data is stored in its support files?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat doet deze app en welke gegevens staan in de ondersteuningsbestanden?"
+          }
+        }
+      }
+    },
+    "What does this extension do and is it safe to keep or disable?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What does this extension do and is it safe to keep or disable?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat doet deze extensie en is het veilig om te bewaren of uit te schakelen?"
+          }
+        }
+      }
+    },
+    "What does this startup item do and why does it run at login?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What does this startup item do and why does it run at login?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat doet dit opstartitem en waarom start het bij inloggen?"
+          }
+        }
+      }
+    },
+    "What happens if I clear browser caches vs cookies vs history?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What happens if I clear browser caches vs cookies vs history?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat gebeurt er als ik browsercaches, cookies of geschiedenis wis?"
+          }
+        }
+      }
+    },
+    "What happens if I clear this browser data?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What happens if I clear this browser data?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat gebeurt er als ik deze browsergegevens wis?"
+          }
+        }
+      }
+    },
+    "What happens to my apps or files if I move this to Trash?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What happens to my apps or files if I move this to Trash?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat gebeurt er met mijn apps of bestanden als ik dit naar de Prullenmand verplaats?"
+          }
+        }
+      }
+    },
+    "What is actually slowing this Mac down right now?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is actually slowing this Mac down right now?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat maakt deze Mac op dit moment echt traag?"
+          }
+        }
+      }
+    },
+    "What is safe to clean up right now vs leave alone?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is safe to clean up right now vs leave alone?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat is veilig om nu op te ruimen en wat kan ik beter laten staan?"
+          }
+        }
+      }
+    },
+    "What is this item and why is it safe or unsafe to remove?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is this item and why is it safe or unsafe to remove?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat is dit item en waarom is het wel of niet veilig om te verwijderen?"
+          }
+        }
+      }
+    },
+    "What is this listening process and why is this port open?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is this listening process and why is this port open?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat is dit luisterende proces en waarom staat deze poort open?"
+          }
+        }
+      }
+    },
+    "What should I definitely NOT remove here?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What should I definitely NOT remove here?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat moet ik hier absoluut NIET verwijderen?"
+          }
+        }
+      }
+    },
+    "What should I prioritize first on this Mac, and why?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What should I prioritize first on this Mac, and why?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat kan ik het beste als eerste aanpakken op deze Mac, en waarom?"
+          }
+        }
+      }
+    },
     "What this reading includes": {
       "extractionState": "manual",
       "localizations": {
@@ -38400,6 +42310,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wat is er nieuw"
+          }
+        }
+      }
+    },
+    "When is Offline Rules better than AI Structure?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When is Offline Rules better than AI Structure?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wanneer zijn Offline regels beter dan AI-structuur?"
+          }
+        }
+      }
+    },
+    "When should I choose Reset App instead of Uninstall?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When should I choose Reset App instead of Uninstall?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wanneer kies ik App resetten in plaats van Verwijderen?"
           }
         }
       }
@@ -38455,6 +42399,261 @@
         }
       }
     },
+    "Which Intel or rarely used apps might be worth reviewing?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which Intel or rarely used apps might be worth reviewing?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke Intel- of zelden gebruikte apps zijn de moeite waard om te bekijken?"
+          }
+        }
+      }
+    },
+    "Which items are needed by my apps and should stay enabled?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which items are needed by my apps and should stay enabled?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke items hebben mijn apps nodig en moeten ingeschakeld blijven?"
+          }
+        }
+      }
+    },
+    "Which items are safe to clear without signing me out of websites?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which items are safe to clear without signing me out of websites?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke items kan ik veilig wissen zonder uitgelogd te worden op websites?"
+          }
+        }
+      }
+    },
+    "Which items free the most space safely?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which items free the most space safely?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke items maken het veiligst de meeste ruimte vrij?"
+          }
+        }
+      }
+    },
+    "Which large folders are safe to clean or move, and why?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which large folders are safe to clean or move, and why?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke grote mappen zijn veilig op te ruimen of te verplaatsen, en waarom?"
+          }
+        }
+      }
+    },
+    "Which of these extensions are unfamiliar or unnecessary?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which of these extensions are unfamiliar or unnecessary?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke van deze extensies zijn onbekend of overbodig?"
+          }
+        }
+      }
+    },
+    "Which running processes are using the most resources and why?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which running processes are using the most resources and why?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke actieve processen gebruiken de meeste systeembronnen en waarom?"
+          }
+        }
+      }
+    },
+    "Which setting gives the biggest security improvement?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which setting gives the biggest security improvement?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke instelling geeft de grootste beveiligingsverbetering?"
+          }
+        }
+      }
+    },
+    "Which startup agents or apps are safe to quit or disable?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which startup agents or apps are safe to quit or disable?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke opstartagents of apps zijn veilig te stoppen of uit te schakelen?"
+          }
+        }
+      }
+    },
+    "Which startup items are safe to disable to speed up login?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which startup items are safe to disable to speed up login?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke opstartitems kunnen veilig uit om het inloggen te versnellen?"
+          }
+        }
+      }
+    },
+    "Which updates look most important for security or stability?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which updates look most important for security or stability?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke updates lijken het belangrijkst voor beveiliging of stabiliteit?"
+          }
+        }
+      }
+    },
+    "Why does this macOS security setting matter?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why does this macOS security setting matter?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarom is deze macOS-beveiligingsinstelling belangrijk?"
+          }
+        }
+      }
+    },
+    "Why is Purr sending a JSON file?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why is Purr sending a JSON file?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarom verstuurt Purr een JSON-bestand?"
+          }
+        }
+      }
+    },
+    "Why is it safe to remove these, and what rebuilds automatically?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why is it safe to remove these, and what rebuilds automatically?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarom is het veilig om dit te verwijderen en wat wordt automatisch herbouwd?"
+          }
+        }
+      }
+    },
+    "Why it matters & what happens": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why it matters & what happens"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarom dit belangrijk is & wat er gebeurt"
+          }
+        }
+      }
+    },
     "Why items are skipped": {
       "extractionState": "manual",
       "localizations": {
@@ -38472,6 +42671,23 @@
         }
       }
     },
+    "Why should I keep exact duplicates separate instead of deleting immediately?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why should I keep exact duplicates separate instead of deleting immediately?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarom zet ik exacte duplicaten beter eerst apart in plaats van direct te verwijderen?"
+          }
+        }
+      }
+    },
     "Why this was flagged": {
       "extractionState": "manual",
       "localizations": {
@@ -38485,6 +42701,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Waarom dit is gemarkeerd"
+          }
+        }
+      }
+    },
+    "Why were these flagged, and which ones are safe to Trash?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why were these flagged, and which ones are safe to Trash?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarom zijn deze gemarkeerd en welke kunnen veilig naar de Prullenmand?"
+          }
+        }
+      }
+    },
+    "Will clearing this sign me out or delete saved passwords?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will clearing this sign me out or delete saved passwords?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Word ik hierdoor uitgelogd of worden opgeslagen wachtwoorden gewist?"
           }
         }
       }
@@ -38944,6 +43194,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "bijv. Groepeer facturen per jaar; houd installatiebestanden in Installers/"
+          }
+        }
+      }
+    },
+    "e.g. Why is it safe to remove this, or what happens if I disable it?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. Why is it safe to remove this, or what happens if I disable it?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bijv. Waarom kan ik dit veilig verwijderen, of wat gebeurt er als ik het uitschakel?"
           }
         }
       }
@@ -39509,6 +43776,40 @@
         }
       }
     },
+    "macOS pmset battery and plugged-in power settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS pmset battery and plugged-in power settings"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS pmset-energie-instellingen voor batterij en netstroom"
+          }
+        }
+      }
+    },
+    "macOS pmset power keys only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS pmset power keys only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen macOS pmset-energiesleutels"
+          }
+        }
+      }
+    },
     "macOS refused to force quit %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -39556,6 +43857,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS meldt SMART-status ‘%@’. Maak een back-up van belangrijke bestanden en controleer de schijf met Schijfhulpprogramma."
+          }
+        }
+      }
+    },
+    "macOS security checks and local listening services": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS security checks and local listening services"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS-beveiligingscontroles en lokale luisterende diensten"
           }
         }
       }
@@ -39968,6 +44286,23 @@
         }
       }
     },
+    "• Cloud providers such as DeepSeek (api.deepseek.com) always show the exact destination URL and JSON payload for confirmation before sending. HTTPS TLS 1.2+ is enforced, HTTP redirects are blocked, and API keys are host-pinned in macOS Keychain.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Cloud providers such as DeepSeek (api.deepseek.com) always show the exact destination URL and JSON payload for confirmation before sending. HTTPS TLS 1.2+ is enforced, HTTP redirects are blocked, and API keys are host-pinned in macOS Keychain."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Cloud-aanbieders zoals DeepSeek (api.deepseek.com) tonen altijd eerst de exacte doel-URL en JSON-gegevens ter bevestiging. HTTPS TLS 1.2+ wordt afgedwongen, HTTP-omleidingen worden geblokkeerd en API-sleutels zijn per host vastgezet in de macOS Sleutelhanger."
+          }
+        }
+      }
+    },
     "• Local Ollama or LM Studio on 127.0.0.1 keeps all requests on this Mac with zero external network traffic.": {
       "extractionState": "manual",
       "localizations": {
@@ -39998,6 +44333,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "• Alleen relatieve bestandsnamen, extensies, groottes en datums worden in AI-verzoeken meegestuurd — nooit bestandsinhoud en nooit je thuismappad."
+          }
+        }
+      }
+    },
+    "• Only relative file names, extensions, sizes and dates are included in AI requests — never file contents and never your Home path. Sensitive filenames (.pem, .key, .env, credentials, google-services.json, password vaults) are automatically excluded from cloud requests by default.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Only relative file names, extensions, sizes and dates are included in AI requests — never file contents and never your Home path. Sensitive filenames (.pem, .key, .env, credentials, google-services.json, password vaults) are automatically excluded from cloud requests by default."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Alleen relatieve bestandsnamen, extensies, groottes en datums worden meegestuurd — nooit bestandsinhoud en nooit je Thuismap-pad. Gevoelige bestandsnamen (.pem, .key, .env, inloggegevens, google-services.json, wachtwoordkluizen) worden standaard uitgesloten voor cloud-aanvragen."
+          }
+        }
+      }
+    },
+    "• Purr validates every AI suggestion locally in Swift, blocks unsafe paths, Unicode spoofing, Git repos, app bundles and extension swaps, never deletes files and logs every batch for one-click Undo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Purr validates every AI suggestion locally in Swift, blocks unsafe paths, Unicode spoofing, Git repos, app bundles and extension swaps, never deletes files and logs every batch for one-click Undo."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Purr valideert elke AI-suggestie lokaal in Swift, blokkeert onveilige paden, Unicode-spoofing, Git-repo’s, app-bundels en extensiewijzigingen, verwijdert nooit bestanden en logt elke batch voor Ongedaan maken met één klik."
           }
         }
       }

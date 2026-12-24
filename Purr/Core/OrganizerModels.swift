@@ -110,6 +110,18 @@ struct OfflineRuleOptions: Equatable, Codable, Sendable {
 
 // MARK: - Scanned items & planned operations
 
+enum OrganizerDuplicateKind: String, Codable, Hashable, Sendable {
+    case exact
+    case repeatedDownload
+
+    var badgeTitle: String {
+        switch self {
+        case .exact: return L("Exact duplicate")
+        case .repeatedDownload: return L("Repeated download")
+        }
+    }
+}
+
 struct OrganizerItem: Identifiable, Hashable, Codable, Sendable {
     var id: Int
     var url: URL
@@ -122,6 +134,10 @@ struct OrganizerItem: Identifiable, Hashable, Codable, Sendable {
     var kind: OrganizerFileKind
     var fingerprint: FileFingerprint
     var contentHash: String? = nil
+    var duplicateKind: OrganizerDuplicateKind? = nil
+    var duplicateOfItemID: Int? = nil
+    var duplicateGroupSize: Int = 1
+    var duplicateBaseName: String? = nil
 
     var displayPath: String { PathDisplay.short(url.path) }
 }
@@ -134,6 +150,9 @@ struct OrganizerScanSnapshot: Sendable {
     var existingSubfolders: [String]
     var skipped: [SkippedItem]
     var duplicateGroupCount: Int
+    var repeatedDownloadGroupCount: Int = 0
+    var exactDuplicateItemCount: Int = 0
+    var repeatedDownloadItemCount: Int = 0
     var truncated: Bool
     var duration: TimeInterval
 
@@ -144,6 +163,7 @@ struct OrganizerScanSnapshot: Sendable {
 enum OrganizerPlanSource: String, Codable, Hashable, Sendable {
     case offlineRule
     case duplicate
+    case repeatedDuplicate
     case aiHigh
     case aiMedium
     case aiLow
@@ -152,6 +172,7 @@ enum OrganizerPlanSource: String, Codable, Hashable, Sendable {
         switch self {
         case .offlineRule: return L("Rule")
         case .duplicate: return L("Duplicate")
+        case .repeatedDuplicate: return L("Repeated")
         case .aiHigh: return L("AI · High")
         case .aiMedium: return L("AI · Medium")
         case .aiLow: return L("AI · Review")
@@ -178,6 +199,8 @@ struct OrganizerOperation: Identifiable, Hashable, Codable, Sendable {
     var fingerprint: FileFingerprint
     var reason: String
     var sourceBadge: OrganizerPlanSource
+    var duplicateKind: OrganizerDuplicateKind? = nil
+    var duplicateNote: String? = nil
 
     var isRename: Bool { originalName != targetName }
     var targetFolderDisplay: String {
@@ -198,6 +221,11 @@ struct OrganizerPlan: Sendable {
     var newFolders: [String] = []
     var promptTokens: Int? = nil
     var completionTokens: Int? = nil
+    var elapsedSeconds: TimeInterval? = nil
+    var endpointHost: String? = nil
+    var excludedSensitiveCount: Int = 0
+    var exactDuplicateCount: Int = 0
+    var repeatedDownloadCount: Int = 0
 
     var totalBytes: Int64 { operations.reduce(0) { $0 + $1.size } }
 }
@@ -215,12 +243,101 @@ struct OrganizerTargetGroup: Identifiable {
 struct OrganizerAIPayloadPreview: Identifiable, Sendable {
     var id = UUID()
     var configuration: AIConfiguration
+    var endpointURL: String
     var rootDisplayName: String
+    var snapshotScannedAt: Date
     var itemCount: Int
     var omittedItemCount: Int
+    var excludedSensitiveCount: Int
+    var excludedSensitiveNames: [String]
+    var includedItemIDs: Set<Int>
     var allowRenames: Bool
+    var excludeSensitiveFiles: Bool
+    var isolateDuplicates: Bool = true
+    var exactDuplicateCount: Int = 0
+    var repeatedDownloadCount: Int = 0
     var manifestJSON: String
+    var fullRequestJSON: String
     var estimatedBytes: Int
+}
+
+// MARK: - Live AI Run Transparency & Trace
+
+enum OrganizerAIStage: Int, CaseIterable, Sendable {
+    case preparing = 0
+    case connecting = 1
+    case streaming = 2
+    case validating = 3
+    case finished = 4
+
+    var title: String {
+        switch self {
+        case .preparing: return L("Prepare JSON")
+        case .connecting: return L("Connect")
+        case .streaming: return L("Receive Plan")
+        case .validating: return L("Safety Check")
+        case .finished: return L("Ready")
+        }
+    }
+}
+
+struct OrganizerAILogEntry: Identifiable, Sendable {
+    var id = UUID()
+    var offsetSeconds: TimeInterval
+    var message: String
+    var isWarning: Bool = false
+}
+
+struct OrganizerAIRunTrace: Sendable {
+    var startedAt: Date
+    var finishedAt: Date?
+    var stage: OrganizerAIStage
+    var endpointURL: String
+    var endpointHost: String
+    var modelRequested: String
+    var modelUsed: String?
+    var isLocal: Bool
+    var itemCount: Int
+    var excludedSensitiveCount: Int
+    var requestBytes: Int
+    var httpStatus: Int?
+    var isStreaming: Bool = false
+    var receivedCharacters: Int = 0
+    var reasoningCharacters: Int = 0
+    var reasoningPreview: String = ""
+    var detectedOperations: Int = 0
+    var detectedFolders: [String] = []
+    var promptTokens: Int?
+    var completionTokens: Int?
+    var acceptedCount: Int = 0
+    var rejectedCount: Int = 0
+    var unchangedCount: Int = 0
+    var errorMessage: String?
+    var cancelled: Bool = false
+    var sentManifestJSON: String
+    var sentRequestJSON: String
+    var rawResponseText: String?
+    var log: [OrganizerAILogEntry] = []
+
+    var isActive: Bool {
+        finishedAt == nil && errorMessage == nil && !cancelled && stage != .finished
+    }
+
+    func elapsed(at now: Date = Date()) -> TimeInterval {
+        (finishedAt ?? now).timeIntervalSince(startedAt)
+    }
+
+    mutating func appendLog(_ message: String, isWarning: Bool = false, at now: Date = Date()) {
+        let entry = OrganizerAILogEntry(
+            offsetSeconds: max(0, now.timeIntervalSince(startedAt)),
+            message: message,
+            isWarning: isWarning
+        )
+        log.append(entry)
+        if log.count > 40 {
+            log.removeFirst(log.count - 40)
+        }
+    }
 }
 
 // MARK: - Reversible Undo journal
@@ -334,8 +451,10 @@ final class OrganizerModel: ObservableObject {
     @Published var rootRefusalMessage: String?
     @Published var ruleOptions = OfflineRuleOptions()
     @Published var snapshot: OrganizerScanSnapshot?
-    @Published var plan: OrganizerPlan?
-    @Published var selectedOperationIDs: Set<String> = []
+    @Published var offlinePlan: OrganizerPlan?
+    @Published var aiPlan: OrganizerPlan?
+    @Published var offlineSelectedOperationIDs: Set<String> = []
+    @Published var aiSelectedOperationIDs: Set<String> = []
     @Published var isScanning = false
     @Published var isPlanningAI = false
     @Published var isWorking = false
@@ -343,6 +462,9 @@ final class OrganizerModel: ObservableObject {
     @Published var phase: String = ""
     @Published var aiErrorMessage: String?
     @Published var aiGoalOverride: String = ""
+    @Published var aiExcludeSensitiveFiles: Bool = true
+    @Published var aiIsolateDuplicates: Bool = true
+    @Published var aiRunTrace: OrganizerAIRunTrace?
     @Published var pendingAIPayload: OrganizerAIPayloadPreview?
     @Published var pendingApplyConfirmation: ConfirmationRequest?
     @Published var pendingUndoBatch: OrganizerBatch?
@@ -367,6 +489,31 @@ final class OrganizerModel: ObservableObject {
         self.undoStore = undoStore ?? OrganizerUndoStore()
     }
 
+    /// Active plan for the current mode — keeping Offline and AI plans separate
+    /// so switching tabs never discards an AI plan.
+    var plan: OrganizerPlan? {
+        switch mode {
+        case .offline: return offlinePlan
+        case .ai: return aiPlan
+        case .history: return aiPlan ?? offlinePlan
+        }
+    }
+
+    var selectedOperationIDs: Set<String> {
+        get {
+            switch mode {
+            case .ai: return aiSelectedOperationIDs
+            case .offline, .history: return offlineSelectedOperationIDs
+            }
+        }
+        set {
+            switch mode {
+            case .ai: aiSelectedOperationIDs = newValue
+            case .offline, .history: offlineSelectedOperationIDs = newValue
+            }
+        }
+    }
+
     var undoableBatchesCount: Int {
         undoStore.batches.filter(\.canUndo).count
     }
@@ -388,8 +535,11 @@ final class OrganizerModel: ObservableObject {
         }
         rootRefusalMessage = nil
         selectedRoot = standardized
-        plan = nil
-        selectedOperationIDs = []
+        offlinePlan = nil
+        aiPlan = nil
+        aiRunTrace = nil
+        offlineSelectedOperationIDs = []
+        aiSelectedOperationIDs = []
         aiErrorMessage = nil
         startScan()
     }
@@ -444,13 +594,11 @@ final class OrganizerModel: ObservableObject {
             self.isScanning = false
             self.progress = 1
             self.phase = L("Scan complete")
-            if self.mode == .offline {
-                self.regenerateOfflinePlan()
-            } else {
-                // Keep AI mode clean until the user explicitly requests a new AI plan.
-                self.plan = nil
-                self.selectedOperationIDs = []
-            }
+            // Always refresh offline preview and clear stale AI plan after a rescan.
+            self.regenerateOfflinePlan()
+            self.aiPlan = nil
+            self.aiSelectedOperationIDs = []
+            self.aiRunTrace = nil
         }
     }
 
@@ -471,14 +619,13 @@ final class OrganizerModel: ObservableObject {
 
     func regenerateOfflinePlan() {
         guard let snapshot else {
-            plan = nil
-            selectedOperationIDs = []
+            offlinePlan = nil
+            offlineSelectedOperationIDs = []
             return
         }
         let generated = OrganizerOfflinePlanner.buildPlan(from: snapshot, options: ruleOptions)
-        plan = generated
-        selectedOperationIDs = Set(generated.operations.map(\.id))
-        aiErrorMessage = nil
+        offlinePlan = generated
+        offlineSelectedOperationIDs = Set(generated.operations.map(\.id))
     }
 
     func requestAIPlan() {
@@ -504,11 +651,20 @@ final class OrganizerModel: ObservableObject {
             return
         }
         aiErrorMessage = nil
+        let excludeSensitive = !config.isLocalEndpoint && aiExcludeSensitiveFiles
         let preview = OrganizerAIPlanner.buildPayloadPreview(
             snapshot: snapshot,
             configuration: config,
-            allowRenames: settings.aiAllowRenames
+            allowRenames: settings.aiAllowRenames,
+            excludeSensitiveFiles: excludeSensitive,
+            isolateDuplicates: aiIsolateDuplicates
         )
+        guard preview.itemCount > 0 else {
+            let msg = L("All files in this folder were excluded by the sensitive-filename filter. Use Offline Rules or a local Ollama model instead.")
+            aiErrorMessage = msg
+            toast(msg)
+            return
+        }
         // Cloud endpoints always require an explicit payload confirmation sheet before
         // sending even filename metadata off this Mac.
         if !config.isLocalEndpoint {
@@ -524,58 +680,220 @@ final class OrganizerModel: ObservableObject {
             return
         }
         let config = activeAIConfiguration()
+        let excludeSensitive = !config.isLocalEndpoint && aiExcludeSensitiveFiles
         pendingAIPayload = OrganizerAIPlanner.buildPayloadPreview(
             snapshot: snapshot,
             configuration: config,
-            allowRenames: settings.aiAllowRenames
+            allowRenames: settings.aiAllowRenames,
+            excludeSensitiveFiles: excludeSensitive,
+            isolateDuplicates: aiIsolateDuplicates
+        )
+    }
+
+    func rebuildPendingAIPayload(excludeSensitive: Bool) {
+        aiExcludeSensitiveFiles = excludeSensitive
+        guard let snapshot else { return }
+        let config = activeAIConfiguration()
+        pendingAIPayload = OrganizerAIPlanner.buildPayloadPreview(
+            snapshot: snapshot,
+            configuration: config,
+            allowRenames: settings.aiAllowRenames,
+            excludeSensitiveFiles: !config.isLocalEndpoint && excludeSensitive,
+            isolateDuplicates: aiIsolateDuplicates
         )
     }
 
     func executeAIPlan(preview: OrganizerAIPayloadPreview, session: URLSession? = nil) {
         guard let snapshot else { return }
+        guard settings.aiOrganizerEnabled else {
+            aiErrorMessage = AIClientError.disabled.localizedDescription
+            toast(AIClientError.disabled.localizedDescription)
+            return
+        }
+        do {
+            try AIClient.validate(preview.configuration)
+        } catch {
+            aiErrorMessage = error.localizedDescription
+            toast(error.localizedDescription)
+            return
+        }
+        guard snapshot.scannedAt == preview.snapshotScannedAt else {
+            pendingAIPayload = nil
+            let msg = L("Folder contents changed after the payload was prepared. Review the refreshed payload before sending.")
+            aiErrorMessage = msg
+            toast(msg)
+            return
+        }
+        guard preview.itemCount > 0 else {
+            pendingAIPayload = nil
+            let msg = L("There are no eligible files in this payload to send.")
+            aiErrorMessage = msg
+            toast(msg)
+            return
+        }
+
         pendingAIPayload = nil
         aiTask?.cancel()
         isPlanningAI = true
         aiErrorMessage = nil
-        phase = preview.configuration.isLocalEndpoint
-            ? L("Asking local model %@…", preview.configuration.trimmedModel)
-            : L("Requesting structure plan from %@…", preview.configuration.endpointHost)
 
-        let allowRenames = preview.allowRenames
-        let config = preview.configuration
+        var initialTrace = OrganizerAIRunTrace(
+            startedAt: Date(),
+            finishedAt: nil,
+            stage: .preparing,
+            endpointURL: preview.endpointURL,
+            endpointHost: preview.configuration.endpointHost,
+            modelRequested: preview.configuration.trimmedModel,
+            modelUsed: nil,
+            isLocal: preview.configuration.isLocalEndpoint,
+            itemCount: preview.itemCount,
+            excludedSensitiveCount: preview.excludedSensitiveCount,
+            requestBytes: preview.estimatedBytes,
+            httpStatus: nil,
+            sentManifestJSON: preview.manifestJSON,
+            sentRequestJSON: preview.fullRequestJSON
+        )
+        let sensitiveNote = preview.excludedSensitiveCount > 0
+            ? L(" (%d sensitive excluded)", preview.excludedSensitiveCount)
+            : ""
+        initialTrace.appendLog(
+            L("Prepared metadata-only JSON: %d items%@, %@ — 0 bytes of file content.",
+              preview.itemCount, sensitiveNote, Fmt.bytes(Int64(preview.estimatedBytes)))
+        )
+        aiRunTrace = initialTrace
+        phase = preview.configuration.isLocalEndpoint
+            ? L("Connecting to local model %@…", preview.configuration.trimmedModel)
+            : L("Connecting to %@…", preview.configuration.endpointHost)
+
         let ignore = ignoreList.paths
 
-        aiTask = Task {
+        aiTask = Task { [weak self] in
+            var lastLoggedOpsBucket = -1
+            var loggedReasoning = false
+
             do {
-                let generated = try await OrganizerAIPlanner.generatePlan(
+                let (generated, completion) = try await OrganizerAIPlanner.generatePlanWithCompletion(
+                    preview: preview,
                     snapshot: snapshot,
-                    configuration: config,
-                    allowRenames: allowRenames,
                     ignoreList: ignore,
-                    session: session
+                    session: session,
+                    onProgress: { [weak self] event in
+                        Task { @MainActor in
+                            guard let self, self.isPlanningAI else { return }
+                            switch event {
+                            case .connecting(let url, let payloadBytes):
+                                self.aiRunTrace?.stage = .connecting
+                                self.aiRunTrace?.requestBytes = payloadBytes
+                                let transport = preview.configuration.isLocalEndpoint
+                                    ? L("Local loopback")
+                                    : L("HTTPS TLS 1.2+, redirects blocked")
+                                self.aiRunTrace?.appendLog(
+                                    L("POST %@ (%@ · %@)", url, Fmt.bytes(Int64(payloadBytes)), transport)
+                                )
+                                self.phase = L("Sending metadata JSON to %@…", preview.configuration.endpointHost)
+
+                            case .connected(let statusCode, let streaming):
+                                self.aiRunTrace?.httpStatus = statusCode
+                                self.aiRunTrace?.isStreaming = streaming
+                                self.aiRunTrace?.stage = .streaming
+                                self.aiRunTrace?.appendLog(
+                                    streaming
+                                        ? L("HTTP %d OK — streaming structure plan from %@…", statusCode, preview.configuration.trimmedModel)
+                                        : L("HTTP %d OK — receiving response from %@…", statusCode, preview.configuration.trimmedModel)
+                                )
+                                self.phase = streaming
+                                    ? L("Streaming structure plan from %@…", preview.configuration.trimmedModel)
+                                    : L("Receiving response from %@…", preview.configuration.endpointHost)
+
+                            case .reasoning(let chars, let snippet):
+                                self.aiRunTrace?.stage = .streaming
+                                self.aiRunTrace?.reasoningCharacters = chars
+                                self.aiRunTrace?.reasoningPreview = snippet
+                                if !loggedReasoning {
+                                    loggedReasoning = true
+                                    self.aiRunTrace?.appendLog(L("Model is reasoning before drafting the JSON plan…"))
+                                }
+                                self.phase = L("Model reasoning… (%d chars)", chars)
+
+                            case .receiving(let chars, let detectedOps, let folders):
+                                self.aiRunTrace?.stage = .streaming
+                                self.aiRunTrace?.receivedCharacters = chars
+                                self.aiRunTrace?.detectedOperations = detectedOps
+                                self.aiRunTrace?.detectedFolders = folders
+                                let bucket = detectedOps / 20
+                                if detectedOps > 0 && bucket > lastLoggedOpsBucket {
+                                    lastLoggedOpsBucket = bucket
+                                    let sample = folders.prefix(3).joined(separator: ", ")
+                                    self.aiRunTrace?.appendLog(
+                                        sample.isEmpty
+                                            ? L("Drafting moves… %d proposed so far", detectedOps)
+                                            : L("Drafting moves… %d proposed so far (%@)", detectedOps, sample)
+                                    )
+                                }
+                                if detectedOps > 0 {
+                                    self.phase = L("Receiving plan… %d moves drafted", detectedOps)
+                                } else {
+                                    self.phase = L("Receiving plan… (%@)", Fmt.bytes(Int64(chars)))
+                                }
+
+                            case .retrying(let reason):
+                                self.aiRunTrace?.appendLog(reason, isWarning: true)
+                                self.phase = reason
+                            }
+                        }
+                    }
                 )
-                guard !Task.isCancelled else { return }
-                self.plan = generated
-                self.selectedOperationIDs = Set(generated.operations.map(\.id))
+                guard !Task.isCancelled, let self else { return }
+
+                self.aiRunTrace?.stage = .validating
+                self.aiRunTrace?.appendLog(
+                    L("Local safety validator verified every path: %d accepted, %d unchanged, %d blocked.",
+                      generated.operations.count, generated.unchangedCount, generated.rejectedAICount),
+                    isWarning: generated.rejectedAICount > 0
+                )
+                self.aiRunTrace?.stage = .finished
+                self.aiRunTrace?.finishedAt = Date()
+                self.aiRunTrace?.modelUsed = completion.modelUsed
+                self.aiRunTrace?.httpStatus = completion.httpStatus
+                self.aiRunTrace?.isStreaming = completion.wasStreaming
+                self.aiRunTrace?.promptTokens = completion.promptTokens
+                self.aiRunTrace?.completionTokens = completion.completionTokens
+                self.aiRunTrace?.acceptedCount = generated.operations.count
+                self.aiRunTrace?.rejectedCount = generated.rejectedAICount
+                self.aiRunTrace?.unchangedCount = generated.unchangedCount
+                self.aiRunTrace?.rawResponseText = completion.jsonText
+
+                self.aiPlan = generated
+                self.aiSelectedOperationIDs = Set(generated.operations.map(\.id))
                 self.isPlanningAI = false
                 self.phase = L("AI plan ready")
                 if generated.operations.isEmpty {
                     self.toast(L("No moves proposed — folder already looks tidy."))
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, let self else { return }
                 self.isPlanningAI = false
                 self.phase = ""
-                self.aiErrorMessage = error.localizedDescription
-                self.toast(error.localizedDescription)
+                let message = error.localizedDescription
+                self.aiErrorMessage = message
+                self.aiRunTrace?.finishedAt = Date()
+                self.aiRunTrace?.errorMessage = message
+                self.aiRunTrace?.appendLog(message, isWarning: true)
+                self.toast(message)
             }
         }
     }
 
     func cancelAIPlan() {
+        let wasPlanning = isPlanningAI
         aiTask?.cancel()
         aiTask = nil
         isPlanningAI = false
+        if wasPlanning {
+            aiRunTrace?.cancelled = true
+            aiRunTrace?.finishedAt = Date()
+            aiRunTrace?.appendLog(L("Cancelled by user."), isWarning: true)
+        }
     }
 
     private func activeAIConfiguration() -> AIConfiguration {
@@ -625,32 +943,41 @@ final class OrganizerModel: ObservableObject {
     }
 
     var selectedOperations: [OrganizerOperation] {
-        (plan?.operations ?? []).filter { selectedOperationIDs.contains($0.id) }
+        let ids = selectedOperationIDs
+        return (plan?.operations ?? []).filter { ids.contains($0.id) }
     }
 
     func toggle(_ op: OrganizerOperation) {
-        if selectedOperationIDs.contains(op.id) {
-            selectedOperationIDs.remove(op.id)
+        var ids = selectedOperationIDs
+        if ids.contains(op.id) {
+            ids.remove(op.id)
         } else {
-            selectedOperationIDs.insert(op.id)
+            ids.insert(op.id)
         }
+        selectedOperationIDs = ids
     }
 
     func toggleGroup(_ group: OrganizerTargetGroup) {
-        let ids = Set(group.operations.map(\.id))
-        if ids.isSubset(of: selectedOperationIDs) {
-            selectedOperationIDs.subtract(ids)
+        let groupIDs = Set(group.operations.map(\.id))
+        var ids = selectedOperationIDs
+        if groupIDs.isSubset(of: ids) {
+            ids.subtract(groupIDs)
         } else {
-            selectedOperationIDs.formUnion(ids)
+            ids.formUnion(groupIDs)
         }
+        selectedOperationIDs = ids
     }
 
     func selectAll(query: String) {
-        selectedOperationIDs.formUnion(filteredOperations(query: query).map(\.id))
+        var ids = selectedOperationIDs
+        ids.formUnion(filteredOperations(query: query).map(\.id))
+        selectedOperationIDs = ids
     }
 
     func deselectVisible(query: String) {
-        selectedOperationIDs.subtract(filteredOperations(query: query).map(\.id))
+        var ids = selectedOperationIDs
+        ids.subtract(filteredOperations(query: query).map(\.id))
+        selectedOperationIDs = ids
     }
 
     func deselectAll() {
@@ -711,6 +1038,7 @@ final class OrganizerModel: ObservableObject {
 
         let root = plan.rootURL
         let label = plan.sourceLabel
+        let isAI = plan.isAIGenerated
         let ignore = ignoreList.paths
 
         Task {
@@ -730,7 +1058,7 @@ final class OrganizerModel: ObservableObject {
             }
             self.history.record(
                 module: .organizer,
-                actionKey: plan.isAIGenerated ? "AI Organize" : "Organize Folder",
+                actionKey: isAI ? "AI Organize" : "Organize Folder",
                 outcome: result.outcome,
                 detail: PathDisplay.short(root.path),
                 movedToTrash: false
@@ -784,11 +1112,20 @@ final class OrganizerModel: ObservableObject {
             ignoreList.add(op.sourceURL)
             toast(L("Add to Ignore List") + ": " + op.originalName)
         }
-        selectedOperationIDs.remove(op.id)
-        if var current = plan {
+        var ids = selectedOperationIDs
+        ids.remove(op.id)
+        selectedOperationIDs = ids
+
+        if mode == .ai {
+            if var current = aiPlan {
+                current.operations.removeAll { $0.id == op.id }
+                current.unchangedCount += 1
+                aiPlan = current
+            }
+        } else if var current = offlinePlan {
             current.operations.removeAll { $0.id == op.id }
             current.unchangedCount += 1
-            plan = current
+            offlinePlan = current
         }
     }
 

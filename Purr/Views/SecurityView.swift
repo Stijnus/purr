@@ -169,9 +169,15 @@ struct SecurityView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if let route = check.route {
-                    InlineNavLink(title: route.title, external: true) {
-                        model.open(route)
+                HStack {
+                    if let route = check.route {
+                        InlineNavLink(title: route.title, external: true) {
+                            model.open(route)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11) {
+                        app.explainSecurityCheckWithAI(check)
                     }
                 }
             }
@@ -267,7 +273,11 @@ struct SecurityView: View {
                     .frame(width: 155)
                 }
                 .padding(.vertical, 6)
-                .contextMenu { copyMenu(socket) }
+                .contextMenu {
+                    Button(L("Explain with AI")) { app.explainListenerWithAI(socket) }
+                    Divider()
+                    copyMenu(socket)
+                }
                 if index < shownListeners.count - 1 {
                     Divider().opacity(0.3)
                 }

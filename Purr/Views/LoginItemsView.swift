@@ -211,6 +211,10 @@ struct LoginRow: View {
                 }
             }
             Spacer()
+            ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                AppModel.current?.explainLoginItemWithAI(record)
+            }
+            .opacity(hovering ? 1 : 0.55)
             if record.manageability == .manageable, let enabled = record.enabled {
                 Button(enabled ? L("Disable") : L("Enable"), action: action)
                     .buttonStyle(.bordered)
@@ -228,5 +232,13 @@ struct LoginRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovering ? tint.opacity(0.35) : Palette.stroke(scheme), lineWidth: 1))
         )
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button(L("Explain with AI")) { AppModel.current?.explainLoginItemWithAI(record) }
+            if record.manageability == .manageable, let enabled = record.enabled {
+                Button(enabled ? L("Disable") : L("Enable"), action: action)
+            } else {
+                Button(L("Open System Settings"), action: openSettings)
+            }
+        }
     }
 }

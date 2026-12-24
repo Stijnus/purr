@@ -66,6 +66,7 @@ final class AppModel: ObservableObject {
     let loginItems: LoginItemsModel
     let privacy: PrivacyModel
     let organizer: OrganizerModel
+    let aiHelper: AIHelperModel
     let permanentDelete: PermanentDeleteModel
     let health: HealthModel
     let menuBar: MenuBarController
@@ -127,6 +128,7 @@ final class AppModel: ObservableObject {
         self.loginItems = LoginItemsModel(settings: settings, history: history)
         self.privacy = PrivacyModel(settings: settings, ignoreList: ignore, history: history)
         self.organizer = OrganizerModel(settings: settings, ignoreList: ignore, history: history)
+        self.aiHelper = AIHelperModel(settings: settings)
         self.permanentDelete = PermanentDeleteModel(settings: settings, ignoreList: ignore, history: history)
         self.health = HealthModel(settings: settings, cleanupHistory: history, activity: HealthHistoryStore())
         self.optimize = OptimizeModel(settings: settings, ignoreList: ignore, history: history, health: self.health)
@@ -135,6 +137,11 @@ final class AppModel: ObservableObject {
         AppModel.current = self
         self.loginItemStatus = LoginItemManager.statusText
         applyAppearance()
+        aiHelper.$isPresented
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
         settings.objectWillChange
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
@@ -360,6 +367,38 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             self.mainAppWindow()?.makeKeyAndOrderFront(nil)
         }
+    }
+
+    // MARK: - Unified Read-Only AI Helper
+
+    func openAIHelperForCurrentModule() {
+        let ctx = AIHelperContextBuilder.buildModuleContext(app: self, module: selectedModule)
+        aiHelper.present(context: ctx)
+    }
+
+    func explainItemWithAI(_ item: ScanItem, module: ModuleID? = nil) {
+        let ctx = AIHelperContextBuilder.buildScanItemContext(item, module: module ?? selectedModule)
+        aiHelper.present(context: ctx)
+    }
+
+    func explainLoginItemWithAI(_ record: LoginRecord) {
+        aiHelper.present(context: AIHelperContextBuilder.buildLoginItemContext(record))
+    }
+
+    func explainExtensionWithAI(_ record: ExtensionRecord) {
+        aiHelper.present(context: AIHelperContextBuilder.buildExtensionContext(record))
+    }
+
+    func explainAppWithAI(_ record: AppRecord) {
+        aiHelper.present(context: AIHelperContextBuilder.buildAppRecordContext(record))
+    }
+
+    func explainSecurityCheckWithAI(_ check: SecurityCheck) {
+        aiHelper.present(context: AIHelperContextBuilder.buildSecurityCheckContext(check))
+    }
+
+    func explainListenerWithAI(_ socket: NetworkSocket) {
+        aiHelper.present(context: AIHelperContextBuilder.buildListenerContext(socket))
     }
 
     func focusSearch() {
