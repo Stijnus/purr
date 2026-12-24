@@ -6,6 +6,8 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-24
+
 ### Added
 
 - **Persistent scan results & multi-root Disk Space Map cache**: Purr now saves Disk Space Maps (up to 6 mapped roots such as Home, Downloads, Library or custom folders for 14 days) and module scan results (Disk Cleanup, Large Files, Maintenance, Privacy, Uninstaller, App Updater, Extensions and Login Items for 7 days) locally under `~/Library/Application Support/Purr/scan-cache/`, restoring them immediately on launch and keeping Cleanup, Large Files and Space Maps independent when switching tabs.
@@ -267,6 +269,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.9.1]: https://github.com/Stijnus/purr/releases/tag/v1.9.1
 [1.9.0]: https://github.com/Stijnus/purr/releases/tag/v1.9.0
 [1.8.0]: https://github.com/Stijnus/purr/releases/tag/v1.8.0
 [1.7.0]: https://github.com/Stijnus/purr/releases/tag/v1.7.0
