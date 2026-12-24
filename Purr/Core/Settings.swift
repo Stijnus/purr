@@ -210,6 +210,14 @@ final class AppSettings: ObservableObject {
     @Published var skippedAppVersions: [String: String] { didSet { defaults.set(skippedAppVersions, forKey: Keys.skippedAppVersions) } }
     @Published var securityResolveHostnames: Bool { didSet { defaults.set(securityResolveHostnames, forKey: Keys.securityResolveHostnames) } }
 
+    // Opt-in AI Organizer (BYOK / local Ollama — off by default, keys stay in Keychain)
+    @Published var aiOrganizerEnabled: Bool { didSet { defaults.set(aiOrganizerEnabled, forKey: Keys.aiOrganizerEnabled) } }
+    @Published var aiProviderPreset: AIProviderPreset { didSet { defaults.set(aiProviderPreset.rawValue, forKey: Keys.aiProviderPreset) } }
+    @Published var aiBaseURL: String { didSet { defaults.set(aiBaseURL, forKey: Keys.aiBaseURL) } }
+    @Published var aiModel: String { didSet { defaults.set(aiModel, forKey: Keys.aiModel) } }
+    @Published var aiAllowRenames: Bool { didSet { defaults.set(aiAllowRenames, forKey: Keys.aiAllowRenames) } }
+    @Published var aiCustomInstructions: String { didSet { defaults.set(aiCustomInstructions, forKey: Keys.aiCustomInstructions) } }
+
     private enum Keys {
         static let language = "purr.language"
         static let appearance = "purr.appearance"
@@ -250,6 +258,12 @@ final class AppSettings: ObservableObject {
         static let trashWatcherEnabled = "purr.trashWatcherEnabled"
         static let skippedAppVersions = "purr.skippedAppVersions"
         static let securityResolveHostnames = "purr.securityResolveHostnames"
+        static let aiOrganizerEnabled = "purr.aiOrganizerEnabled"
+        static let aiProviderPreset = "purr.aiProviderPreset"
+        static let aiBaseURL = "purr.aiBaseURL"
+        static let aiModel = "purr.aiModel"
+        static let aiAllowRenames = "purr.aiAllowRenames"
+        static let aiCustomInstructions = "purr.aiCustomInstructions"
     }
 
     func reset() {
@@ -292,6 +306,13 @@ final class AppSettings: ObservableObject {
         trashWatcherEnabled = false
         skippedAppVersions = [:]
         securityResolveHostnames = false
+        aiOrganizerEnabled = false
+        aiProviderPreset = .deepseek
+        aiBaseURL = AIProviderPreset.deepseek.defaultBaseURL
+        aiModel = AIProviderPreset.deepseek.defaultModel
+        aiAllowRenames = false
+        aiCustomInstructions = ""
+        AIKeychainStore.clearAllKeys()
     }
 
     init(memoryDefaults: [String: Any]? = nil) {
@@ -347,6 +368,13 @@ final class AppSettings: ObservableObject {
         trashWatcherEnabled = defaults.object(forKey: Keys.trashWatcherEnabled) as? Bool ?? false
         skippedAppVersions = defaults.stringDictionary(forKey: Keys.skippedAppVersions) ?? [:]
         securityResolveHostnames = defaults.object(forKey: Keys.securityResolveHostnames) as? Bool ?? false
+        aiOrganizerEnabled = defaults.object(forKey: Keys.aiOrganizerEnabled) as? Bool ?? false
+        let savedPreset = AIProviderPreset(rawValue: defaults.string(forKey: Keys.aiProviderPreset) ?? "") ?? .deepseek
+        aiProviderPreset = savedPreset
+        aiBaseURL = defaults.string(forKey: Keys.aiBaseURL) ?? savedPreset.defaultBaseURL
+        aiModel = defaults.string(forKey: Keys.aiModel) ?? savedPreset.defaultModel
+        aiAllowRenames = defaults.object(forKey: Keys.aiAllowRenames) as? Bool ?? false
+        aiCustomInstructions = defaults.string(forKey: Keys.aiCustomInstructions) ?? ""
         // Migrate values stored by earlier Purr builds so the pickers
         // always have a matching tag.
         if !Rules.trashAlertThresholdBytes.contains(Int64(trashThresholdMB) * 1_000_000) {
@@ -626,6 +654,7 @@ enum AppPaths {
     }
 
     static var scanCacheDirectory: URL { appSupport.appendingPathComponent("scan-cache", isDirectory: true) }
+    static var organizerHistoryFile: URL { appSupport.appendingPathComponent("organizer-history.json") }
 
     static func ensureSupportDirectory() throws {
         migrateLegacySupportIfNeeded()
