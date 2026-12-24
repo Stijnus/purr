@@ -275,6 +275,7 @@ final class DiskCleanupModel: BaseScanModel {
     // Multi-root Space Map cache (e.g. Home, Downloads, Library, custom folders).
     @Published var spaceMapRoot: URL = AppPaths.home
     @Published var spaceMapNode: DiskMapNode?
+    @Published var spaceMapActivePath: String = ""
     @Published var spaceMapTruncated = false
     @Published var spaceMapSkipped: [SkippedItem] = []
     @Published var spaceMapScannedAt: Date?
@@ -342,6 +343,7 @@ final class DiskCleanupModel: BaseScanModel {
     private func applySpaceMapEntry(_ entry: CachedSpaceMap) {
         spaceMapRoot = URL(fileURLWithPath: entry.rootPath, isDirectory: true)
         spaceMapNode = entry.node
+        spaceMapActivePath = ""
         spaceMapTruncated = entry.truncated
         spaceMapSkipped = entry.skipped
         spaceMapScannedAt = entry.scannedAt

@@ -226,9 +226,15 @@ struct OptimizeView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if let route = check.route {
-                    InlineNavLink(title: route.title, external: route.isExternal) {
-                        model.open(route, app: app)
+                HStack {
+                    if let route = check.route {
+                        InlineNavLink(title: route.title, external: route.isExternal) {
+                            model.open(route, app: app)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11) {
+                        app.explainOptimizeCheckWithAI(check)
                     }
                 }
             }
@@ -716,6 +722,10 @@ private struct OptimizeAgentRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                AppModel.current?.explainLoginItemWithAI(record)
+            }
+            .opacity(hovering ? 1 : 0.55)
             if let path = record.path {
                 ActionIconButton(symbol: "folder", help: L("Reveal in Finder"), size: 11.5) {
                     FileSafety.revealInFinder(URL(fileURLWithPath: path))
@@ -730,6 +740,12 @@ private struct OptimizeAgentRow: View {
                 .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
         )
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button(L("Explain with AI")) { AppModel.current?.explainLoginItemWithAI(record) }
+            if let path = record.path {
+                Button(L("Reveal in Finder")) { FileSafety.revealInFinder(URL(fileURLWithPath: path)) }
+            }
+        }
     }
 }
 
@@ -741,40 +757,50 @@ private struct OptimizeTaskRow: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Button(action: onToggle) {
-            HStack(alignment: .top, spacing: 11) {
-                CheckCircle(selected: selected)
-                    .padding(.top, 3)
-                IconTile(symbol: task.symbol, tint: Palette.accent, size: 28)
-                VStack(alignment: .leading, spacing: 2.5) {
-                    HStack(spacing: 7) {
-                        Text(task.title)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                        Text(task.commandDisplay)
-                            .font(.system(size: 10, design: .monospaced))
+        HStack(alignment: .top, spacing: 11) {
+            Button(action: onToggle) {
+                HStack(alignment: .top, spacing: 11) {
+                    CheckCircle(selected: selected)
+                        .padding(.top, 3)
+                    IconTile(symbol: task.symbol, tint: Palette.accent, size: 28)
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        HStack(spacing: 7) {
+                            Text(task.title)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                            Text(task.commandDisplay)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.primary.opacity(0.065)))
+                        }
+                        Text(task.detail)
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.primary.opacity(0.065)))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(task.detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
                 }
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
-            )
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                AppModel.current?.explainOptimizeTaskWithAI(task)
+            }
+            .opacity(hovering ? 1 : 0.55)
+            .padding(.top, 2)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+        )
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button(L("Explain with AI")) { AppModel.current?.explainOptimizeTaskWithAI(task) }
+        }
     }
 }
 

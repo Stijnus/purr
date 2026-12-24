@@ -3684,12 +3684,24 @@ enum SelfTest {
         }
 
         runner.test("Global AI Helper sanitizes paths/secrets/IPs/privacy across all 14 screens and parses streamed read-only advice") {
-            // Privacy sanitizer checks: strips home path + masks sensitive filenames
+            // Privacy sanitizer checks: strips home path + real username + masks sensitive files & parent folders
             let sensitiveURL = home.appendingPathComponent("Downloads/google-services.json")
             let sanitized = AIHelperPrivacy.sanitizePath(sensitiveURL.path)
             try expect(sanitized.redactedSensitive, "Sensitive filename was not masked by AIHelperPrivacy")
             try expect(!sanitized.path.contains(home.path), "Home path leaked in AIHelperPrivacy")
+            try expect(!sanitized.path.contains("/Users/\(NSUserName())"), "Real macOS username leaked via tilde re-expansion: \(sanitized.path)")
+            try expect(sanitized.path == "~/Downloads/[redacted-sensitive.json]", "Unexpected sensitive path format: \(sanitized.path)")
             try expect(!sanitized.path.contains("google-services"), "Sensitive name leaked in AIHelperPrivacy")
+
+            let sensitiveParent = home.appendingPathComponent("Documents/1password-export/notes.txt")
+            let sanitizedParent = AIHelperPrivacy.sanitizePath(sensitiveParent.path)
+            try expect(sanitizedParent.redactedSensitive, "Sensitive parent folder was not masked")
+            try expect(!sanitizedParent.path.contains("1password"), "Sensitive parent folder name leaked: \(sanitizedParent.path)")
+            try expect(!sanitizedParent.path.contains("/Users/\(NSUserName())"), "Username leaked on sensitive parent folder: \(sanitizedParent.path)")
+
+            // sanitizeDisplayText must convert newlines/tabs to spaces rather than concatenating words
+            let multiline = OrganizerSafety.sanitizeDisplayText("First line.\nSecond line.\tThird\u{202E}word", maxLength: 100)
+            try expect(multiline == "First line. Second line. Thirdword", "sanitizeDisplayText mangled whitespace/BiDi: \(multiline)")
 
             let normalURL = home.appendingPathComponent("Library/Caches/com.example.app")
             let normalSanitized = AIHelperPrivacy.sanitizePath(normalURL.path)
@@ -3708,9 +3720,27 @@ enum SelfTest {
                     networkReadAt: Date(),
                     notes: []
                 )
+                // Verify Space Map drill-down path is respected
+                let subNode = DiskMapNode(path: home.appendingPathComponent("Downloads/BigFolder").path, name: "BigFolder", size: 500_000, fileCount: 3, isDirectory: true, isProtected: false, children: [])
+                let rootMap = DiskMapNode(path: home.appendingPathComponent("Downloads").path, name: "Downloads", size: 900_000, fileCount: 5, isDirectory: true, isProtected: false, children: [subNode])
+                app.disk.mode = .spaceMap
+                app.disk.spaceMapNode = rootMap
+                app.disk.spaceMapActivePath = subNode.path
+                let drilledCtx = AIHelperContextBuilder.buildModuleContext(app: app, module: .disk)
+                try expect(drilledCtx.baseContextJSON.contains("~/Downloads/BigFolder"), "Space Map AI context ignored drilled-in activePath")
+
+                // Verify live language switching updates baseGuarantees (no static let freeze)
+                app.settings.language = .english
+                let enGuarantees = AIHelperContextBuilder.buildModuleContext(app: app, module: .overview).privacyGuarantees
+                app.settings.language = .dutch
+                let nlGuarantees = AIHelperContextBuilder.buildModuleContext(app: app, module: .overview).privacyGuarantees
+                try expect(enGuarantees != nlGuarantees, "AI Helper privacy guarantees failed to update on live language switch")
+                app.settings.language = .english
+
                 for module in ModuleID.allCases {
                     let ctx = AIHelperContextBuilder.buildModuleContext(app: app, module: module)
                     try expect(!ctx.baseContextJSON.contains(home.path), "Module \(module.rawValue) leaked Home path!")
+                    try expect(!ctx.baseContextJSON.contains("/Users/\(NSUserName())"), "Module \(module.rawValue) leaked macOS username!")
                     try expect(!ctx.quickPrompts.isEmpty, "Module \(module.rawValue) missing quickPrompts")
                     if module == .security {
                         try expect(!ctx.baseContextJSON.contains("203.0.113.42"), "Security AI context leaked remote IP address!")
@@ -3741,24 +3771,56 @@ enum SelfTest {
                 )
                 let privCtx = AIHelperContextBuilder.buildScanItemContext(privItem, module: .privacy)
                 try expect(!privCtx.baseContextJSON.contains("History.db"), "Privacy AI context should not include raw DB path")
+
+                // Single-item explainers for Optimize, Updater, DiskSpaceMap, and Organizer
+                let optTaskCtx = AIHelperContextBuilder.buildOptimizeTaskContext(OptimizeSystemTask(kind: .quickLookCache))
+                try expect(optTaskCtx.baseContextJSON.contains("qlmanage"), "Optimize task AI context missing command")
+                let mapNodeCtx = AIHelperContextBuilder.buildDiskMapNodeContext(subNode)
+                try expect(mapNodeCtx.baseContextJSON.contains("~/Downloads/BigFolder"), "DiskMapNode AI context missing path")
+
+                // AIHelperModel uses newly saved Keychain key even if preview was built before saving key
+                AIKeychainStore.clearAllKeys()
+                app.settings.aiOrganizerEnabled = true
+                app.settings.applyAIPreset(.deepseek)
+                app.aiHelper.present(context: itemCtx)
+                try expect(app.aiHelper.preview?.configuration.trimmedAPIKey == nil, "Preview should not decrypt Keychain key")
+                AIKeychainStore.saveKey("sk-newly-saved-key", for: .deepseek)
+                app.settings.notifyAIKeychainChanged()
+                try expect(app.settings.aiHasStoredKey, "Cached aiHasStoredKey did not reflect newly saved key")
+                try AIClient.validateEndpoint(app.settings.aiEndpointConfiguration, hasStoredKey: app.settings.aiHasStoredKey)
+                AIKeychainStore.clearAllKeys()
             }
 
-            // Mocked SSE streaming read-only advice + BiDi sanitization
+            // Mocked SSE streaming read-only advice + BiDi sanitization + synonym normalization + 401 models error surfacing
             let mockConfig = URLSessionConfiguration.ephemeral
             mockConfig.protocolClasses = [MockAIProtocol.self]
             let mockSession = URLSession(configuration: mockConfig)
             let sseAdvice = [
-                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"content\":\"{\\\"headline\\\":\\\"Safe cache to remove\\u202E\\\",\\\"summary\\\":\\\"Browser caches rebuild automatically.\\\",\\\"verdict\\\":\\\"safe_to_remove\\\",\\\"whyItMatters\\\":\\\"Frees space without deleting user data.\\\",\\\"recommendations\\\":[{\\\"subject\\\":\\\"com.example.cache\\\",\\\"action\\\":\\\"remove\\\",\\\"risk\\\":\\\"low\\\",\\\"why\\\":\\\"Temporary cache only.\\\",\\\"impact\\\":\\\"App recreates it on next launch.\\\"}],\\\"cautions\\\":[\\\"Quit the app first if active.\\\"]}\"}}]}",
+                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"content\":\"{\\\"headline\\\":\\\"Safe cache to remove\\u202E\\\",\\\"summary\\\":\\\"Browser caches\\\\nrebuild automatically.\\\",\\\"verdict\\\":\\\"safe_to_trash\\\",\\\"why_it_matters\\\":\\\"Frees space without deleting user data.\\\",\\\"recommendations\\\":[{\\\"subject\\\":\\\"com.example.cache\\\",\\\"action\\\":\\\"move_to_trash\\\",\\\"risk\\\":\\\"minimal\\\",\\\"why\\\":\\\"Temporary cache only.\\\",\\\"impact\\\":\\\"App recreates it on next launch.\\\"}],\\\"cautions\\\":[\\\"Quit the app first if active.\\\"]}\"}}]}",
                 "data: {\"model\":\"deepseek-flash\",\"usage\":{\"prompt_tokens\":80,\"completion_tokens\":60},\"choices\":[]}",
                 "data: [DONE]",
                 ""
             ].joined(separator: "\n")
             MockAIProtocol.handler = { req in
+                if req.url?.path.hasSuffix("/models") == true {
+                    let resp = HTTPURLResponse(url: req.url!, statusCode: 401, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                    return (resp, Data("{\"error\":{\"message\":\"Invalid API key\"}}".utf8))
+                }
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/event-stream"])!
                 return (resp, Data(sseAdvice.utf8))
             }
 
             let cfg = AIConfiguration(preset: .deepseek, baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-test")
+            do {
+                _ = try runAsyncThrowing { try await AIClient.fetchAvailableModels(configuration: cfg, session: mockSession) }
+                try expect(false, "fetchAvailableModels should surface HTTP 401 instead of returning empty")
+            } catch let err as AIClientError {
+                guard case .httpError(401, _) = err else {
+                    try expect(false, "Expected HTTP 401 error from fetchAvailableModels, got: \(err)")
+                    return ""
+                }
+            }
+
             let ctx = AIHelperRequestContext(
                 module: .disk,
                 title: "com.example.cache",
@@ -3776,13 +3838,15 @@ enum SelfTest {
             let result: (advice: AIHelperAdvice, completion: AICompletionResult) = try runAsyncThrowing {
                 try await AIHelperPlanner.generateAdvice(preview: preview, session: mockSession)
             }
-            try expect(result.advice.verdict == .safeToRemove, "Verdict mismatch")
+            try expect(result.advice.verdict == .safeToRemove, "Verdict synonym normalization failed")
+            try expect(result.advice.summary == "Browser caches rebuild automatically.", "Newline spacing failed: \(result.advice.summary)")
+            try expect(!result.advice.whyItMatters.isEmpty, "Snake_case why_it_matters fallback failed")
             try expect(!result.advice.headline.contains("\u{202E}"), "BiDi char not stripped from AI Helper headline")
-            try expect(result.advice.recommendations.count == 1 && result.advice.recommendations[0].action == .remove && result.advice.recommendations[0].risk == .low, "Recommendation parsing failed")
+            try expect(result.advice.recommendations.count == 1 && result.advice.recommendations[0].action == .remove && result.advice.recommendations[0].risk == .low, "Recommendation synonym parsing failed")
             try expect(result.advice.cautions.count == 1 && result.advice.promptTokens == 80, "Cautions/tokens parsing failed")
             MockAIProtocol.handler = nil
 
-            return "all 14 module contexts, path/secret/IP/privacy redaction and streamed read-only advice parsing verified"
+            return "all 14 module contexts, username/sensitive-parent redaction, Keychain-free preview, synonym/newline parsing and streamed advice verified"
         }
     }
 

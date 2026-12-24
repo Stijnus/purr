@@ -6,6 +6,15 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-24
+
+### Fixed & Hardened
+
+- **AI Helper username redaction & sensitive parent folders**: fixed `AIHelperPrivacy.sanitizePath` so masking a sensitive filename never re-expands `~/` back into `/Users/<username>` via `URL(fileURLWithPath:)`, and now masks sensitive parent folder segments (`[redacted-sensitive-folder]`) as well.
+- **Eliminated main-thread Keychain IPC on SwiftUI redraws**: UI views, badges, and payload previews now use Keychain-free `aiEndpointConfiguration` and cached attribute-only `hasKey` checks (`kSecReturnAttributes`), loading the secret key only at request transmission time. Also refreshes open AI Helper and Organizer sheets immediately when an API key is saved or removed in Settings.
+- **AI Helper & Organizer reliability**: fixed `OrganizerSafety.sanitizeDisplayText` deleting newlines/tabs before spacing words; guarded `JSONSerialization` against non-finite (`NaN`/`Infinity`) metrics in Mac Health context; cancelled active AI Helper streams when dismissed via Escape/swipe; fixed live English ↔ Dutch switching on privacy guarantee pills; surfaced HTTP 401/403/429 errors in `Fetch Models`; added `json_object` fallback retry, higher `testConnection` token budget for reasoning models, and resilient verdict/action/risk synonym parsing; serialized preview JSON without escaped slashes (`~/...`).
+- **Richer screen context, expanded per-item triggers & UI polish**: Disk Cleanup AI Helper now respects Large Files filters and Disk Space Map subfolder drill-down; App Updater context includes failed feeds, skipped versions, and channel counts; Optimize includes user cache-reset tasks; Folder Organizer includes sample moves/duplicates; added per-item **Explain with AI** buttons/context menus in Optimize checks/agents/cache resets, App Updater rows & detail sheet, Disk Space Map inspector, and Organizer move rows; fixed Dutch header/checkbox overflows, error banner placement and headline, live streaming counters, sheet Light/Dark appearance, `Copy JSON` reset/post-run copy, and clean follow-up resets.
+
 ## [1.11.0] - 2026-12-24
 
 ### Added
@@ -294,6 +303,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.11.1]: https://github.com/Stijnus/purr/releases/tag/v1.11.1
 [1.11.0]: https://github.com/Stijnus/purr/releases/tag/v1.11.0
 [1.10.0]: https://github.com/Stijnus/purr/releases/tag/v1.10.0
 [1.9.1]: https://github.com/Stijnus/purr/releases/tag/v1.9.1

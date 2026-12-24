@@ -980,7 +980,7 @@ struct SettingsView: View {
     }
 
     private var aiAssistant: some View {
-        let config = settings.aiConfiguration
+        let config = settings.aiEndpointConfiguration
         return VStack(alignment: .leading, spacing: 18) {
             settingsTitle(
                 L("AI Assistant"),
@@ -1151,6 +1151,7 @@ struct SettingsView: View {
                                 Button(L("Save Key")) {
                                     if AIKeychainStore.saveKey(aiKeyDraft, for: settings.aiProviderPreset, host: settings.aiKeyHostScope) {
                                         aiKeyDraft = ""
+                                        settings.notifyAIKeychainChanged()
                                         refreshAIKeyState()
                                         aiKeySavedNotice = L("Saved securely in macOS Keychain (this Mac only).")
                                     } else {
@@ -1166,6 +1167,7 @@ struct SettingsView: View {
                                     Button(L("Remove")) {
                                         AIKeychainStore.deleteKey(for: settings.aiProviderPreset, host: settings.aiKeyHostScope)
                                         aiKeyDraft = ""
+                                        settings.notifyAIKeychainChanged()
                                         refreshAIKeyState()
                                         aiKeySavedNotice = L("Removed key from Keychain.")
                                     }
@@ -1235,7 +1237,7 @@ struct SettingsView: View {
     }
 
     private func refreshAIKeyState() {
-        aiHasStoredKey = AIKeychainStore.hasKey(for: settings.aiProviderPreset, host: settings.aiKeyHostScope)
+        aiHasStoredKey = AIKeychainStore.hasKey(for: settings.aiProviderPreset, host: settings.aiKeyHostScope, forceRefresh: true)
         aiKeySavedNotice = nil
     }
 

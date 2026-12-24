@@ -642,9 +642,9 @@ final class OrganizerModel: ObservableObject {
             toast(AIClientError.disabled.localizedDescription)
             return
         }
-        let config = activeAIConfiguration()
+        let config = activeAIEndpointConfiguration()
         do {
-            try AIClient.validate(config)
+            try AIClient.validateEndpoint(config, hasStoredKey: settings.aiHasStoredKey)
         } catch {
             aiErrorMessage = error.localizedDescription
             toast(error.localizedDescription)
@@ -679,7 +679,7 @@ final class OrganizerModel: ObservableObject {
             toast(L("Choose and scan a folder first."))
             return
         }
-        let config = activeAIConfiguration()
+        let config = activeAIEndpointConfiguration()
         let excludeSensitive = !config.isLocalEndpoint && aiExcludeSensitiveFiles
         pendingAIPayload = OrganizerAIPlanner.buildPayloadPreview(
             snapshot: snapshot,
@@ -693,7 +693,7 @@ final class OrganizerModel: ObservableObject {
     func rebuildPendingAIPayload(excludeSensitive: Bool) {
         aiExcludeSensitiveFiles = excludeSensitive
         guard let snapshot else { return }
-        let config = activeAIConfiguration()
+        let config = activeAIEndpointConfiguration()
         pendingAIPayload = OrganizerAIPlanner.buildPayloadPreview(
             snapshot: snapshot,
             configuration: config,
@@ -710,21 +710,31 @@ final class OrganizerModel: ObservableObject {
             toast(AIClientError.disabled.localizedDescription)
             return
         }
+        // Attach the Keychain key ONLY for the exact approved endpoint preset/host at transmission time
+        // so UI previews never decrypt Keychain secrets and newly saved keys work immediately.
+        var approvedPreview = preview
+        if approvedPreview.configuration.trimmedAPIKey == nil,
+           approvedPreview.configuration.isHostAllowedForPreset {
+            approvedPreview.configuration.apiKey = AIKeychainStore.loadKey(
+                for: approvedPreview.configuration.preset,
+                host: approvedPreview.configuration.keychainHostScope
+            )
+        }
         do {
-            try AIClient.validate(preview.configuration)
+            try AIClient.validate(approvedPreview.configuration)
         } catch {
             aiErrorMessage = error.localizedDescription
             toast(error.localizedDescription)
             return
         }
-        guard snapshot.scannedAt == preview.snapshotScannedAt else {
+        guard snapshot.scannedAt == approvedPreview.snapshotScannedAt else {
             pendingAIPayload = nil
             let msg = L("Folder contents changed after the payload was prepared. Review the refreshed payload before sending.")
             aiErrorMessage = msg
             toast(msg)
             return
         }
-        guard preview.itemCount > 0 else {
+        guard approvedPreview.itemCount > 0 else {
             pendingAIPayload = nil
             let msg = L("There are no eligible files in this payload to send.")
             aiErrorMessage = msg
@@ -741,29 +751,29 @@ final class OrganizerModel: ObservableObject {
             startedAt: Date(),
             finishedAt: nil,
             stage: .preparing,
-            endpointURL: preview.endpointURL,
-            endpointHost: preview.configuration.endpointHost,
-            modelRequested: preview.configuration.trimmedModel,
+            endpointURL: approvedPreview.endpointURL,
+            endpointHost: approvedPreview.configuration.endpointHost,
+            modelRequested: approvedPreview.configuration.trimmedModel,
             modelUsed: nil,
-            isLocal: preview.configuration.isLocalEndpoint,
-            itemCount: preview.itemCount,
-            excludedSensitiveCount: preview.excludedSensitiveCount,
-            requestBytes: preview.estimatedBytes,
+            isLocal: approvedPreview.configuration.isLocalEndpoint,
+            itemCount: approvedPreview.itemCount,
+            excludedSensitiveCount: approvedPreview.excludedSensitiveCount,
+            requestBytes: approvedPreview.estimatedBytes,
             httpStatus: nil,
-            sentManifestJSON: preview.manifestJSON,
-            sentRequestJSON: preview.fullRequestJSON
+            sentManifestJSON: approvedPreview.manifestJSON,
+            sentRequestJSON: approvedPreview.fullRequestJSON
         )
-        let sensitiveNote = preview.excludedSensitiveCount > 0
-            ? L(" (%d sensitive excluded)", preview.excludedSensitiveCount)
+        let sensitiveNote = approvedPreview.excludedSensitiveCount > 0
+            ? L(" (%d sensitive excluded)", approvedPreview.excludedSensitiveCount)
             : ""
         initialTrace.appendLog(
             L("Prepared metadata-only JSON: %d items%@, %@ — 0 bytes of file content.",
-              preview.itemCount, sensitiveNote, Fmt.bytes(Int64(preview.estimatedBytes)))
+              approvedPreview.itemCount, sensitiveNote, Fmt.bytes(Int64(approvedPreview.estimatedBytes)))
         )
         aiRunTrace = initialTrace
-        phase = preview.configuration.isLocalEndpoint
-            ? L("Connecting to local model %@…", preview.configuration.trimmedModel)
-            : L("Connecting to %@…", preview.configuration.endpointHost)
+        phase = approvedPreview.configuration.isLocalEndpoint
+            ? L("Connecting to local model %@…", approvedPreview.configuration.trimmedModel)
+            : L("Connecting to %@…", approvedPreview.configuration.endpointHost)
 
         let ignore = ignoreList.paths
 
@@ -773,7 +783,7 @@ final class OrganizerModel: ObservableObject {
 
             do {
                 let (generated, completion) = try await OrganizerAIPlanner.generatePlanWithCompletion(
-                    preview: preview,
+                    preview: approvedPreview,
                     snapshot: snapshot,
                     ignoreList: ignore,
                     session: session,
@@ -784,13 +794,13 @@ final class OrganizerModel: ObservableObject {
                             case .connecting(let url, let payloadBytes):
                                 self.aiRunTrace?.stage = .connecting
                                 self.aiRunTrace?.requestBytes = payloadBytes
-                                let transport = preview.configuration.isLocalEndpoint
+                                let transport = approvedPreview.configuration.isLocalEndpoint
                                     ? L("Local loopback")
                                     : L("HTTPS TLS 1.2+, redirects blocked")
                                 self.aiRunTrace?.appendLog(
                                     L("POST %@ (%@ · %@)", url, Fmt.bytes(Int64(payloadBytes)), transport)
                                 )
-                                self.phase = L("Sending metadata JSON to %@…", preview.configuration.endpointHost)
+                                self.phase = L("Sending metadata JSON to %@…", approvedPreview.configuration.endpointHost)
 
                             case .connected(let statusCode, let streaming):
                                 self.aiRunTrace?.httpStatus = statusCode
@@ -798,12 +808,12 @@ final class OrganizerModel: ObservableObject {
                                 self.aiRunTrace?.stage = .streaming
                                 self.aiRunTrace?.appendLog(
                                     streaming
-                                        ? L("HTTP %d OK — streaming structure plan from %@…", statusCode, preview.configuration.trimmedModel)
-                                        : L("HTTP %d OK — receiving response from %@…", statusCode, preview.configuration.trimmedModel)
+                                        ? L("HTTP %d OK — streaming structure plan from %@…", statusCode, approvedPreview.configuration.trimmedModel)
+                                        : L("HTTP %d OK — receiving response from %@…", statusCode, approvedPreview.configuration.trimmedModel)
                                 )
                                 self.phase = streaming
-                                    ? L("Streaming structure plan from %@…", preview.configuration.trimmedModel)
-                                    : L("Receiving response from %@…", preview.configuration.endpointHost)
+                                    ? L("Streaming structure plan from %@…", approvedPreview.configuration.trimmedModel)
+                                    : L("Receiving response from %@…", approvedPreview.configuration.endpointHost)
 
                             case .reasoning(let chars, let snippet):
                                 self.aiRunTrace?.stage = .streaming
@@ -896,8 +906,8 @@ final class OrganizerModel: ObservableObject {
         }
     }
 
-    private func activeAIConfiguration() -> AIConfiguration {
-        var config = settings.aiConfiguration
+    private func activeAIEndpointConfiguration() -> AIConfiguration {
+        var config = settings.aiEndpointConfiguration
         let overrideGoal = aiGoalOverride.trimmingCharacters(in: .whitespacesAndNewlines)
         if !overrideGoal.isEmpty {
             if config.customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

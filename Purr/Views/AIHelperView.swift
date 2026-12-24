@@ -9,13 +9,15 @@ struct AIHelperSheet: View {
     @State private var showRunDetails = false
     @State private var detailsTab = 0
     @State private var copied = false
+    @State private var copiedDetails = false
 
-    private var config: AIConfiguration { app.settings.aiConfiguration }
+    private var config: AIConfiguration { app.settings.aiEndpointConfiguration }
 
     private var validationError: String? {
+        let _ = app.settings.aiKeychainRevision
         guard app.settings.aiOrganizerEnabled else { return AIClientError.disabled.localizedDescription }
         do {
-            try AIClient.validate(config)
+            try AIClient.validateEndpoint(config, hasStoredKey: app.settings.aiHasStoredKey)
             return nil
         } catch {
             return error.localizedDescription
@@ -36,12 +38,6 @@ struct AIHelperSheet: View {
                         adviceBody(advice)
                     } else {
                         questionSection
-                        if let trace = helper.runTrace, helper.isWorking || trace.errorMessage != nil || trace.cancelled {
-                            liveProgressCard(trace)
-                        }
-                        if let preview = helper.preview, !helper.isWorking {
-                            payloadTransparencyCard(preview)
-                        }
                         if let err = helper.errorMessage {
                             BannerView(
                                 icon: "exclamationmark.triangle.fill",
@@ -49,6 +45,12 @@ struct AIHelperSheet: View {
                                 message: err,
                                 tint: Palette.amber
                             )
+                        }
+                        if let trace = helper.runTrace, helper.isWorking || trace.errorMessage != nil || trace.cancelled {
+                            liveProgressCard(trace)
+                        }
+                        if let preview = helper.preview, !helper.isWorking {
+                            payloadTransparencyCard(preview)
                         }
                     }
                 }
@@ -62,15 +64,40 @@ struct AIHelperSheet: View {
         .padding(22)
         .frame(width: 680, height: 610)
         .background(Palette.background(scheme))
+        .preferredColorScheme(app.settings.appearance.colorScheme)
         .onChange(of: helper.userQuestion) { _, _ in
             if !helper.isWorking {
                 helper.rebuildPreview()
             }
         }
+        .onChange(of: payloadTab) { _, _ in
+            copied = false
+        }
+        .onChange(of: detailsTab) { _, _ in
+            copiedDetails = false
+        }
+        .onChange(of: app.settings.aiProviderPreset) { _, _ in refreshForSettingsChange() }
+        .onChange(of: app.settings.aiBaseURL) { _, _ in refreshForSettingsChange() }
+        .onChange(of: app.settings.aiModel) { _, _ in refreshForSettingsChange() }
+        .onChange(of: app.settings.aiOrganizerEnabled) { _, _ in refreshForSettingsChange() }
+        .onChange(of: app.settings.language) { _, _ in refreshForSettingsChange() }
+        .onChange(of: app.settings.aiKeychainRevision) { _, _ in refreshForSettingsChange() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshForSettingsChange()
+        }
         .onAppear {
             showJSONPreview = !config.isLocalEndpoint
+            showRunDetails = false
+            detailsTab = 0
+            copied = false
+            copiedDetails = false
             helper.rebuildPreview()
         }
+    }
+
+    private func refreshForSettingsChange() {
+        guard !helper.isWorking else { return }
+        helper.rebuildPreview()
     }
 
     // MARK: - Header
@@ -108,6 +135,7 @@ struct AIHelperSheet: View {
             }
             .simultaneousGesture(TapGesture().onEnded {
                 app.requestedSettingsTab = .ai
+                helper.dismiss()
             })
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -260,6 +288,9 @@ struct AIHelperSheet: View {
                         Button(copied ? L("Copied") : L("Copy JSON")) {
                             FileSafety.copyPath(activeText)
                             copied = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                copied = false
+                            }
                         }
                         .buttonStyle(.borderless)
                         .controlSize(.mini)
@@ -318,10 +349,12 @@ struct AIHelperSheet: View {
                         ProgressView().controlSize(.small)
                     } else if trace.errorMessage != nil {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.amberText(scheme))
+                    } else if trace.cancelled {
+                        Image(systemName: "stop.circle.fill").foregroundStyle(.secondary)
                     } else {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.green)
                     }
-                    Text(helper.phase.isEmpty ? L("Generating explanation…") : helper.phase)
+                    Text(traceHeadline(trace))
                         .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                     Spacer()
@@ -345,7 +378,7 @@ struct AIHelperSheet: View {
                             Image(systemName: done ? "checkmark.circle.fill" : (current ? "circle.dotted.circle" : "circle"))
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(done ? Palette.green : (current ? Palette.violet : Color.secondary.opacity(0.45)))
-                            Text(stage.title)
+                            Text(stageTitle(stage))
                                 .font(.system(size: 10.5, weight: current ? .semibold : .medium))
                                 .foregroundStyle(done || current ? Color.primary : Color.secondary)
                         }
@@ -357,6 +390,25 @@ struct AIHelperSheet: View {
                         }
                     }
                     Spacer()
+                }
+
+                if trace.isActive && (trace.receivedCharacters > 0 || trace.reasoningCharacters > 0) {
+                    HStack(spacing: 8) {
+                        if trace.receivedCharacters > 0 {
+                            Pill(
+                                text: L("%@ received", Fmt.bytes(Int64(trace.receivedCharacters))),
+                                icon: "arrow.down.circle",
+                                tint: Palette.blue
+                            )
+                        }
+                        if trace.reasoningCharacters > 0 {
+                            Pill(
+                                text: L("Reasoning: %d chars", trace.reasoningCharacters),
+                                icon: "brain",
+                                tint: Palette.cyan
+                            )
+                        }
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -386,6 +438,26 @@ struct AIHelperSheet: View {
         }
     }
 
+    private func traceHeadline(_ trace: AIHelperRunTrace) -> String {
+        if trace.isActive {
+            return helper.phase.isEmpty ? L("Generating explanation…") : helper.phase
+        }
+        if trace.errorMessage != nil {
+            return L("AI explanation failed")
+        }
+        if trace.cancelled {
+            return L("AI request cancelled.")
+        }
+        return L("Explanation ready")
+    }
+
+    private func stageTitle(_ stage: OrganizerAIStage) -> String {
+        if stage == .streaming {
+            return L("Receiving explanation")
+        }
+        return stage.title
+    }
+
     // MARK: - Structured Advisory Result
 
     private func adviceBody(_ advice: AIHelperAdvice) -> some View {
@@ -395,12 +467,27 @@ struct AIHelperSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Pill(text: advice.verdict.title, icon: advice.verdict.symbol, tint: vTint)
-                    Spacer()
-                    Pill(text: advice.modelUsed, icon: "sparkles", tint: Palette.violet)
+                    Spacer(minLength: 8)
                     Pill(text: Fmt.duration(advice.elapsedSeconds), icon: "clock", tint: Palette.blue)
                     if let p = advice.promptTokens, let c = advice.completionTokens {
                         Pill(text: "\(p + c) tok", icon: "cpu", tint: Palette.cyan)
                     }
+                }
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Palette.violet)
+                    Text(advice.modelUsed)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("·")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                    Text(advice.wasStreaming ? L("HTTP %d · Live", advice.httpStatus) : "HTTP \(advice.httpStatus)")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
                 }
                 Text(advice.headline)
                     .font(.system(size: 15.5, weight: .bold, design: .rounded))
@@ -512,15 +599,29 @@ struct AIHelperSheet: View {
                             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
                         } else {
                             let code = detailsTab == 1 ? trace.sentPayloadJSON : (trace.rawResponseText ?? "")
-                            ScrollView {
-                                Text(code)
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .textSelection(.enabled)
-                                    .padding(8)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Spacer()
+                                    Button(copiedDetails ? L("Copied") : L("Copy JSON")) {
+                                        FileSafety.copyPath(code)
+                                        copiedDetails = true
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                            copiedDetails = false
+                                        }
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .controlSize(.mini)
+                                }
+                                ScrollView {
+                                    Text(code)
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                        .padding(8)
+                                }
+                                .frame(maxHeight: 160)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
                             }
-                            .frame(maxHeight: 160)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
                         }
                     }
                 }
@@ -530,13 +631,16 @@ struct AIHelperSheet: View {
 
     private func recommendationCard(_ rec: AIHelperRecommendation) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
                 Text(rec.subject)
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(2)
-                Spacer()
-                Pill(text: rec.action.title, tint: actionTint(rec.action))
-                Pill(text: rec.risk.title, tint: riskTint(rec.risk))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                HStack(spacing: 5) {
+                    Pill(text: rec.action.title, tint: actionTint(rec.action))
+                    Pill(text: rec.risk.title, tint: riskTint(rec.risk))
+                }
             }
             Text(rec.why)
                 .font(.system(size: 11.5))

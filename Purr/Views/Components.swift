@@ -1014,7 +1014,7 @@ struct ItemDetailView: View {
                 Button(L("Copy Path")) { FileSafety.copyPath(item.path) }
                 Button {
                     dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                         AppModel.current?.explainItemWithAI(item)
                     }
                 } label: {

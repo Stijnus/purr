@@ -217,6 +217,12 @@ final class AppSettings: ObservableObject {
     @Published var aiModel: String { didSet { defaults.set(aiModel, forKey: Keys.aiModel) } }
     @Published var aiAllowRenames: Bool { didSet { defaults.set(aiAllowRenames, forKey: Keys.aiAllowRenames) } }
     @Published var aiCustomInstructions: String { didSet { defaults.set(aiCustomInstructions, forKey: Keys.aiCustomInstructions) } }
+    /// Monotonic counter bumped whenever an AI Keychain key is saved, deleted or reset so open sheets re-validate immediately.
+    @Published var aiKeychainRevision: Int = 0
+
+    func notifyAIKeychainChanged() {
+        aiKeychainRevision &+= 1
+    }
 
     private enum Keys {
         static let language = "purr.language"
@@ -313,6 +319,7 @@ final class AppSettings: ObservableObject {
         aiAllowRenames = false
         aiCustomInstructions = ""
         AIKeychainStore.clearAllKeys()
+        notifyAIKeychainChanged()
     }
 
     init(memoryDefaults: [String: Any]? = nil) {

@@ -49,7 +49,13 @@ struct RootView: View {
         .sheet(isPresented: $app.showHelp) { HelpView() }
         .sheet(isPresented: Binding(
             get: { app.aiHelper.isPresented },
-            set: { app.aiHelper.isPresented = $0 }
+            set: { presented in
+                if !presented {
+                    app.aiHelper.dismiss()
+                } else {
+                    app.aiHelper.isPresented = true
+                }
+            }
         )) {
             AIHelperSheet(helper: app.aiHelper)
                 .environmentObject(app)
@@ -163,7 +169,7 @@ struct AIHelperTopBarButton: View {
     @State private var hovering = false
 
     private var enabled: Bool { app.settings.aiOrganizerEnabled }
-    private var isLocal: Bool { app.settings.aiConfiguration.isLocalEndpoint }
+    private var isLocal: Bool { app.settings.aiEndpointConfiguration.isLocalEndpoint }
 
     var body: some View {
         Button {
@@ -270,7 +276,7 @@ struct SidebarView: View {
         VStack(spacing: 8) {
             Divider().overlay(Color.white.opacity(0.10))
             HStack(spacing: 7) {
-                let cloudAI = app.settings.aiOrganizerEnabled && !app.settings.aiConfiguration.isLocalEndpoint
+                let cloudAI = app.settings.aiOrganizerEnabled && !app.settings.aiEndpointConfiguration.isLocalEndpoint
                 Image(systemName: cloudAI ? "sparkles" : "lock.shield.fill")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Palette.accentBright)

@@ -78,6 +78,9 @@ struct OrganizerView: View {
             AIPayloadReviewSheet(
                 preview: preview,
                 aiEnabled: app.settings.aiOrganizerEnabled,
+                hasStoredKey: app.settings.aiHasStoredKey,
+                keychainRevision: app.settings.aiKeychainRevision,
+                appearance: app.settings.appearance.colorScheme,
                 onToggleExcludeSensitive: { exclude in
                     model.rebuildPendingAIPayload(excludeSensitive: exclude)
                 },
@@ -169,7 +172,7 @@ struct OrganizerView: View {
                 .ai,
                 title: L("AI Structure"),
                 symbol: "sparkles",
-                badge: app.settings.aiOrganizerEnabled ? (app.settings.aiConfiguration.isLocalEndpoint ? L("Local") : L("Cloud")) : L("Off")
+                badge: app.settings.aiOrganizerEnabled ? (app.settings.aiEndpointConfiguration.isLocalEndpoint ? L("Local") : L("Cloud")) : L("Off")
             )
             modePill(
                 .history,
@@ -372,7 +375,7 @@ struct OrganizerView: View {
                     EmptyStateView(
                         icon: "sparkles",
                         title: L("Ready to draft an AI structure plan"),
-                        message: L("Generate a semantic folder structure using %@. Only file names, extensions, sizes and dates are included — never file contents.", app.settings.aiConfiguration.displaySummary),
+                        message: L("Generate a semantic folder structure using %@. Only file names, extensions, sizes and dates are included — never file contents.", app.settings.aiEndpointConfiguration.displaySummary),
                         actionTitle: L("Generate AI Plan"),
                         action: { model.requestAIPlan() }
                     )
@@ -530,7 +533,7 @@ struct OrganizerView: View {
     // MARK: - Layer 2: Opt-in AI Controls Card
 
     private var aiControlsCard: some View {
-        let config = app.settings.aiConfiguration
+        let config = app.settings.aiEndpointConfiguration
         return VStack(alignment: .leading, spacing: 12) {
             if !app.settings.aiOrganizerEnabled {
                 HStack(alignment: .top, spacing: 14) {
@@ -630,29 +633,35 @@ struct OrganizerView: View {
             }
         }
 
-        HStack(spacing: 14) {
-            Toggle(L("Isolate duplicates & repeated downloads"), isOn: $model.aiIsolateDuplicates)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 14) {
+                Toggle(L("Isolate duplicates & repeated downloads"), isOn: $model.aiIsolateDuplicates)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11.5))
+
+                Toggle(L("Allow renames"), isOn: Binding(
+                    get: { app.settings.aiAllowRenames },
+                    set: { app.settings.aiAllowRenames = $0 }
+                ))
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11.5))
 
-            Toggle(L("Allow renames"), isOn: Binding(
-                get: { app.settings.aiAllowRenames },
-                set: { app.settings.aiAllowRenames = $0 }
-            ))
-            .toggleStyle(.checkbox)
-            .font(.system(size: 11.5))
-
-            if !config.isLocalEndpoint {
-                Toggle(L("Exclude sensitive filenames (keys, .env, credentials)"), isOn: $model.aiExcludeSensitiveFiles)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11.5))
+                Spacer(minLength: 8)
             }
-            Spacer()
-            Text(config.endpointURLDisplay)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+
+            HStack(spacing: 12) {
+                if !config.isLocalEndpoint {
+                    Toggle(L("Exclude sensitive filenames (keys, .env, credentials)"), isOn: $model.aiExcludeSensitiveFiles)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 11.5))
+                }
+                Spacer(minLength: 8)
+                Text(config.endpointURLDisplay)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
 
         if let trace = model.aiRunTrace {
@@ -1146,6 +1155,15 @@ struct OrganizerView: View {
                 .help(L("Reveal in Finder"))
 
                 Button {
+                    app.explainOrganizerOperationWithAI(op)
+                } label: {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(Palette.violet)
+                }
+                .buttonStyle(.borderless)
+                .help(L("Explain with AI"))
+
+                Button {
                     model.excludeFromPlan(op, addToIgnoreList: false)
                 } label: {
                     Image(systemName: "xmark")
@@ -1162,6 +1180,7 @@ struct OrganizerView: View {
         .contextMenu {
             Button(L("Quick Look")) { QuickLookController.shared.preview(op.sourceURL) }
             Button(L("Reveal in Finder")) { FileSafety.revealInFinder(op.sourceURL) }
+            Button(L("Explain with AI")) { app.explainOrganizerOperationWithAI(op) }
             Divider()
             Button(L("Remove from plan")) { model.excludeFromPlan(op, addToIgnoreList: false) }
             Button(L("Add to Ignore List")) { model.excludeFromPlan(op, addToIgnoreList: true) }
@@ -1407,6 +1426,9 @@ struct OrganizerView: View {
 struct AIPayloadReviewSheet: View {
     var preview: OrganizerAIPayloadPreview
     var aiEnabled: Bool
+    var hasStoredKey: Bool
+    var keychainRevision: Int
+    var appearance: ColorScheme?
     var onToggleExcludeSensitive: (Bool) -> Void
     var onSend: () -> Void
     var onCancel: () -> Void
@@ -1415,12 +1437,13 @@ struct AIPayloadReviewSheet: View {
     @State private var payloadTab: Int = 0
 
     private var sendValidationError: String? {
+        let _ = keychainRevision
         if !aiEnabled { return AIClientError.disabled.localizedDescription }
         if preview.itemCount == 0 {
             return L("No eligible files remain in this payload. Disable the sensitive-file filter or use Offline Rules.")
         }
         do {
-            try AIClient.validate(preview.configuration)
+            try AIClient.validateEndpoint(preview.configuration, hasStoredKey: hasStoredKey || preview.configuration.trimmedAPIKey != nil)
             return nil
         } catch {
             return error.localizedDescription
@@ -1499,14 +1522,16 @@ struct AIPayloadReviewSheet: View {
                     )
             )
 
-            HStack(spacing: 8) {
-                Pill(text: preview.configuration.displaySummary, icon: preview.configuration.preset.symbol, tint: Palette.violet)
-                Pill(text: Fmt.items(preview.itemCount), icon: "doc", tint: Palette.blue)
-                Pill(text: Fmt.bytes(Int64(preview.estimatedBytes)), icon: "arrow.up.circle", tint: Palette.accent)
-                Pill(text: L("0 bytes of content"), icon: "lock.shield", tint: Palette.green)
-                let flaggedDups = preview.exactDuplicateCount + preview.repeatedDownloadCount
-                if flaggedDups > 0 {
-                    Pill(text: L("%d duplicates flagged", flaggedDups), icon: "doc.on.doc", tint: Palette.amber)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Pill(text: preview.configuration.displaySummary, icon: preview.configuration.preset.symbol, tint: Palette.violet)
+                    Pill(text: Fmt.items(preview.itemCount), icon: "doc", tint: Palette.blue)
+                    Pill(text: Fmt.bytes(Int64(preview.estimatedBytes)), icon: "arrow.up.circle", tint: Palette.accent)
+                    Pill(text: L("0 bytes of content"), icon: "lock.shield", tint: Palette.green)
+                    let flaggedDups = preview.exactDuplicateCount + preview.repeatedDownloadCount
+                    if flaggedDups > 0 {
+                        Pill(text: L("%d duplicates flagged", flaggedDups), icon: "doc.on.doc", tint: Palette.amber)
+                    }
                 }
             }
 
@@ -1557,6 +1582,9 @@ struct AIPayloadReviewSheet: View {
                     Button(copied ? L("Copied") : L("Copy JSON")) {
                         FileSafety.copyPath(activeJSONText)
                         copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                            copied = false
+                        }
                     }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
@@ -1611,5 +1639,9 @@ struct AIPayloadReviewSheet: View {
         }
         .padding(22)
         .frame(width: 660)
+        .preferredColorScheme(appearance)
+        .onChange(of: payloadTab) { _, _ in
+            copied = false
+        }
     }
 }

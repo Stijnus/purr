@@ -90,6 +90,9 @@ enum AppPreview {
         /// Development only: shows a sample Security check-up ("attention" or "clear")
         /// so Overview states can be reviewed without changing this Mac's settings.
         var securityPreview: String?
+        /// Development only: opens AIHelperSheet in a sample state ("review", "advice", "streaming", "error", "disabled")
+        /// or runs a real local Ollama test ("ollamaLive") for visual & end-to-end verification.
+        var aiHelperPreview: String?
     }
 
     static func installIfRequested() {
@@ -205,6 +208,9 @@ enum AppPreview {
             }
             if request?.accessibility == true {
                 AppModel.current?.health.accessibilityPrompt = AccessibilityPrompt()
+            }
+            if let aiState = request?.aiHelperPreview, let app = AppModel.current {
+                installAIHelperPreview(state: aiState, app: app)
             }
             if request?.settingsFromMenu == true {
                 func dump(_ menu: NSMenu?, depth: Int) {
@@ -348,6 +354,103 @@ enum AppPreview {
     private static func previewHealthPage() -> HealthPage {
         guard let index = CommandLine.arguments.firstIndex(of: "--preview-page"), index + 1 < CommandLine.arguments.count else { return .overview }
         return HealthPage(rawValue: CommandLine.arguments[index + 1]) ?? .overview
+    }
+
+    @MainActor
+    private static func installAIHelperPreview(state: String, app: AppModel) {
+        if state == "disabled" {
+            app.settings.aiOrganizerEnabled = false
+            app.openAIHelperForCurrentModule()
+            return
+        }
+        app.settings.aiOrganizerEnabled = true
+        if state == "ollamaLive" {
+            app.settings.applyAIPreset(.ollama)
+            app.settings.aiModel = "qwen2.5:3b"
+            app.openAIHelperForCurrentModule()
+            app.aiHelper.applyQuickPrompt(app.aiHelper.context?.quickPrompts.first ?? "Explain what is on this screen")
+            app.aiHelper.sendApprovedRequest()
+            return
+        }
+        app.settings.applyAIPreset(.deepseek)
+        AIKeychainStore.saveKey("sk-preview-only", for: .deepseek)
+        app.settings.notifyAIKeychainChanged()
+        app.openAIHelperForCurrentModule()
+        switch state {
+        case "advice":
+            let sample = AIHelperAdvice(
+                headline: "Safe caches can be trashed; keep system protections on",
+                summary: "Purr found 1.62 GB of user caches and old logs that macOS and apps rebuild automatically, plus 2.66 GB of swap usage that drops when unused browser tabs are closed.",
+                verdict: .keep,
+                whyItMatters: "Moving caches to the Trash frees space safely without deleting personal documents, while keeping FileVault and Gatekeeper enabled protects your Mac.",
+                recommendations: [
+                    AIHelperRecommendation(
+                        subject: "Caches & temporary files (1.62 GB — ~/Library/Caches/com.google.Chrome)",
+                        action: .remove,
+                        risk: .low,
+                        why: "Browser and app caches are temporary data that rebuild cleanly the next time you open the app.",
+                        impact: "Frees 1.62 GB immediately; first page load may be slightly slower once."
+                    ),
+                    AIHelperRecommendation(
+                        subject: "Google Chrome (1.8 GB RAM · 14% CPU)",
+                        action: .disable,
+                        risk: .medium,
+                        why: "Quitting idle browser windows reduces memory swap pressure immediately.",
+                        impact: "Save any open forms first; tabs can be restored on reopen."
+                    )
+                ],
+                cautions: [
+                    "Quit active browsers before clearing their caches so open sessions stay clean."
+                ],
+                modelUsed: "qwen4-35b-a3b-cloudroom:64k",
+                elapsedSeconds: 4.8,
+                promptTokens: 742,
+                completionTokens: 280,
+                httpStatus: 200,
+                wasStreaming: true
+            )
+            app.aiHelper.advice = sample
+            var trace = AIHelperRunTrace(
+                startedAt: Date().addingTimeInterval(-4.8),
+                finishedAt: Date(),
+                stage: .finished,
+                endpointURL: "https://api.deepseek.com/chat/completions",
+                endpointHost: "api.deepseek.com",
+                modelRequested: "deepseek-flash",
+                modelUsed: "qwen4-35b-a3b-cloudroom:64k",
+                isLocal: false,
+                requestBytes: 1840,
+                httpStatus: 200,
+                isStreaming: true,
+                receivedCharacters: 1120,
+                sentPayloadJSON: app.aiHelper.preview?.payloadJSON ?? "{}",
+                rawResponseText: "{\"headline\":\"...\"}"
+            )
+            trace.appendLog("Prepared read-only context JSON (1.84 KB · 0 bytes of file content).")
+            trace.appendLog("HTTP 200 OK — streaming explanation…")
+            trace.appendLog("Validated read-only explanation (2 recommendations).")
+            app.aiHelper.runTrace = trace
+        case "error":
+            app.aiHelper.errorMessage = AIClientError.httpError(401, "Invalid API key").localizedDescription
+            var trace = AIHelperRunTrace(
+                startedAt: Date().addingTimeInterval(-0.6),
+                finishedAt: Date(),
+                stage: .connecting,
+                endpointURL: "https://api.deepseek.com/chat/completions",
+                endpointHost: "api.deepseek.com",
+                modelRequested: "deepseek-flash",
+                isLocal: false,
+                requestBytes: 1840,
+                httpStatus: 401,
+                errorMessage: app.aiHelper.errorMessage,
+                sentPayloadJSON: app.aiHelper.preview?.payloadJSON ?? "{}"
+            )
+            trace.appendLog("POST https://api.deepseek.com/chat/completions")
+            trace.appendLog(app.aiHelper.errorMessage ?? "HTTP 401", isWarning: true)
+            app.aiHelper.runTrace = trace
+        default:
+            break
+        }
     }
 
     /// A deterministic check-up for visual review. Attention mode shows the

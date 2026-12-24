@@ -5,58 +5,105 @@ import SwiftUI
 
 enum AIHelperPrivacy {
     /// Replaces the user's home directory path (and any `/Users/<username>` prefix) with `~`
-    /// and masks sensitive filenames (`.pem`, `.key`, `.env`, credentials, etc.).
+    /// and masks sensitive folder/file path segments (`.pem`, `.key`, `.env`, credentials, etc.)
+    /// purely on string segments so `URL(fileURLWithPath:)` never re-expands `~` to `/Users/<username>`.
     static func sanitizePath(_ rawPath: String) -> (path: String, redactedSensitive: Bool) {
-        var result = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let home = AppPaths.home.path
-        if result == home {
-            result = "~"
-        } else if result.hasPrefix(home + "/") {
-            result = "~" + result.dropFirst(home.count)
+        var result = stripHomePrefix(rawPath.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !result.isEmpty else { return ("", false) }
+
+        let prefix: String
+        let remainder: String
+        if result == "~" {
+            return ("~", false)
+        } else if result.hasPrefix("~/") {
+            prefix = "~/"
+            remainder = String(result.dropFirst(2))
+        } else if result.hasPrefix("/") {
+            prefix = "/"
+            remainder = String(result.dropFirst(1))
+        } else {
+            prefix = ""
+            remainder = result
         }
-        // Also replace any `/Users/<user>/` pattern matching the real macOS username.
-        let user = NSUserName()
-        if !user.isEmpty {
-            let prefix = "/Users/\(user)/"
-            if result.hasPrefix(prefix) {
-                result = "~/" + result.dropFirst(prefix.count)
-            } else if result == "/Users/\(user)" {
-                result = "~"
+
+        let rawSegments = remainder.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard !rawSegments.isEmpty else {
+            return (OrganizerSafety.sanitizeDisplayText(result, maxLength: 260), false)
+        }
+
+        var redacted = false
+        var cleanSegments: [String] = []
+        cleanSegments.reserveCapacity(rawSegments.count)
+
+        for (index, segment) in rawSegments.enumerated() {
+            let isLast = index == rawSegments.count - 1
+            if OrganizerSafety.isSensitiveFileName(segment) {
+                redacted = true
+                if isLast {
+                    cleanSegments.append(maskedFileName(segment))
+                } else {
+                    cleanSegments.append("[redacted-sensitive-folder]")
+                }
+            } else {
+                cleanSegments.append(segment)
             }
         }
 
-        let url = URL(fileURLWithPath: result)
-        let name = url.lastPathComponent
-        if OrganizerSafety.isSensitiveFileName(name, relativePath: result) {
-            let ext = url.pathExtension
-            let masked = ext.isEmpty ? "[redacted-sensitive-file]" : "[redacted-sensitive.\(ext.lowercased())]"
-            let parent = url.deletingLastPathComponent().path
-            let maskedPath = (parent == "." || parent == "/" || parent.isEmpty) ? masked : "\(parent)/\(masked)"
-            return (OrganizerSafety.sanitizeDisplayText(maskedPath, maxLength: 260), true)
+        // Also catch cross-segment sensitive patterns on the final component if missed per-segment.
+        if !redacted, let last = rawSegments.last, OrganizerSafety.isSensitiveFileName(last, relativePath: result) {
+            redacted = true
+            cleanSegments[cleanSegments.count - 1] = maskedFileName(last)
         }
-        return (OrganizerSafety.sanitizeDisplayText(result, maxLength: 260), false)
+
+        result = stripHomePrefix(prefix + cleanSegments.joined(separator: "/"))
+        return (OrganizerSafety.sanitizeDisplayText(result, maxLength: 260), redacted)
+    }
+
+    private static func stripHomePrefix(_ raw: String) -> String {
+        var result = raw
+        let home = AppPaths.home.path
+        if !home.isEmpty {
+            if result == home {
+                result = "~"
+            } else if result.hasPrefix(home + "/") {
+                result = "~" + result.dropFirst(home.count)
+            } else if result.contains(home) {
+                result = result.replacingOccurrences(of: home, with: "~")
+            }
+        }
+        let user = NSUserName()
+        if !user.isEmpty {
+            let userHome = "/Users/\(user)"
+            if result == userHome {
+                result = "~"
+            } else if result.hasPrefix(userHome + "/") {
+                result = "~" + result.dropFirst(userHome.count)
+            } else if result.contains(userHome) {
+                result = result.replacingOccurrences(of: userHome, with: "~")
+            }
+        }
+        return result
+    }
+
+    private static func maskedFileName(_ name: String) -> String {
+        if let dot = name.lastIndex(of: "."), dot != name.startIndex {
+            let ext = String(name[name.index(after: dot)...]).lowercased()
+            if !ext.isEmpty && ext.count <= 16 && !ext.contains("/") {
+                return "[redacted-sensitive.\(ext)]"
+            }
+        }
+        return "[redacted-sensitive-file]"
     }
 
     static func sanitizeDisplayName(_ rawName: String, relativePath: String = "") -> (name: String, redactedSensitive: Bool) {
         if OrganizerSafety.isSensitiveFileName(rawName, relativePath: relativePath) {
-            let ext = URL(fileURLWithPath: rawName).pathExtension
-            let masked = ext.isEmpty ? "[redacted-sensitive-file]" : "[redacted-sensitive.\(ext.lowercased())]"
-            return (masked, true)
+            return (maskedFileName(rawName), true)
         }
-        return (OrganizerSafety.sanitizeDisplayText(rawName, maxLength: 180), false)
+        return (OrganizerSafety.sanitizeDisplayText(stripHomePrefix(rawName), maxLength: 180), false)
     }
 
     static func sanitizeText(_ raw: String, maxLength: Int = 220) -> String {
-        var cleaned = raw
-        let home = AppPaths.home.path
-        if !home.isEmpty {
-            cleaned = cleaned.replacingOccurrences(of: home, with: "~")
-        }
-        let user = NSUserName()
-        if !user.isEmpty {
-            cleaned = cleaned.replacingOccurrences(of: "/Users/\(user)", with: "~")
-        }
-        return OrganizerSafety.sanitizeDisplayText(cleaned, maxLength: maxLength)
+        OrganizerSafety.sanitizeDisplayText(stripHomePrefix(raw), maxLength: maxLength)
     }
 }
 
@@ -274,7 +321,7 @@ enum AIHelperPlanner {
         }
 
         let payloadJSON: String
-        if let data = try? JSONSerialization.data(withJSONObject: envelope, options: [.prettyPrinted, .sortedKeys]),
+        if let data = try? JSONSerialization.data(withJSONObject: envelope, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
            let text = String(data: data, encoding: .utf8) {
             payloadJSON = text
         } else {
@@ -329,14 +376,15 @@ enum AIHelperPlanner {
 
         let headline = OrganizerSafety.sanitizeDisplayText((root["headline"] as? String) ?? "", maxLength: 140)
         let summary = OrganizerSafety.sanitizeDisplayText((root["summary"] as? String) ?? "", maxLength: 700)
-        let whyItMatters = OrganizerSafety.sanitizeDisplayText((root["whyItMatters"] as? String) ?? "", maxLength: 700)
+        let rawWhy = (root["whyItMatters"] as? String) ?? (root["why_it_matters"] as? String) ?? ""
+        let whyItMatters = OrganizerSafety.sanitizeDisplayText(rawWhy, maxLength: 700)
 
         guard !headline.isEmpty || !summary.isEmpty else {
             throw AIClientError.invalidJSON(L("AI explanation was missing a summary."))
         }
 
         let verdictRaw = ((root["verdict"] as? String) ?? "informational").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        let verdict = AIHelperVerdict(rawValue: verdictRaw) ?? .informational
+        let verdict = parseVerdict(verdictRaw)
 
         var recommendations: [AIHelperRecommendation] = []
         if let rawRecs = root["recommendations"] as? [[String: Any]] {
@@ -349,8 +397,8 @@ enum AIHelperPlanner {
                 let riskRaw = ((raw["risk"] as? String) ?? "medium").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
                 recommendations.append(AIHelperRecommendation(
                     subject: subject,
-                    action: AIHelperActionKind(rawValue: actionRaw) ?? .inspect,
-                    risk: AIHelperRisk(rawValue: riskRaw) ?? .medium,
+                    action: parseAction(actionRaw),
+                    risk: parseRisk(riskRaw),
                     why: why,
                     impact: impact
                 ))
@@ -380,6 +428,56 @@ enum AIHelperPlanner {
             wasStreaming: completion.wasStreaming
         )
     }
+
+    private static func parseVerdict(_ raw: String) -> AIHelperVerdict {
+        if let direct = AIHelperVerdict(rawValue: raw) { return direct }
+        let norm = raw.replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")
+        if let direct = AIHelperVerdict(rawValue: norm) { return direct }
+        switch norm {
+        case "safe", "safe_to_clean", "safe_to_delete", "safe_to_trash", "clean":
+            return .safeToRemove
+        case "caution", "warning", "review", "needs_review", "attention":
+            return .reviewCarefully
+        case "keep_it", "do_not_remove", "preserve", "retain":
+            return .keep
+        case "action", "action_recommended", "recommend_action", "optimize", "update_recommended":
+            return .recommendedAction
+        default:
+            return .informational
+        }
+    }
+
+    private static func parseAction(_ raw: String) -> AIHelperActionKind {
+        if let direct = AIHelperActionKind(rawValue: raw) { return direct }
+        let norm = raw.replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")
+        if let direct = AIHelperActionKind(rawValue: norm) { return direct }
+        switch norm {
+        case "delete", "trash", "move_to_trash", "clean", "clear", "uninstall", "purge":
+            return .remove
+        case "organize", "relocate", "archive", "isolate", "offload":
+            return .move
+        case "turn_off", "deactivate", "quit", "stop", "unload":
+            return .disable
+        case "turn_on", "activate", "start":
+            return .enable
+        case "upgrade", "patch":
+            return .update
+        case "leave", "retain", "preserve", "ignore", "none":
+            return .keep
+        default:
+            return .inspect
+        }
+    }
+
+    private static func parseRisk(_ raw: String) -> AIHelperRisk {
+        if let direct = AIHelperRisk(rawValue: raw) { return direct }
+        switch raw {
+        case "minimal", "none", "very_low", "safe", "laag": return .low
+        case "moderate", "normal", "gemiddeld": return .medium
+        case "critical", "severe", "very_high", "hoog": return .high
+        default: return .medium
+        }
+    }
 }
 
 // MARK: - Context Builders for All 14 Purr Screens & Single Items
@@ -387,18 +485,32 @@ enum AIHelperPlanner {
 @MainActor
 enum AIHelperContextBuilder {
     private static func encodeJSON(_ object: [String: Any]) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let text = String(data: data, encoding: .utf8) else {
             return "{}"
         }
         return text
     }
 
-    private static let baseGuarantees: [String] = [
-        L("Read-only advice — AI cannot delete, move or change anything"),
-        L("0 bytes of file content"),
-        L("Home username stripped (~)")
-    ]
+    private static func finiteInt(_ value: Double) -> Int? {
+        guard value.isFinite else { return nil }
+        return Int(value.rounded())
+    }
+
+    private static func finiteRounded(_ value: Double, places: Double = 100) -> Double? {
+        guard value.isFinite else { return nil }
+        return (value * places).rounded() / places
+    }
+
+    /// Computed property (not `static let`) so live English ↔ Dutch language switching updates immediately.
+    private static var baseGuarantees: [String] {
+        [
+            L("Read-only advice — AI cannot delete, move or change anything"),
+            L("0 bytes of file content"),
+            L("Home username stripped (~)")
+        ]
+    }
 
     // MARK: Screen-Level Context (All 14 Screens)
 
@@ -427,11 +539,14 @@ enum AIHelperContextBuilder {
             "estimatedRemovableBytes": app.estimatedRemovableBytes
         ]
         if let vol = app.diskUsage {
-            payload["startupDisk"] = [
+            var diskObj: [String: Any] = [
                 "total": Fmt.bytes(vol.total),
-                "available": Fmt.bytes(vol.available),
-                "usedPercent": Int((vol.usedFraction * 100).rounded())
+                "available": Fmt.bytes(vol.available)
             ]
+            if let pct = finiteInt(vol.usedFraction * 100) {
+                diskObj["usedPercent"] = pct
+            }
+            payload["startupDisk"] = diskObj
         }
         var modules: [[String: Any]] = []
         for id in [ModuleID.disk, .optimize, .maintenance, .uninstaller, .updater, .security, .loginItems, .privacy, .organizer] {
@@ -448,12 +563,15 @@ enum AIHelperContextBuilder {
         }
         payload["modules"] = modules
         if let health = app.health.snapshot {
-            payload["health"] = [
-                "cpuPercent": Int(health.cpu.usagePercent.rounded()),
+            var healthObj: [String: Any] = [
                 "memoryPressure": health.memory.pressure.rawValue,
                 "thermalState": health.thermalState,
                 "activeAlerts": app.health.activeAlerts.map { AIHelperPrivacy.sanitizeText($0.title, maxLength: 80) }
             ]
+            if let cpuPct = finiteInt(health.cpu.usagePercent) {
+                healthObj["cpuPercent"] = cpuPct
+            }
+            payload["health"] = healthObj
         }
         return AIHelperRequestContext(
             module: .overview,
@@ -476,7 +594,31 @@ enum AIHelperContextBuilder {
         let model = app.disk
         var redacted = 0
 
-        if model.mode == .spaceMap, let node = model.spaceMapNode {
+        if model.mode == .spaceMap {
+            let activeNode: DiskMapNode? = {
+                guard let root = model.spaceMapNode else { return nil }
+                if !model.spaceMapActivePath.isEmpty, let drilled = root.node(atPath: model.spaceMapActivePath) {
+                    return drilled
+                }
+                return root
+            }()
+            guard let node = activeNode else {
+                let payload: [String: Any] = ["mode": "spaceMap", "notScannedYet": true]
+                return AIHelperRequestContext(
+                    module: .disk,
+                    title: L("Disk Space Map"),
+                    subtitle: L("No folder mapped yet — run a scan first or ask a general question"),
+                    symbol: "square.grid.2x2.fill",
+                    itemCount: 0,
+                    redactedSensitiveCount: 0,
+                    quickPrompts: [
+                        L("Which folders on macOS typically take the most space safely?"),
+                        L("What should I definitely NOT remove when freeing Mac storage?")
+                    ],
+                    privacyGuarantees: baseGuarantees + [L("Sensitive filenames masked")],
+                    baseContextJSON: encodeJSON(payload)
+                )
+            }
             let children = Array(node.children.prefix(25)).map { child -> [String: Any] in
                 let clean = AIHelperPrivacy.sanitizePath(child.path)
                 if clean.redactedSensitive { redacted += 1 }
@@ -515,8 +657,11 @@ enum AIHelperContextBuilder {
         }
 
         let selected = model.selectedItems()
+        let pool = model.mode == .largeFiles
+            ? model.filteredItems(query: app.searchText)
+            : model.items.sorted { $0.size > $1.size }
         let sourceItems = selected.isEmpty
-            ? Array(model.items.sorted { $0.size > $1.size }.prefix(25))
+            ? Array(pool.prefix(25))
             : Array(selected.prefix(25))
 
         let encoded = sourceItems.map { item -> [String: Any] in
@@ -539,16 +684,26 @@ enum AIHelperContextBuilder {
             return obj
         }
 
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "mode": model.mode.rawValue,
-            "scopeNote": selected.isEmpty ? "top_largest_items" : "user_selected_items",
+            "scopeNote": selected.isEmpty ? (model.mode == .largeFiles ? "filtered_large_files" : "top_largest_items") : "user_selected_items",
             "totalScannedItems": model.items.count,
             "totalScannedBytes": model.items.reduce(0) { $0 + $1.size },
             "items": encoded
         ]
-        let subtitle = selected.isEmpty
-            ? L("Explaining top %d largest findings in Disk Cleanup", encoded.count)
-            : L("Explaining %d selected items (%@)", encoded.count, Fmt.bytes(sourceItems.reduce(0) { $0 + $1.size }))
+        if model.report == nil {
+            payload["notScannedYet"] = true
+        }
+        let subtitle: String
+        if encoded.isEmpty {
+            subtitle = model.report == nil
+                ? L("No scan results yet — run a scan first or ask a general question")
+                : L("No items matching the current view")
+        } else if selected.isEmpty {
+            subtitle = L("Explaining top %d largest findings in Disk Cleanup", encoded.count)
+        } else {
+            subtitle = L("Explaining %d selected items (%@)", encoded.count, Fmt.bytes(sourceItems.reduce(0) { $0 + $1.size }))
+        }
 
         return AIHelperRequestContext(
             module: .disk,
@@ -583,7 +738,7 @@ enum AIHelperContextBuilder {
             let apps = snap.heavyApps.prefix(12).map { p -> [String: Any] in
                 [
                     "name": p.displayName,
-                    "cpuPercent": Int(p.cpuPercent.rounded()),
+                    "cpuPercent": finiteInt(p.cpuPercent) ?? 0,
                     "memory": p.memoryText
                 ]
             }
@@ -596,13 +751,23 @@ enum AIHelperContextBuilder {
                     "loaded": a.isLoaded
                 ]
             }
+            let tasks = snap.systemTasks.map { t -> [String: Any] in
+                [
+                    "title": t.title,
+                    "command": t.commandDisplay,
+                    "detail": AIHelperPrivacy.sanitizeText(t.detail, maxLength: 140)
+                ]
+            }
             payload["checks"] = checks
             payload["heavyApps"] = apps
             payload["startupAgents"] = agents
+            payload["userCacheResetTasks"] = tasks
             payload["reclaimableCleanupItems"] = snap.cleanupItems.count
             payload["reclaimableCleanupBytes"] = snap.cleanupItems.reduce(0) { $0 + $1.size }
             payload["trashBytes"] = snap.trashBytes
-            count = checks.count + apps.count + agents.count
+            count = checks.count + apps.count + agents.count + tasks.count
+        } else {
+            payload["notScannedYet"] = true
         }
         return AIHelperRequestContext(
             module: .optimize,
@@ -730,17 +895,45 @@ enum AIHelperContextBuilder {
             }
             return obj
         }
-        let payload: [String: Any] = [
+        let failed = model.otherRecords.filter { $0.status == .failed }.prefix(10).map { rec -> [String: Any] in
+            [
+                "appName": rec.appName,
+                "channel": rec.source.rawValue,
+                "error": AIHelperPrivacy.sanitizeText(rec.errorMessage ?? "Feed unreadable", maxLength: 120)
+            ]
+        }
+        let skippedVersions = model.skippedVersionRecords.prefix(10).map { rec -> [String: Any] in
+            [
+                "appName": rec.appName,
+                "currentVersion": rec.currentVersion,
+                "skippedVersion": rec.latestVersion ?? "unknown"
+            ]
+        }
+        var payload: [String: Any] = [
             "availableUpdatesCount": model.availableRecords.count,
             "upToDateCount": model.upToDateRecords.count,
+            "appStoreAppsCount": model.appStoreRecords.count,
+            "appleSoftwareUpdateAppsCount": model.appleRecords.count,
             "updates": encoded
         ]
+        if !failed.isEmpty { payload["failedFeedChecks"] = failed }
+        if !skippedVersions.isEmpty { payload["skippedVersions"] = skippedVersions }
+        if model.lastScan == nil && model.records.isEmpty { payload["notScannedYet"] = true }
+        let totalInteresting = encoded.count + failed.count + skippedVersions.count
+        let subtitle: String
+        if model.lastScan == nil && model.records.isEmpty {
+            subtitle = L("No scan results yet — run a scan first or ask a general question")
+        } else if !encoded.isEmpty {
+            subtitle = L("Explaining %d available app updates", encoded.count)
+        } else {
+            subtitle = L("%d apps checked across update channels", model.records.count)
+        }
         return AIHelperRequestContext(
             module: .updater,
             title: L("App Updater"),
-            subtitle: L("Explaining %d available app updates", encoded.count),
+            subtitle: subtitle,
             symbol: ModuleID.updater.symbol,
-            itemCount: encoded.count,
+            itemCount: max(totalInteresting, model.records.count),
             redactedSensitiveCount: 0,
             quickPrompts: [
                 L("Which updates look most important for security or stability?"),
@@ -875,44 +1068,55 @@ enum AIHelperContextBuilder {
         var payload: [String: Any] = [:]
         var count = 0
         if let snap = app.health.snapshot {
-            payload["cpu"] = [
-                "usagePercent": Int(snap.cpu.usagePercent.rounded()),
-                "coreCount": snap.cpu.coreCount,
-                "load1": (snap.cpu.load1 * 100).rounded() / 100
-            ]
+            var cpuObj: [String: Any] = ["coreCount": snap.cpu.coreCount]
+            if let usage = finiteInt(snap.cpu.usagePercent) { cpuObj["usagePercent"] = usage }
+            if let load1 = finiteRounded(snap.cpu.load1) { cpuObj["load1"] = load1 }
+            payload["cpu"] = cpuObj
+
             if snap.gpu.isAvailable {
-                payload["gpu"] = [
-                    "name": snap.gpu.name,
-                    "utilizationPercent": snap.gpu.deviceUtilizationPercent.map { Int($0.rounded()) } as Any
-                ]
+                var gpuObj: [String: Any] = ["name": snap.gpu.name]
+                if let util = snap.gpu.deviceUtilizationPercent.flatMap(finiteInt) {
+                    gpuObj["utilizationPercent"] = util
+                }
+                payload["gpu"] = gpuObj
             }
-            payload["memory"] = [
+
+            var memObj: [String: Any] = [
                 "total": Fmt.bytes(Int64(snap.memory.totalBytes)),
-                "usedPercent": Int((snap.memory.usedFraction * 100).rounded()),
                 "swapUsed": Fmt.bytes(Int64(snap.memory.swapUsedBytes)),
                 "pressure": snap.memory.pressure.rawValue
             ]
-            payload["thermalState"] = snap.thermalState
-            if snap.battery.isPresent {
-                payload["battery"] = [
-                    "percent": snap.battery.percent as Any,
-                    "healthPercent": snap.battery.healthPercent as Any,
-                    "cycles": snap.battery.cycleCount as Any,
-                    "condition": snap.battery.condition as Any,
-                    "lowPowerMode": snap.battery.lowPowerMode
-                ]
+            if let usedPct = finiteInt(snap.memory.usedFraction * 100) {
+                memObj["usedPercent"] = usedPct
             }
+            payload["memory"] = memObj
+            payload["thermalState"] = snap.thermalState
+
+            if snap.battery.isPresent {
+                var battObj: [String: Any] = ["lowPowerMode": snap.battery.lowPowerMode]
+                if let pct = snap.battery.percent { battObj["percent"] = pct }
+                if let hp = snap.battery.healthPercent { battObj["healthPercent"] = hp }
+                if let cyc = snap.battery.cycleCount { battObj["cycles"] = cyc }
+                if let cond = snap.battery.condition { battObj["condition"] = cond }
+                payload["battery"] = battObj
+            }
+
             payload["drives"] = snap.drives.map { d -> [String: Any] in
-                [
+                var obj: [String: Any] = [
                     "model": d.model,
-                    "smart": d.smartStatus,
-                    "percentageUsed": d.percentageUsed as Any,
-                    "tempC": d.temperatureCelsius.map { Int($0.rounded()) } as Any
+                    "smart": d.smartStatus
                 ]
+                if let pctUsed = d.percentageUsed { obj["percentageUsed"] = pctUsed }
+                if let temp = d.temperatureCelsius.flatMap(finiteInt) { obj["tempC"] = temp }
+                return obj
             }
             payload["activeAlerts"] = app.health.activeAlerts.map { ["title": $0.title, "detail": AIHelperPrivacy.sanitizeText($0.detail, maxLength: 140)] }
-            payload["topCPUProcesses"] = snap.topCPU.prefix(8).map { ["name": $0.displayName, "cpuPercent": Int($0.cpuPercent.rounded()), "memory": $0.memoryText] }
-            payload["topMemoryProcesses"] = snap.topMemory.prefix(8).map { ["name": $0.displayName, "memory": $0.memoryText, "cpuPercent": Int($0.cpuPercent.rounded())] }
+            payload["topCPUProcesses"] = snap.topCPU.prefix(8).map { p -> [String: Any] in
+                ["name": p.displayName, "cpuPercent": finiteInt(p.cpuPercent) ?? 0, "memory": p.memoryText]
+            }
+            payload["topMemoryProcesses"] = snap.topMemory.prefix(8).map { p -> [String: Any] in
+                ["name": p.displayName, "memory": p.memoryText, "cpuPercent": finiteInt(p.cpuPercent) ?? 0]
+            }
             count = snap.topCPU.prefix(8).count + snap.drives.count + app.health.activeAlerts.count
         }
         return AIHelperRequestContext(
@@ -1002,6 +1206,7 @@ enum AIHelperContextBuilder {
         let model = app.organizer
         var payload: [String: Any] = [:]
         var count = 0
+        var redacted = 0
         if let snap = model.snapshot {
             payload["folder"] = snap.rootURL.lastPathComponent
             payload["totalItems"] = snap.items.count
@@ -1014,13 +1219,30 @@ enum AIHelperContextBuilder {
             let folderBreakdown = Dictionary(grouping: plan.operations, by: \.targetFolderRelative)
                 .map { ["folder": $0.key.isEmpty ? "Root" : $0.key, "fileCount": $0.value.count, "size": Fmt.bytes($0.value.reduce(0) { $0 + $1.size })] }
                 .sorted { ($0["fileCount"] as? Int ?? 0) > ($1["fileCount"] as? Int ?? 0) }
+            let prioritizedOps = (plan.operations.filter { $0.duplicateKind != nil } + plan.operations.filter { $0.duplicateKind == nil }).prefix(20)
+            let sampleOps = prioritizedOps.map { op -> [String: Any] in
+                let cleanSrc = AIHelperPrivacy.sanitizePath(op.sourceRelativePath)
+                let cleanDst = AIHelperPrivacy.sanitizePath(op.destinationRelativePath)
+                if cleanSrc.redactedSensitive || cleanDst.redactedSensitive { redacted += 1 }
+                var obj: [String: Any] = [
+                    "from": cleanSrc.path,
+                    "to": cleanDst.path,
+                    "size": Fmt.bytes(op.size),
+                    "reason": AIHelperPrivacy.sanitizeText(op.reason, maxLength: 120)
+                ]
+                if let dup = op.duplicateKind {
+                    obj["duplicateKind"] = dup == .exact ? "exact_sha256" : "repeated_download"
+                }
+                return obj
+            }
             payload["currentPlan"] = [
                 "source": plan.sourceLabel,
                 "plannedMoves": plan.operations.count,
                 "unchanged": plan.unchangedCount,
                 "exactDuplicates": plan.exactDuplicateCount,
                 "repeatedDownloads": plan.repeatedDownloadCount,
-                "targetFolders": Array(folderBreakdown.prefix(20))
+                "targetFolders": Array(folderBreakdown.prefix(20)),
+                "sampleMoves": sampleOps
             ]
         }
         return AIHelperRequestContext(
@@ -1029,7 +1251,7 @@ enum AIHelperContextBuilder {
             subtitle: L("Explaining planned moves, duplicates and folder structure"),
             symbol: ModuleID.organizer.symbol,
             itemCount: count,
-            redactedSensitiveCount: 0,
+            redactedSensitiveCount: redacted,
             quickPrompts: [
                 L("Why should I keep exact duplicates separate instead of deleting immediately?"),
                 L("Review this folder plan and point out anything to double-check"),
@@ -1286,6 +1508,159 @@ enum AIHelperContextBuilder {
             baseContextJSON: encodeJSON(payload)
         )
     }
+
+    static func buildOptimizeCheckContext(_ check: OptimizeCheck) -> AIHelperRequestContext {
+        let payload: [String: Any] = [
+            "checkID": check.id,
+            "title": check.title,
+            "status": check.status.rawValue,
+            "currentValue": check.value,
+            "detail": AIHelperPrivacy.sanitizeText(check.detail, maxLength: 200)
+        ]
+        return AIHelperRequestContext(
+            module: .optimize,
+            title: check.title,
+            subtitle: check.value,
+            symbol: "speedometer",
+            itemCount: 1,
+            redactedSensitiveCount: 0,
+            quickPrompts: [
+                L("What does this performance check mean and why does it matter?"),
+                L("What safe steps should I take here, if any?")
+            ],
+            privacyGuarantees: baseGuarantees + [L("Performance metrics & app names only")],
+            baseContextJSON: encodeJSON(payload)
+        )
+    }
+
+    static func buildOptimizeTaskContext(_ task: OptimizeSystemTask) -> AIHelperRequestContext {
+        let payload: [String: Any] = [
+            "taskID": task.id,
+            "title": task.title,
+            "command": task.commandDisplay,
+            "detail": AIHelperPrivacy.sanitizeText(task.detail, maxLength: 200)
+        ]
+        return AIHelperRequestContext(
+            module: .optimize,
+            title: task.title,
+            subtitle: task.commandDisplay,
+            symbol: task.symbol,
+            itemCount: 1,
+            redactedSensitiveCount: 0,
+            quickPrompts: [
+                L("What does this macOS cache reset do, and when is it actually helpful?"),
+                L("Is there any risk or downside to running this?")
+            ],
+            privacyGuarantees: baseGuarantees + [L("Performance metrics & app names only")],
+            baseContextJSON: encodeJSON(payload)
+        )
+    }
+
+    static func buildAppUpdateContext(_ record: AppUpdateRecord) -> AIHelperRequestContext {
+        var payload: [String: Any] = [
+            "appName": record.appName,
+            "bundleID": record.bundleID,
+            "currentVersion": record.currentVersion,
+            "status": record.status.rawValue,
+            "channel": record.source.rawValue,
+            "isRunning": record.isRunning
+        ]
+        if let latest = record.latestVersion { payload["latestVersion"] = latest }
+        if let size = record.updateSize { payload["updateSize"] = Fmt.bytes(size) }
+        if let notes = record.releaseNotes, !notes.isEmpty {
+            payload["releaseNotesSnippet"] = AIHelperPrivacy.sanitizeText(notes, maxLength: 260)
+        }
+        if let err = record.errorMessage, !err.isEmpty {
+            payload["errorMessage"] = AIHelperPrivacy.sanitizeText(err, maxLength: 160)
+        }
+        return AIHelperRequestContext(
+            module: .updater,
+            title: record.appName,
+            subtitle: "\(record.versionComparison) · \(record.source.shortTitle)",
+            symbol: "arrow.triangle.2.circlepath",
+            itemCount: 1,
+            redactedSensitiveCount: 0,
+            quickPrompts: [
+                L("Should I install this update now, and what changed?"),
+                L("Explain how this app's update channel works safely")
+            ],
+            privacyGuarantees: baseGuarantees + [L("App names, versions & update channels only")],
+            baseContextJSON: encodeJSON(payload)
+        )
+    }
+
+    static func buildDiskMapNodeContext(_ node: DiskMapNode) -> AIHelperRequestContext {
+        let cleanPath = AIHelperPrivacy.sanitizePath(node.path)
+        let cleanName = AIHelperPrivacy.sanitizeDisplayName(node.name, relativePath: node.path)
+        let redacted = (cleanPath.redactedSensitive || cleanName.redactedSensitive) ? 1 : 0
+        let childrenSample = node.children.prefix(12).map { child -> [String: Any] in
+            [
+                "name": AIHelperPrivacy.sanitizeDisplayName(child.name, relativePath: child.path).name,
+                "size": Fmt.bytes(child.size),
+                "isFolder": child.isDirectory,
+                "protected": child.isProtected
+            ]
+        }
+        var payload: [String: Any] = [
+            "name": cleanName.name,
+            "path": cleanPath.path,
+            "size": Fmt.bytes(node.size),
+            "bytes": node.size,
+            "isFolder": node.isDirectory,
+            "fileCount": node.fileCount,
+            "protected": node.isProtected
+        ]
+        if !childrenSample.isEmpty { payload["largestChildren"] = childrenSample }
+        return AIHelperRequestContext(
+            module: .disk,
+            title: cleanName.name,
+            subtitle: "\(cleanPath.path) · \(Fmt.bytes(node.size))",
+            symbol: node.isDirectory ? "folder.fill" : "doc.fill",
+            itemCount: 1 + childrenSample.count,
+            redactedSensitiveCount: redacted,
+            quickPrompts: [
+                L("What is stored in this folder/file and is it safe to remove or move?"),
+                L("What happens if I move this to Trash?")
+            ],
+            privacyGuarantees: baseGuarantees + [L("Sensitive filenames masked")],
+            baseContextJSON: encodeJSON(payload)
+        )
+    }
+
+    static func buildOrganizerOperationContext(_ op: OrganizerOperation) -> AIHelperRequestContext {
+        let cleanSrc = AIHelperPrivacy.sanitizePath(op.sourceRelativePath)
+        let cleanDst = AIHelperPrivacy.sanitizePath(op.destinationRelativePath)
+        let redacted = (cleanSrc.redactedSensitive || cleanDst.redactedSensitive) ? 1 : 0
+        var payload: [String: Any] = [
+            "from": cleanSrc.path,
+            "to": cleanDst.path,
+            "size": Fmt.bytes(op.size),
+            "fileKind": op.kind.rawValue,
+            "isRename": op.isRename,
+            "plannedReason": AIHelperPrivacy.sanitizeText(op.reason, maxLength: 160),
+            "sourceBadge": op.sourceBadge.label
+        ]
+        if let dup = op.duplicateKind {
+            payload["duplicateKind"] = dup == .exact ? "exact_sha256" : "repeated_download"
+        }
+        if let dupNote = op.duplicateNote {
+            payload["duplicateNote"] = AIHelperPrivacy.sanitizeText(dupNote, maxLength: 120)
+        }
+        return AIHelperRequestContext(
+            module: .organizer,
+            title: AIHelperPrivacy.sanitizeDisplayName(op.originalName, relativePath: op.sourceRelativePath).name,
+            subtitle: "\(cleanSrc.path) → \(cleanDst.path)",
+            symbol: op.kind.symbol,
+            itemCount: 1,
+            redactedSensitiveCount: redacted,
+            quickPrompts: [
+                L("Why is Purr proposing to move this file here?"),
+                L("Should I move, keep in place, or delete this duplicate?")
+            ],
+            privacyGuarantees: baseGuarantees + [L("Folder & move summary only — no file contents")],
+            baseContextJSON: encodeJSON(payload)
+        )
+    }
 }
 
 // MARK: - Observable AI Helper Model (owned by AppModel)
@@ -1327,7 +1702,8 @@ final class AIHelperModel: ObservableObject {
             preview = nil
             return
         }
-        let config = settings.aiConfiguration
+        // Uses Keychain-free endpoint config so typing/redrawing never blocks on SecItemCopyMatching.
+        let config = settings.aiEndpointConfiguration
         preview = AIHelperPlanner.buildPayloadPreview(
             context: context,
             configuration: config,
@@ -1346,12 +1722,25 @@ final class AIHelperModel: ObservableObject {
             errorMessage = AIClientError.disabled.localizedDescription
             return
         }
-        // Always ensure preview matches current question & settings before transmitting.
-        let currentPreview = preview ?? AIHelperPlanner.buildPayloadPreview(
-            context: context,
-            configuration: settings.aiConfiguration,
-            userQuestion: userQuestion
-        )
+        // Load fresh credentials from Keychain only at actual transmission time,
+        // while keeping the exact current question & endpoint preview in sync.
+        let liveConfig = settings.aiConfiguration
+        let currentPreview: AIHelperPayloadPreview
+        if var existing = preview,
+           existing.userQuestion == AIHelperPrivacy.sanitizeText(userQuestion, maxLength: 400),
+           existing.configuration.preset == liveConfig.preset,
+           existing.configuration.trimmedBaseURL == liveConfig.trimmedBaseURL,
+           existing.configuration.trimmedModel == liveConfig.trimmedModel {
+            existing.configuration = liveConfig
+            currentPreview = existing
+        } else {
+            currentPreview = AIHelperPlanner.buildPayloadPreview(
+                context: context,
+                configuration: liveConfig,
+                userQuestion: userQuestion
+            )
+            preview = currentPreview
+        }
         do {
             try AIClient.validate(currentPreview.configuration)
         } catch {
@@ -1460,6 +1849,10 @@ final class AIHelperModel: ObservableObject {
     func resetForFollowUp() {
         advice = nil
         errorMessage = nil
+        userQuestion = ""
+        if runTrace?.errorMessage != nil || runTrace?.cancelled == true {
+            runTrace = nil
+        }
         rebuildPreview()
     }
 

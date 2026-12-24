@@ -630,6 +630,23 @@
         }
       }
     },
+    "%d apps checked across update channels": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d apps checked across update channels"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d apps gecontroleerd via updatekanalen"
+          }
+        }
+      }
+    },
     "%d apps checked through supported update channels report their installed versions are current.": {
       "extractionState": "manual",
       "localizations": {
@@ -3414,6 +3431,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "AI-structuur staat standaard uit"
+          }
+        }
+      }
+    },
+    "AI explanation failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI explanation failed"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-uitleg mislukt"
           }
         }
       }
@@ -14332,6 +14366,23 @@
         }
       }
     },
+    "Explain how this app's update channel works safely": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain how this app's update channel works safely"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg uit hoe het updatekanaal van deze app veilig werkt"
+          }
+        }
+      }
+    },
     "Explain my battery condition and SSD SMART health": {
       "extractionState": "manual",
       "localizations": {
@@ -18255,6 +18306,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zijn de geheugendruk, swap en CPU-belasting van mijn Mac gezond?"
+          }
+        }
+      }
+    },
+    "Is there any risk or downside to running this?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is there any risk or downside to running this?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is er enig risico of nadeel aan het uitvoeren hiervan?"
           }
         }
       }
@@ -22883,6 +22951,23 @@
         }
       }
     },
+    "No folder mapped yet — run a scan first or ask a general question": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folder mapped yet — run a scan first or ask a general question"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog geen map in kaart gebracht — start eerst een scan of stel een algemene vraag"
+          }
+        }
+      }
+    },
     "No history yet": {
       "extractionState": "manual",
       "localizations": {
@@ -22964,6 +23049,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geen items"
+          }
+        }
+      }
+    },
+    "No items matching the current view": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No items matching the current view"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen items die overeenkomen met de huidige weergave"
           }
         }
       }
@@ -23440,6 +23542,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geen veilige caches of defecte opstartbestanden gevonden."
+          }
+        }
+      }
+    },
+    "No scan results yet — run a scan first or ask a general question": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No scan results yet — run a scan first or ask a general question"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog geen scanresultaten — start eerst een scan of stel een algemene vraag"
           }
         }
       }
@@ -30159,6 +30278,23 @@
         }
       }
     },
+    "Receiving explanation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving explanation"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg ontvangen"
+          }
+        }
+      }
+    },
     "Receiving explanation from %@…": {
       "extractionState": "manual",
       "localizations": {
@@ -34796,6 +34932,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Moet ik deze app resetten, verwijderen of de appgegevens bewaren?"
+          }
+        }
+      }
+    },
+    "Should I install this update now, and what changed?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Should I install this update now, and what changed?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moet ik deze update nu installeren, en wat is er veranderd?"
+          }
+        }
+      }
+    },
+    "Should I move, keep in place, or delete this duplicate?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Should I move, keep in place, or delete this duplicate?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moet ik dit duplicaat verplaatsen, laten staan of verwijderen?"
           }
         }
       }
@@ -42093,6 +42263,40 @@
         }
       }
     },
+    "What does this macOS cache reset do, and when is it actually helpful?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What does this macOS cache reset do, and when is it actually helpful?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat doet deze macOS-cache-reset, en wanneer helpt het echt?"
+          }
+        }
+      }
+    },
+    "What does this performance check mean and why does it matter?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What does this performance check mean and why does it matter?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat betekent deze prestatiecontrole en waarom is dit belangrijk?"
+          }
+        }
+      }
+    },
     "What does this startup item do and why does it run at login?": {
       "extractionState": "manual",
       "localizations": {
@@ -42140,6 +42344,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wat gebeurt er als ik deze browsergegevens wis?"
+          }
+        }
+      }
+    },
+    "What happens if I move this to Trash?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What happens if I move this to Trash?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat gebeurt er als ik dit naar de prullenmand verplaats?"
           }
         }
       }
@@ -42195,6 +42416,23 @@
         }
       }
     },
+    "What is stored in this folder/file and is it safe to remove or move?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is stored in this folder/file and is it safe to remove or move?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat staat er in deze map of dit bestand, en is verwijderen of verplaatsen veilig?"
+          }
+        }
+      }
+    },
     "What is this item and why is it safe or unsafe to remove?": {
       "extractionState": "manual",
       "localizations": {
@@ -42229,6 +42467,23 @@
         }
       }
     },
+    "What safe steps should I take here, if any?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What safe steps should I take here, if any?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke veilige stappen kan ik hier het beste nemen?"
+          }
+        }
+      }
+    },
     "What should I definitely NOT remove here?": {
       "extractionState": "manual",
       "localizations": {
@@ -42242,6 +42497,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wat moet ik hier absoluut NIET verwijderen?"
+          }
+        }
+      }
+    },
+    "What should I definitely NOT remove when freeing Mac storage?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What should I definitely NOT remove when freeing Mac storage?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat mag ik zeker NIET verwijderen bij het vrijmaken van Mac-opslag?"
           }
         }
       }
@@ -42412,6 +42684,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Welke Intel- of zelden gebruikte apps zijn de moeite waard om te bekijken?"
+          }
+        }
+      }
+    },
+    "Which folders on macOS typically take the most space safely?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which folders on macOS typically take the most space safely?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke mappen op macOS nemen meestal veel ruimte in en zijn veilig op te ruimen?"
           }
         }
       }
@@ -42599,6 +42888,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Waarom is deze macOS-beveiligingsinstelling belangrijk?"
+          }
+        }
+      }
+    },
+    "Why is Purr proposing to move this file here?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why is Purr proposing to move this file here?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarom stelt Purr voor om dit bestand hierheen te verplaatsen?"
           }
         }
       }

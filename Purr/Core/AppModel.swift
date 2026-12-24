@@ -401,6 +401,26 @@ final class AppModel: ObservableObject {
         aiHelper.present(context: AIHelperContextBuilder.buildListenerContext(socket))
     }
 
+    func explainOptimizeCheckWithAI(_ check: OptimizeCheck) {
+        aiHelper.present(context: AIHelperContextBuilder.buildOptimizeCheckContext(check))
+    }
+
+    func explainOptimizeTaskWithAI(_ task: OptimizeSystemTask) {
+        aiHelper.present(context: AIHelperContextBuilder.buildOptimizeTaskContext(task))
+    }
+
+    func explainAppUpdateWithAI(_ record: AppUpdateRecord) {
+        aiHelper.present(context: AIHelperContextBuilder.buildAppUpdateContext(record))
+    }
+
+    func explainDiskMapNodeWithAI(_ node: DiskMapNode) {
+        aiHelper.present(context: AIHelperContextBuilder.buildDiskMapNodeContext(node))
+    }
+
+    func explainOrganizerOperationWithAI(_ op: OrganizerOperation) {
+        aiHelper.present(context: AIHelperContextBuilder.buildOrganizerOperationContext(op))
+    }
+
     func focusSearch() {
         searchFocusRequest = UUID()
     }

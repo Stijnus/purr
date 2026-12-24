@@ -23,18 +23,18 @@ struct DiskSpaceMapView: View {
     var rootNode: DiskMapNode
     var truncated: Bool
     var scannedAt: Date? = nil
+    @Binding var activePath: String
     var onTrashNode: (DiskMapNode) -> Void
     var onChooseFolder: () -> Void
     var onRescan: () -> Void
 
     @Environment(\.colorScheme) private var scheme
     @State private var chartMode: ChartMode = .sunburst
-    @State private var currentPath: String = ""
     @State private var hoveredNode: DiskMapNode?
 
     private var activeNode: DiskMapNode {
-        if currentPath.isEmpty { return rootNode }
-        return rootNode.node(atPath: currentPath) ?? rootNode
+        if activePath.isEmpty { return rootNode }
+        return rootNode.node(atPath: activePath) ?? rootNode
     }
 
     private var breadcrumbs: [DiskMapNode] {
@@ -77,7 +77,7 @@ struct DiskSpaceMapView: View {
             }
         }
         .onChange(of: rootNode.path) { _, _ in
-            currentPath = ""
+            activePath = ""
             hoveredNode = nil
         }
     }
@@ -94,7 +94,7 @@ struct DiskSpaceMapView: View {
                         }
                         Button {
                             withAnimation(.easeOut(duration: 0.16)) {
-                                currentPath = crumb.path == rootNode.path ? "" : crumb.path
+                                activePath = crumb.path == rootNode.path ? "" : crumb.path
                                 hoveredNode = nil
                             }
                         } label: {
@@ -147,7 +147,7 @@ struct DiskSpaceMapView: View {
                         onSelect: { node in
                             if node.isDirectory && !node.children.isEmpty && !node.isSyntheticGroup {
                                 withAnimation(.easeOut(duration: 0.18)) {
-                                    currentPath = node.path
+                                    activePath = node.path
                                     hoveredNode = nil
                                 }
                             } else if !node.isSyntheticGroup {
@@ -158,7 +158,7 @@ struct DiskSpaceMapView: View {
                             if breadcrumbs.count > 1 {
                                 let parent = breadcrumbs[breadcrumbs.count - 2]
                                 withAnimation(.easeOut(duration: 0.18)) {
-                                    currentPath = parent.path == rootNode.path ? "" : parent.path
+                                    activePath = parent.path == rootNode.path ? "" : parent.path
                                     hoveredNode = nil
                                 }
                             }
@@ -174,7 +174,7 @@ struct DiskSpaceMapView: View {
                         onSelect: { node in
                             if node.isDirectory && !node.children.isEmpty && !node.isSyntheticGroup {
                                 withAnimation(.easeOut(duration: 0.18)) {
-                                    currentPath = node.path
+                                    activePath = node.path
                                     hoveredNode = nil
                                 }
                             } else if !node.isSyntheticGroup {
@@ -219,7 +219,7 @@ struct DiskSpaceMapView: View {
                     Button {
                         let parent = breadcrumbs[breadcrumbs.count - 2]
                         withAnimation(.easeOut(duration: 0.16)) {
-                            currentPath = parent.path == rootNode.path ? "" : parent.path
+                            activePath = parent.path == rootNode.path ? "" : parent.path
                             hoveredNode = nil
                         }
                     } label: {
@@ -255,6 +255,9 @@ struct DiskSpaceMapView: View {
                                 }
                                 Spacer(minLength: 4)
                                 if !child.isSyntheticGroup {
+                                    ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11) {
+                                        AppModel.current?.explainDiskMapNodeWithAI(child)
+                                    }
                                     ActionIconButton(symbol: "eye", help: L("Quick Look"), size: 11) {
                                         QuickLookController.shared.preview(child.url)
                                     }
@@ -276,7 +279,7 @@ struct DiskSpaceMapView: View {
                             .onTapGesture {
                                 if child.isDirectory && !child.children.isEmpty && !child.isSyntheticGroup {
                                     withAnimation(.easeOut(duration: 0.16)) {
-                                        currentPath = child.path
+                                        activePath = child.path
                                         hoveredNode = nil
                                     }
                                 }

@@ -219,6 +219,7 @@ enum AIKeychainStore {
     private static let service = "com.fettle.app.ai-organizer"
     private static let lock = NSLock()
     private static var memoryKeys: [String: String] = [:]
+    private static var hasKeyCache: [String: Bool] = [:]
 
     /// Tests run with `PURR_DEFAULTS_SUITE` set so they never touch the user's real Keychain.
     private static var useMemoryStore: Bool {
@@ -246,6 +247,7 @@ enum AIKeychainStore {
         if useMemoryStore {
             lock.lock()
             memoryKeys[acct] = trimmed
+            hasKeyCache[acct] = true
             lock.unlock()
             return true
         }
@@ -261,6 +263,9 @@ enum AIKeychainStore {
         ]
         let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if updateStatus == errSecSuccess {
+            lock.lock()
+            hasKeyCache[acct] = true
+            lock.unlock()
             return true
         }
         if updateStatus != errSecItemNotFound {
@@ -271,7 +276,13 @@ enum AIKeychainStore {
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         addQuery[kSecAttrSynchronizable as String] = kCFBooleanFalse!
-        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+        let ok = SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+        if ok {
+            lock.lock()
+            hasKeyCache[acct] = true
+            lock.unlock()
+        }
+        return ok
     }
 
     static func loadKey(for preset: AIProviderPreset, host: String? = nil) -> String? {
@@ -294,11 +305,42 @@ enum AIKeychainStore {
               let key = String(data: data, encoding: .utf8), !key.isEmpty else {
             return nil
         }
+        lock.lock()
+        hasKeyCache[acct] = true
+        lock.unlock()
         return key
     }
 
-    static func hasKey(for preset: AIProviderPreset, host: String? = nil) -> Bool {
-        loadKey(for: preset, host: host) != nil
+    /// Checks whether a Keychain item exists without decrypting secret data (`kSecReturnAttributes` only)
+    /// and caches the boolean in memory so SwiftUI view redraws never spam `securityd`.
+    static func hasKey(for preset: AIProviderPreset, host: String? = nil, forceRefresh: Bool = false) -> Bool {
+        let acct = account(for: preset, host: host)
+        if useMemoryStore {
+            lock.lock()
+            defer { lock.unlock() }
+            return memoryKeys[acct] != nil
+        }
+        if !forceRefresh {
+            lock.lock()
+            if let cached = hasKeyCache[acct] {
+                lock.unlock()
+                return cached
+            }
+            lock.unlock()
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: acct,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let exists = SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+        lock.lock()
+        hasKeyCache[acct] = exists
+        lock.unlock()
+        return exists
     }
 
     static func deleteKey(for preset: AIProviderPreset, host: String? = nil) {
@@ -306,6 +348,7 @@ enum AIKeychainStore {
         if useMemoryStore {
             lock.lock()
             memoryKeys.removeValue(forKey: acct)
+            hasKeyCache[acct] = false
             lock.unlock()
             return
         }
@@ -315,12 +358,16 @@ enum AIKeychainStore {
             kSecAttrAccount as String: acct
         ]
         SecItemDelete(query as CFDictionary)
+        lock.lock()
+        hasKeyCache[acct] = false
+        lock.unlock()
     }
 
     static func clearAllKeys() {
         if useMemoryStore {
             lock.lock()
             memoryKeys.removeAll()
+            hasKeyCache.removeAll()
             lock.unlock()
             return
         }
@@ -330,6 +377,9 @@ enum AIKeychainStore {
             kSecAttrService as String: service
         ]
         SecItemDelete(query as CFDictionary)
+        lock.lock()
+        hasKeyCache.removeAll()
+        lock.unlock()
     }
 }
 
@@ -451,6 +501,12 @@ enum AIClient {
     }
 
     static func validate(_ config: AIConfiguration) throws {
+        try validateEndpoint(config, hasStoredKey: config.trimmedAPIKey != nil)
+    }
+
+    /// Validates URL, TLS transport, host pinning, model name and key availability
+    /// without requiring the caller to decrypt the secret API key from Keychain.
+    static func validateEndpoint(_ config: AIConfiguration, hasStoredKey: Bool) throws {
         guard config.parsedBaseURL != nil, config.chatCompletionsURL() != nil else {
             throw AIClientError.invalidURL
         }
@@ -463,7 +519,7 @@ enum AIClient {
         guard !config.trimmedModel.isEmpty else {
             throw AIClientError.missingModel
         }
-        if config.preset.requiresAPIKey && config.trimmedAPIKey == nil {
+        if config.preset.requiresAPIKey && !hasStoredKey {
             throw AIClientError.missingAPIKey(config.preset.title)
         }
     }
@@ -522,7 +578,7 @@ enum AIClient {
             includeDisableThinking: configuration.shouldDisableThinking,
             maxTokens: nil
         )
-        guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys]),
+        guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let text = String(data: data, encoding: .utf8) else {
             return "{}"
         }
@@ -582,7 +638,7 @@ enum AIClient {
                     onProgress?(.retrying(reason: L("Server rejected thinking parameter — retrying cleanly…")))
                     continue
                 }
-                if includeResponseFormat && detail.localizedCaseInsensitiveContains("response_format") {
+                if includeResponseFormat && (detail.localizedCaseInsensitiveContains("response_format") || detail.localizedCaseInsensitiveContains("json_object")) {
                     includeResponseFormat = false
                     onProgress?(.retrying(reason: L("Server rejected response_format — retrying cleanly…")))
                     continue
@@ -751,7 +807,7 @@ enum AIClient {
         var promptTokens: Int?
         var completionTokens: Int?
         var lastProgressEmit = Date.distantPast
-        var streamError: String?
+        var streamError: AIClientError?
 
         func processLine(_ rawLine: String) {
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -765,7 +821,8 @@ enum AIClient {
                 return
             }
             if let errObj = obj["error"] as? [String: Any], let msg = errObj["message"] as? String {
-                streamError = redactSecret(String(msg.prefix(240)), key: configuration.trimmedAPIKey)
+                let clean = redactSecret(String(msg.prefix(240)), key: configuration.trimmedAPIKey)
+                streamError = .httpError(httpStatus, clean)
                 return
             }
             if let model = obj["model"] as? String, !model.isEmpty {
@@ -788,7 +845,7 @@ enum AIClient {
                 }
             }
             if contentBuffer.count + reasoningBuffer.count > maxCompletionContentChars {
-                streamError = AIClientError.responseTooLarge(maxCompletionContentChars).localizedDescription
+                streamError = .responseTooLarge(maxCompletionContentChars)
                 return
             }
 
@@ -812,7 +869,7 @@ enum AIClient {
                     }
                     lineBuffer.removeAll(keepingCapacity: true)
                     if let streamError {
-                        throw AIClientError.httpError(httpStatus, streamError)
+                        throw streamError
                     }
                 } else if byte != 0x0D { // ignore '\r'
                     lineBuffer.append(byte)
@@ -822,7 +879,7 @@ enum AIClient {
                 processLine(trailing)
             }
             if let streamError {
-                throw AIClientError.httpError(httpStatus, streamError)
+                throw streamError
             }
         } catch let error as AIClientError {
             throw error
@@ -881,6 +938,9 @@ enum AIClient {
             if payload.isEmpty || payload == "[DONE]" { continue }
             guard let data = payload.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            if let errObj = obj["error"] as? [String: Any], let msg = errObj["message"] as? String {
+                throw AIClientError.httpError(httpStatus, redactSecret(String(msg.prefix(240)), key: configuration.trimmedAPIKey))
+            }
             if let model = obj["model"] as? String, !model.isEmpty { modelUsed = model }
             if let usage = obj["usage"] as? [String: Any] {
                 if let p = usage["prompt_tokens"] as? Int { promptTokens = p }
@@ -890,6 +950,9 @@ enum AIClient {
                let delta = (first["delta"] as? [String: Any]) ?? (first["message"] as? [String: Any]) {
                 if let r = delta["reasoning_content"] as? String { reasoningBuffer += r }
                 contentBuffer += extractMessageContent(delta["content"])
+            }
+            if contentBuffer.count + reasoningBuffer.count > maxCompletionContentChars {
+                throw AIClientError.responseTooLarge(maxCompletionContentChars)
             }
         }
         emitStreamSnapshot(content: contentBuffer, reasoning: reasoningBuffer, onProgress: onProgress)
@@ -1021,17 +1084,34 @@ enum AIClient {
                configuration.isTransportAllowed {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             }
-            if let (asyncBytes, response) = try? await clientSession.bytes(for: request),
-               let http = response as? HTTPURLResponse {
-                if (300..<400).contains(http.statusCode) {
-                    throw AIClientError.redirectBlocked(configuration.endpointHost)
+            do {
+                let (asyncBytes, response) = try await clientSession.bytes(for: request)
+                if let http = response as? HTTPURLResponse {
+                    if (300..<400).contains(http.statusCode) {
+                        throw AIClientError.redirectBlocked(configuration.endpointHost)
+                    }
+                    if http.statusCode == 401 || http.statusCode == 403 || http.statusCode == 429 {
+                        let errData = (try? await collectBoundedBytes(from: asyncBytes, maxBytes: maxErrorBodyBytes, apiKey: configuration.trimmedAPIKey)) ?? Data()
+                        let detail = redactSecret(extractErrorMessage(from: errData), key: configuration.trimmedAPIKey)
+                        throw AIClientError.httpError(http.statusCode, detail)
+                    }
+                    if (200..<300).contains(http.statusCode),
+                       let data = try? await collectBoundedBytes(from: asyncBytes, maxBytes: maxModelsResponseBytes, apiKey: configuration.trimmedAPIKey),
+                       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let items = root["data"] as? [[String: Any]] {
+                        let ids = items.compactMap { $0["id"] as? String }.filter { !$0.isEmpty }
+                        if !ids.isEmpty { return ids.sorted() }
+                    } else if !configuration.isLocalEndpoint && !(200..<300).contains(http.statusCode) {
+                        let errData = (try? await collectBoundedBytes(from: asyncBytes, maxBytes: maxErrorBodyBytes, apiKey: configuration.trimmedAPIKey)) ?? Data()
+                        let detail = redactSecret(extractErrorMessage(from: errData), key: configuration.trimmedAPIKey)
+                        throw AIClientError.httpError(http.statusCode, detail)
+                    }
                 }
-                if (200..<300).contains(http.statusCode),
-                   let data = try? await collectBoundedBytes(from: asyncBytes, maxBytes: maxModelsResponseBytes, apiKey: configuration.trimmedAPIKey),
-                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let items = root["data"] as? [[String: Any]] {
-                    let ids = items.compactMap { $0["id"] as? String }.filter { !$0.isEmpty }
-                    if !ids.isEmpty { return ids.sorted() }
+            } catch let error as AIClientError {
+                throw error
+            } catch {
+                if !configuration.isLocalEndpoint {
+                    throw AIClientError.networkError(redactSecret(error.localizedDescription, key: configuration.trimmedAPIKey))
                 }
             }
         }
@@ -1083,7 +1163,7 @@ enum AIClient {
             configuration: configuration,
             systemPrompt: "Return valid JSON only.",
             userPrompt: "Respond with {\"ok\":true}.",
-            maxTokens: 64,
+            maxTokens: 256,
             preferStreaming: false,
             session: clientSession
         )
@@ -1197,14 +1277,29 @@ extension AppSettings {
         return AIConfiguration(preset: aiProviderPreset, baseURL: aiBaseURL, model: aiModel, apiKey: nil).normalizedHost
     }
 
-    var aiConfiguration: AIConfiguration {
-        let base = AIConfiguration(
+    /// Fast, Keychain-free endpoint configuration for SwiftUI views, badges and previews.
+    /// Never invokes `SecItemCopyMatching` so redraws never block the main thread or trigger Keychain prompts.
+    var aiEndpointConfiguration: AIConfiguration {
+        AIConfiguration(
             preset: aiProviderPreset,
             baseURL: aiBaseURL,
             model: aiModel,
             apiKey: nil,
             customInstructions: aiCustomInstructions
         )
+    }
+
+    /// Cached Keychain key-existence check (`kSecReturnAttributes` only — never decrypts the key).
+    var aiHasStoredKey: Bool {
+        let base = aiEndpointConfiguration
+        guard base.isHostAllowedForPreset else { return false }
+        return AIKeychainStore.hasKey(for: aiProviderPreset, host: base.keychainHostScope)
+    }
+
+    /// Full AI configuration including the decrypted Keychain API key.
+    /// Call only immediately before sending a network request or testing a connection.
+    var aiConfiguration: AIConfiguration {
+        let base = aiEndpointConfiguration
         let storedKey: String? = base.isHostAllowedForPreset
             ? AIKeychainStore.loadKey(for: aiProviderPreset, host: base.keychainHostScope)
             : nil

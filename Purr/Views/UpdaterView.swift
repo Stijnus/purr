@@ -562,6 +562,10 @@ struct UpdaterRow: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
             }
+            ActionIconButton(symbol: "sparkles", help: L("Explain with AI"), tint: Palette.violet, size: 11.5) {
+                AppModel.current?.explainAppUpdateWithAI(record)
+            }
+            .opacity(hovering ? 1 : 0.55)
             ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
                 .opacity(hovering ? 1 : 0.55)
         }
@@ -587,6 +591,7 @@ struct UpdaterRow: View {
                 Button(L("Skip This Version"), action: onSkipVersion)
             }
             Divider()
+            Button(L("Explain with AI")) { AppModel.current?.explainAppUpdateWithAI(record) }
             Button(L("Reveal in Finder"), action: onReveal)
             Button(L("Show Details"), action: onInfo)
             Button(L("Add to Ignore List"), action: onIgnore)
@@ -807,6 +812,17 @@ struct AppUpdateDetailSheet: View {
                 Button(L("Copy Update Page")) { model.copyDownload(record) }
                     .buttonStyle(.borderless)
                     .disabled(record.actionURL == nil)
+                Button {
+                    onClose()
+                    onBeforeOpen?()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        AppModel.current?.explainAppUpdateWithAI(record)
+                    }
+                } label: {
+                    Label(L("Explain with AI"), systemImage: "sparkles")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 Spacer()
                 if record.status == .available, record.latestVersion != nil {
                     Button(L("Skip This Version")) {

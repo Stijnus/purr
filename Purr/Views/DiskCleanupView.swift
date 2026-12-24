@@ -159,6 +159,7 @@ struct DiskCleanupView: View {
                         rootNode: rootNode,
                         truncated: model.spaceMapTruncated,
                         scannedAt: model.spaceMapScannedAt,
+                        activePath: $model.spaceMapActivePath,
                         onTrashNode: { node in model.requestTrashMapNode(node) },
                         onChooseFolder: { chooseSpaceMapFolder() },
                         onRescan: { model.startSpaceMapScan() }

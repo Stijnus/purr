@@ -61,7 +61,14 @@ enum OrganizerSafety {
     }
 
     static func sanitizeDisplayText(_ raw: String, maxLength: Int) -> String {
-        let filteredScalars = raw.unicodeScalars.filter { scalar in
+        // Convert whitespace separators to plain spaces BEFORE stripping remaining control characters
+        // (CharacterSet.controlCharacters includes \n, \r and \t, which would otherwise concatenate words).
+        let spaced = raw
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+        let filteredScalars = spaced.unicodeScalars.filter { scalar in
             if CharacterSet.controlCharacters.contains(scalar) { return false }
             let v = scalar.value
             if (0x202A...0x202E).contains(v)
@@ -72,10 +79,21 @@ enum OrganizerSafety {
             }
             return true
         }
-        let cleaned = String(String.UnicodeScalarView(filteredScalars))
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var collapsed = ""
+        collapsed.reserveCapacity(min(filteredScalars.count, maxLength))
+        var lastWasSpace = false
+        for ch in String(String.UnicodeScalarView(filteredScalars)) {
+            if ch == " " {
+                if !lastWasSpace {
+                    collapsed.append(ch)
+                    lastWasSpace = true
+                }
+            } else {
+                collapsed.append(ch)
+                lastWasSpace = false
+            }
+        }
+        let cleaned = collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
         return String(cleaned.prefix(maxLength))
     }
 
@@ -1212,7 +1230,7 @@ enum OrganizerAIPlanner {
         if !trimmedGoal.isEmpty {
             payload["userPreferences"] = OrganizerSafety.sanitizeDisplayText(trimmedGoal, maxLength: 500)
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let text = String(data: data, encoding: .utf8) else {
             return "{}"
         }
