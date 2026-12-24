@@ -130,6 +130,7 @@ struct VolumeHealth: Identifiable, Hashable, Sendable {
     var device: String
     var totalBytes: Int64
     var availableBytes: Int64
+    var freeNowBytes: Int64? = nil
     var isInternal: Bool
     var isRemovable: Bool
     var isEjectable: Bool
@@ -140,6 +141,10 @@ struct VolumeHealth: Identifiable, Hashable, Sendable {
     var isSystemVolume: Bool
 
     var usedBytes: Int64 { max(0, totalBytes - availableBytes) }
+    var purgeableBytes: Int64 {
+        guard let freeNowBytes, freeNowBytes > 0 else { return 0 }
+        return max(0, availableBytes - freeNowBytes)
+    }
     var usedFraction: Double { totalBytes > 0 ? Double(usedBytes) / Double(totalBytes) : 0 }
     var canEject: Bool { !isInternal && (isEjectable || isRemovable) && mountPath != "/" }
 }

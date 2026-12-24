@@ -1,15 +1,97 @@
 import Foundation
+import AppKit
+
+enum LargeFileType: String, CaseIterable, Identifiable, Sendable {
+    case all, video, diskImage, archive, audio, document, other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return L("All types")
+        case .video: return L("Videos")
+        case .diskImage: return L("Disk images")
+        case .archive: return L("Archives")
+        case .audio: return L("Audio")
+        case .document: return L("Documents")
+        case .other: return L("Other")
+        }
+    }
+
+    static func classify(extension rawExt: String) -> LargeFileType {
+        switch rawExt.lowercased() {
+        case "mp4", "mov", "mkv", "avi", "webm", "m4v", "prores", "wmv", "flv": return .video
+        case "dmg", "iso", "img", "sparseimage", "sparsebundle", "pkg", "xip", "vmdk", "qcow2", "raw": return .diskImage
+        case "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst": return .archive
+        case "mp3", "wav", "aiff", "flac", "m4a", "aac", "ogg", "alac": return .audio
+        case "pdf", "psd", "ai", "sketch", "fig", "docx", "xlsx", "pptx", "pages", "key", "numbers", "epub": return .document
+        default: return .other
+        }
+    }
+}
+
+enum LargeFileAge: String, CaseIterable, Identifiable, Sendable {
+    case any, days30, months6, year1
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: return L("Any age")
+        case .days30: return L("Older than 30 days")
+        case .months6: return L("Older than 6 months")
+        case .year1: return L("Older than 1 year")
+        }
+    }
+
+    var minimumAgeDays: Double? {
+        switch self {
+        case .any: return nil
+        case .days30: return 30
+        case .months6: return 180
+        case .year1: return 365
+        }
+    }
+}
+
+enum LargeFileSort: String, CaseIterable, Identifiable, Sendable {
+    case largest, oldest, newest, name
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .largest: return L("Largest first")
+        case .oldest: return L("Oldest first")
+        case .newest: return L("Newest first")
+        case .name: return L("Name")
+        }
+    }
+}
 
 enum DiskCleanupScanner {
     struct Options: Sendable {
         var includeTrash = true
         var externalVolume: URL? = nil
         var includeTemporary = true
+        var includeDeveloperCaches = true
+        var includeAIData = true
+        var includeOldInstallers = true
+    }
+
+    struct LargeFileOptions: Sendable {
+        var includeLibrary = false
+        var fileType: LargeFileType = .all
+        var ageFilter: LargeFileAge = .any
+        var sort: LargeFileSort = .largest
+        var maxResults = 500
     }
 
     static let logAgeDays: Double = 7
     static let crashAgeDays: Double = 3
     static let temporaryAgeDays: Double = 3
+    static let installerAgeDays: Double = 7
+    static let maxLogItems = 2_000
 
     static func scan(
         options: Options = Options(),
@@ -27,22 +109,45 @@ enum DiskCleanupScanner {
         } else {
             let caches = scanCaches(ignoreList: ignoreList, skipped: &skipped, progress: progress, cancelled: cancelled)
             items += caches
-            progress(ScanProgress(fraction: 0.35, message: L("Scanning %@…", L("Logs"))))
-            if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
-            items += scanLogs(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
 
-            progress(ScanProgress(fraction: 0.5, message: L("Scanning %@…", L("Crash reports"))))
+            if options.includeDeveloperCaches {
+                progress(ScanProgress(fraction: 0.36, message: L("Scanning %@…", L("Developer caches"))))
+                if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
+                let devItems = scanDeveloperCaches(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+                // Remove any generic ~/Library/Caches duplicate (such as Homebrew) when claimed by Developer caches.
+                let devPaths = Set(devItems.map { FileSafety.canonicalPathPreservingLastComponent($0.path) })
+                items.removeAll { $0.category == .cache && devPaths.contains(FileSafety.canonicalPathPreservingLastComponent($0.path)) }
+                items += devItems
+            }
+
+            if options.includeAIData {
+                progress(ScanProgress(fraction: 0.44, message: L("Scanning %@…", L("AI & local models"))))
+                if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
+                items += scanAIData(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+            }
+
+            if options.includeOldInstallers {
+                progress(ScanProgress(fraction: 0.50, message: L("Scanning %@…", L("Old installers"))))
+                if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
+                items += scanOldInstallers(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+            }
+
+            progress(ScanProgress(fraction: 0.58, message: L("Scanning %@…", L("Logs"))))
+            if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
+            items += scanLogs(ignoreList: ignoreList, skipped: &skipped, notes: &notes, cancelled: cancelled)
+
+            progress(ScanProgress(fraction: 0.68, message: L("Scanning %@…", L("Crash reports"))))
             if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
             items += scanCrashReports(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
 
             if options.includeTemporary {
-                progress(ScanProgress(fraction: 0.62, message: L("Scanning %@…", L("Temporary files"))))
+                progress(ScanProgress(fraction: 0.76, message: L("Scanning %@…", L("Temporary files"))))
                 if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
                 items += scanTemporary(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             }
 
             if options.includeTrash {
-                progress(ScanProgress(fraction: 0.75, message: L("Scanning %@…", L("Trash"))))
+                progress(ScanProgress(fraction: 0.84, message: L("Scanning %@…", L("Trash"))))
                 if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
                 items += scanTrash(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             }
@@ -58,7 +163,7 @@ enum DiskCleanupScanner {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Personal documents"), category: nil))
                 }
             }
-            notes.append(L("This scan is limited to your own cache, log, crash report and temporary file folders. It does not read other users' data."))
+            notes.append(L("This scan is limited to your own caches, developer/AI tool caches, old installers, logs, crash reports and temporary files. It does not read other users' data."))
         }
 
         progress(ScanProgress(fraction: 0.95, message: L("Preparing…")))
@@ -84,11 +189,14 @@ enum DiskCleanupScanner {
     static func categoryOrder(_ category: ItemCategory) -> Int {
         switch category {
         case .cache: return 0
-        case .logs: return 1
-        case .crashReports: return 2
-        case .temporary: return 3
-        case .largeFile: return 4
-        case .trash: return 5
+        case .developerCache: return 1
+        case .aiData: return 2
+        case .oldInstaller: return 3
+        case .logs: return 4
+        case .crashReports: return 5
+        case .temporary: return 6
+        case .largeFile: return 7
+        case .trash: return 8
         default: return 9
         }
     }
@@ -110,6 +218,54 @@ enum DiskCleanupScanner {
         }
     }
 
+    // MARK: Human-friendly cache metadata
+
+    private static let knownCacheDescriptions: [String: (name: String, detail: String)] = [
+        "com.spotify.client": ("Spotify", L("Streaming audio and artwork cache — regrows as you listen.")),
+        "com.google.Chrome": ("Google Chrome", L("Browser HTTP and shader cache — safe to remove, regenerates while browsing.")),
+        "Google": ("Google", L("Chrome and Google app disk caches — regenerates while browsing.")),
+        "com.apple.Safari": ("Safari", L("Safari webpage and favicon cache — safe to remove, does not sign you out.")),
+        "Firefox": ("Firefox", L("Firefox HTTP disk cache — regenerates while browsing.")),
+        "com.brave.Browser": ("Brave", L("Brave browser HTTP cache — regenerates while browsing.")),
+        "BraveSoftware": ("Brave", L("Brave browser disk caches — regenerates while browsing.")),
+        "company.thebrowser.Browser": ("Arc", L("Arc browser cache — regenerates while browsing.")),
+        "com.microsoft.VSCode": ("Visual Studio Code", L("Editor extension and language-server cache — rebuilt when VS Code opens.")),
+        "com.microsoft.VSCode.ShipIt": ("VS Code Updater", L("Downloaded VS Code update archive — safe to remove after updating.")),
+        "com.tinyspeck.slackmacgap": ("Slack", L("Slack workspace asset cache — re-downloads on next open.")),
+        "com.hnc.Discord": ("Discord", L("Discord media and avatar cache — regrows as you browse channels.")),
+        "com.figma.Desktop": ("Figma", L("Cached design assets and GPU shaders — re-fetches from Figma when opened.")),
+        "com.apple.bird": ("iCloud Drive Cache", L("iCloud Drive staging metadata — macOS recreates it as needed.")),
+        "GeoServices": ("Apple Maps Tiles", L("Cached map tiles and routing data — re-downloads when Maps is used.")),
+        "com.apple.helpd": ("macOS Help Cache", L("Indexed help viewer pages — macOS rebuilds automatically.")),
+        "ms-playwright": ("Playwright Browsers", L("Downloaded browser binaries for automated testing — re-downloadable via npx playwright install.")),
+        "pip": ("Python pip Cache", L("Cached Python wheels and source tarballs — safe to clear.")),
+        "Yarn": ("Yarn Cache", L("Cached JavaScript packages — re-downloaded on install.")),
+        "CocoaPods": ("CocoaPods Cache", L("Cached iOS/macOS pod archives — safe to clear.")),
+        "Homebrew": ("Homebrew Cache", L("Downloaded Homebrew bottles and archives — safe to clear.")),
+    ]
+
+    static func describeCache(folderName: String) -> (displayName: String, detail: String, bundleID: String?) {
+        if let known = knownCacheDescriptions[folderName] {
+            let bundle = FileSafety.isBundleIdentifierLike(folderName) ? folderName : nil
+            return (known.name, known.detail, bundle)
+        }
+        if FileSafety.isBundleIdentifierLike(folderName) {
+            if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: folderName),
+               let info = FileSafety.appBundleInfo(at: appURL) {
+                return (info.name, L("App cache for %@ — regenerated automatically when the app runs.", info.name), folderName)
+            }
+            if folderName.hasSuffix(".ShipIt") {
+                let base = String(folderName.dropLast(7))
+                if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: base),
+                   let info = FileSafety.appBundleInfo(at: appURL) {
+                    return (L("%@ Updater", info.name), L("Downloaded update staging cache — safe to remove after updating."), base)
+                }
+            }
+            return (folderName, L("Regenerated automatically by macOS or the app."), folderName)
+        }
+        return (folderName, L("Regenerated automatically by macOS or the app."), nil)
+    }
+
     // MARK: User caches
 
     static func scanCaches(
@@ -124,7 +280,7 @@ enum DiskCleanupScanner {
         let total = max(1, children.count)
         for (index, url) in children.enumerated() {
             if cancelled() { break }
-            progress(ScanProgress(fraction: 0.05 + 0.3 * Double(index) / Double(total), message: L("Scanning caches…")))
+            progress(ScanProgress(fraction: 0.05 + 0.30 * Double(index) / Double(total), message: L("Scanning caches…")))
             let name = url.lastPathComponent
             if name == "TemporaryItems" { continue }
             if name == "com.fettle.app" || name.hasPrefix("com.fettle.") { continue }
@@ -138,15 +294,183 @@ enum DiskCleanupScanner {
                 continue
             }
             guard let fingerprint = FileSafety.fingerprint(of: url), fingerprint.size > 0 else { continue }
-            items.append(ScanItem.make(
+            let meta = describeCache(folderName: name)
+            var item = ScanItem.make(
                 url: url,
                 category: .cache,
                 size: fingerprint.size,
                 fingerprint: fingerprint,
                 location: PathDisplay.short(root.path),
-                detail: L("Regenerated automatically by macOS or the app."),
+                detail: meta.detail,
+                bundleID: meta.bundleID,
+                appName: meta.displayName,
                 scope: .diskCleanup
-            ))
+            )
+            item.name = meta.displayName
+            items.append(item)
+        }
+        return items
+    }
+
+    // MARK: Developer caches (user-space only)
+
+    private struct CuratedTarget {
+        var relativeToHome: String
+        var displayName: String
+        var detail: String
+        var isAppData: Bool = false
+        var scanChildren: Bool = false
+    }
+
+    private static var developerTargets: [CuratedTarget] {
+        [
+            CuratedTarget(relativeToHome: "Library/Developer/Xcode/DerivedData", displayName: "Xcode DerivedData", detail: L("Xcode build intermediates and indexes — safe to remove; rebuilt on next build."), scanChildren: true),
+            CuratedTarget(relativeToHome: "Library/Developer/Xcode/Archives", displayName: "Xcode Archives", detail: L("Archived app builds and dSYMs — review carefully before removing."), isAppData: true, scanChildren: true),
+            CuratedTarget(relativeToHome: "Library/Developer/Xcode/iOS DeviceSupport", displayName: "iOS DeviceSupport", detail: L("Debug symbols for previously connected iOS devices — Xcode re-downloads if needed."), scanChildren: true),
+            CuratedTarget(relativeToHome: "Library/Developer/CoreSimulator/Caches", displayName: "CoreSimulator Caches", detail: L("Simulator runtime and dyld caches — regenerated automatically.")),
+            CuratedTarget(relativeToHome: "Library/Caches/Homebrew", displayName: "Homebrew Downloads", detail: L("Cached Homebrew bottles and archives — safe to clear anytime.")),
+            CuratedTarget(relativeToHome: ".npm/_cacache", displayName: "npm Cache", detail: L("Cached npm package tarballs — re-downloaded on demand.")),
+            CuratedTarget(relativeToHome: ".pnpm-store", displayName: "pnpm Store", detail: L("Content-addressable pnpm package cache — re-downloaded on install.")),
+            CuratedTarget(relativeToHome: ".yarn/cache", displayName: "Yarn Cache", detail: L("Cached Yarn packages — safe to remove.")),
+            CuratedTarget(relativeToHome: ".cargo/registry/cache", displayName: "Cargo Registry Cache", detail: L("Downloaded Rust crate archives — re-fetched automatically by Cargo.")),
+            CuratedTarget(relativeToHome: ".gradle/caches", displayName: "Gradle Caches", detail: L("Downloaded JVM/Android dependencies and build caches — rebuilt on next Gradle build.")),
+            CuratedTarget(relativeToHome: ".m2/repository", displayName: "Maven Local Repository", detail: L("Cached Maven artifacts — re-downloaded on build.")),
+            CuratedTarget(relativeToHome: ".cache/pip", displayName: "pip Cache", detail: L("Cached Python wheels and packages — safe to clear.")),
+            CuratedTarget(relativeToHome: ".cache/uv", displayName: "uv Cache", detail: L("Cached Python wheels managed by uv — rebuilt on demand.")),
+            CuratedTarget(relativeToHome: ".cocoapods/repos", displayName: "CocoaPods Specs Cache", detail: L("Local CocoaPods spec repository cache — re-fetched by pod install.")),
+        ]
+    }
+
+    static func scanDeveloperCaches(
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [ScanItem] {
+        scanCuratedTargets(developerTargets, category: .developerCache, ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+    }
+
+    // MARK: AI & local models (user-space only)
+
+    private static var aiTargets: [CuratedTarget] {
+        [
+            CuratedTarget(relativeToHome: ".cache/huggingface/hub", displayName: "HuggingFace Models Cache", detail: L("Cached local AI models and datasets — large re-download if removed."), isAppData: true, scanChildren: true),
+            CuratedTarget(relativeToHome: ".ollama/models", displayName: "Ollama Local Models", detail: L("Local LLM weights downloaded by Ollama — review carefully; re-downloading takes time."), isAppData: true),
+            CuratedTarget(relativeToHome: ".lmstudio/models", displayName: "LM Studio Models", detail: L("Local GGUF/MLX models stored by LM Studio — review carefully before trashing."), isAppData: true, scanChildren: true),
+            CuratedTarget(relativeToHome: ".cache/lm-studio", displayName: "LM Studio Cache", detail: L("Temporary cache files created by LM Studio — safe to clear.")),
+            CuratedTarget(relativeToHome: ".claude/debug", displayName: "Claude Code Debug Logs", detail: L("Debug logs from Claude Code CLI sessions — safe to remove.")),
+            CuratedTarget(relativeToHome: ".claude/file-history", displayName: "Claude Code File Snapshots", detail: L("Historical file snapshots from past Claude Code sessions — review before removing."), isAppData: true),
+            CuratedTarget(relativeToHome: ".codex/log", displayName: "Codex Logs", detail: L("Diagnostic logs written by Codex CLI — safe to clear.")),
+        ]
+    }
+
+    static func scanAIData(
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [ScanItem] {
+        scanCuratedTargets(aiTargets, category: .aiData, ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+    }
+
+    private static func scanCuratedTargets(
+        _ targets: [CuratedTarget],
+        category: ItemCategory,
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [ScanItem] {
+        var items: [ScanItem] = []
+        let fm = FileManager.default
+        for target in targets {
+            if cancelled() { break }
+            let url = AppPaths.home.appendingPathComponent(target.relativeToHome)
+            guard fm.fileExists(atPath: url.path) else { continue }
+            if FileSafety.isSymbolicLink(url) {
+                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Symbolic links"), category: category))
+                continue
+            }
+            if blocksIgnored(url, ignoreList) {
+                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: category))
+                continue
+            }
+            if target.scanChildren && FileSafety.isDirectory(url) {
+                let children = listChildren(of: url, category: category, skipped: &skipped)
+                for child in children {
+                    if cancelled() { break }
+                    if child.lastPathComponent.hasPrefix(".") { continue }
+                    if FileSafety.isSymbolicLink(child) { continue }
+                    if blocksIgnored(child, ignoreList) {
+                        skipped.append(SkippedItem(path: PathDisplay.short(child.path), reason: L("This folder is on the ignore list."), category: category))
+                        continue
+                    }
+                    guard let fp = FileSafety.fingerprint(of: child), fp.size > 0 else { continue }
+                    var item = ScanItem.make(
+                        url: child,
+                        category: category,
+                        size: fp.size,
+                        fingerprint: fp,
+                        location: PathDisplay.short(url.path),
+                        detail: target.detail,
+                        isAppData: target.isAppData,
+                        scope: .diskCleanup
+                    )
+                    item.name = "\(target.displayName) — \(child.lastPathComponent)"
+                    items.append(item)
+                }
+            } else {
+                guard let fp = FileSafety.fingerprint(of: url), fp.size > 0 else { continue }
+                var item = ScanItem.make(
+                    url: url,
+                    category: category,
+                    size: fp.size,
+                    fingerprint: fp,
+                    location: PathDisplay.short(url.deletingLastPathComponent().path),
+                    detail: target.detail,
+                    isAppData: target.isAppData,
+                    scope: .diskCleanup
+                )
+                item.name = target.displayName
+                items.append(item)
+            }
+        }
+        return items
+    }
+
+    // MARK: Old installers (.dmg / .pkg / .mpkg / .xip in Downloads & Desktop)
+
+    static func scanOldInstallers(
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [ScanItem] {
+        let installerExtensions: Set<String> = ["dmg", "pkg", "mpkg", "xip"]
+        let roots = [
+            AppPaths.home.appendingPathComponent("Downloads", isDirectory: true),
+            AppPaths.home.appendingPathComponent("Desktop", isDirectory: true)
+        ]
+        var items: [ScanItem] = []
+        for root in roots where FileManager.default.fileExists(atPath: root.path) {
+            for url in listChildren(of: root, category: .oldInstaller, skipped: &skipped) {
+                if cancelled() { break }
+                let ext = url.pathExtension.lowercased()
+                guard installerExtensions.contains(ext) else { continue }
+                if FileSafety.isSymbolicLink(url) { continue }
+                if blocksIgnored(url, ignoreList) {
+                    skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .oldInstaller))
+                    continue
+                }
+                guard FileSafety.isOlderThan(url, days: installerAgeDays),
+                      let fp = FileSafety.fingerprint(of: url), fp.size > 0 else { continue }
+                let ageText = fp.modified.map { Fmt.relativeDay($0) } ?? L("Older than %d days", Int(installerAgeDays))
+                items.append(ScanItem.make(
+                    url: url,
+                    category: .oldInstaller,
+                    size: fp.size,
+                    fingerprint: fp,
+                    location: PathDisplay.short(root.path),
+                    detail: L("Installer archive (%@) — usually safe to Trash once the app is installed.", ageText),
+                    scope: .diskCleanup
+                ))
+            }
         }
         return items
     }
@@ -156,11 +480,13 @@ enum DiskCleanupScanner {
     static func scanLogs(
         ignoreList: [String],
         skipped: inout [SkippedItem],
+        notes: inout [String],
         cancelled: @escaping @Sendable () -> Bool
     ) -> [ScanItem] {
         let root = AppPaths.logs
         var items: [ScanItem] = []
         var permissionSkips: [SkippedItem] = []
+        var truncated = false
         guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey, .totalFileAllocatedSizeKey],
@@ -179,7 +505,11 @@ enum DiskCleanupScanner {
 
         let diagnosticReportsPath = AppPaths.diagnosticReports.standardizedFileURL.path
         for case let url as URL in enumerator {
-            if cancelled() || items.count > 2_000 { break }
+            if cancelled() { break }
+            if items.count >= maxLogItems {
+                truncated = true
+                break
+            }
             if FileSafety.isInside(url.standardizedFileURL.path, root: diagnosticReportsPath) {
                 enumerator.skipDescendants()
                 continue
@@ -205,8 +535,6 @@ enum DiskCleanupScanner {
                 continue
             }
             let size = Int64(values?.totalFileAllocatedSize ?? values?.fileSize ?? 0)
-            // The fingerprint uses the logical size, as FileSafety.fingerprint(of:)
-            // does at validation; the allocated size is only for display.
             let fingerprint = FileFingerprint(size: Int64(values?.fileSize ?? 0), modified: modified, isDirectory: false)
             items.append(ScanItem.make(
                 url: url,
@@ -218,8 +546,21 @@ enum DiskCleanupScanner {
                 scope: .diskCleanup
             ))
         }
+        if truncated {
+            notes.append(L("Log scan capped at %d old files. Clean or ignore older log folders to review more.", maxLogItems))
+        }
         skipped.append(contentsOf: permissionSkips)
         return items
+    }
+
+    // Backwards-compatible overload used by SelfTest
+    static func scanLogs(
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [ScanItem] {
+        var unusedNotes: [String] = []
+        return scanLogs(ignoreList: ignoreList, skipped: &skipped, notes: &unusedNotes, cancelled: cancelled)
     }
 
     // MARK: Crash reports
@@ -415,6 +756,7 @@ enum DiskCleanupScanner {
         root: URL,
         minimumSize: Int64,
         ignoreList: [String],
+        options: LargeFileOptions = LargeFileOptions(),
         progress: @escaping @Sendable (ScanProgress) -> Void,
         cancelled: @escaping @Sendable () -> Bool
     ) -> ScanReport {
@@ -422,7 +764,12 @@ enum DiskCleanupScanner {
         var items: [ScanItem] = []
         var skipped: [SkippedItem] = []
         var permissionSkips: [SkippedItem] = []
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .totalFileAllocatedSizeKey, .contentModificationDateKey, .nameKey]
+        var notes: [String] = [L("Large files in %@", root.lastPathComponent)]
+        let keys: [URLResourceKey] = [
+            .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey,
+            .fileSizeKey, .totalFileAllocatedSizeKey,
+            .contentModificationDateKey, .contentAccessDateKey, .nameKey
+        ]
         guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: keys,
@@ -441,12 +788,21 @@ enum DiskCleanupScanner {
             return ScanReport(scannedAt: Date(), items: [], skipped: [], notes: [L("No large files found in this folder.")], duration: 0)
         }
 
+        let libraryPath = AppPaths.library.standardizedFileURL.path
+        let now = Date()
+        let maxEntries = 250_000
         var seen = 0
+        var entryCapReached = false
+
         for case let url as URL in enumerator {
-            if cancelled() || items.count >= 500 { break }
+            if cancelled() { break }
             seen += 1
-            if seen % 250 == 0 {
-                progress(ScanProgress(fraction: min(0.9, Double(seen) / 50_000), message: L("Scanning %@…", root.lastPathComponent)))
+            if seen > maxEntries {
+                entryCapReached = true
+                break
+            }
+            if seen % 500 == 0 {
+                progress(ScanProgress(fraction: min(0.9, Double(seen) / Double(maxEntries)), message: L("Scanning %@…", root.lastPathComponent)))
             }
             let values = try? url.resourceValues(forKeys: Set(keys))
             if values?.isSymbolicLink == true {
@@ -467,9 +823,17 @@ enum DiskCleanupScanner {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("App resources"), category: .largeFile))
                     continue
                 }
-                if protected.contains(name) || url.standardizedFileURL.path == AppPaths.library.standardizedFileURL.path {
+                let stdPath = url.standardizedFileURL.path
+                let isLibraryRoot = stdPath == libraryPath
+                if protected.contains(name) || (isLibraryRoot && !options.includeLibrary) {
                     enumerator.skipDescendants()
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("System files are out of scope"), category: .largeFile))
+                    continue
+                }
+                // Even when ~/Library is enabled, never descend into protected user data (Keychains, Mail, Messages, etc.).
+                if options.includeLibrary && FileSafety.isInside(stdPath, root: libraryPath) && !FileSafety.isPathAllowed(url, scope: .permanentDelete) {
+                    enumerator.skipDescendants()
+                    skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This location is protected"), category: .largeFile))
                     continue
                 }
                 continue
@@ -477,26 +841,54 @@ enum DiskCleanupScanner {
             guard values?.isRegularFile == true else { continue }
             let size = Int64(values?.totalFileAllocatedSize ?? values?.fileSize ?? 0)
             guard size >= minimumSize else { continue }
+            if options.fileType != .all && LargeFileType.classify(extension: url.pathExtension) != options.fileType {
+                continue
+            }
+            let effectiveDate = values?.contentAccessDate ?? values?.contentModificationDate
+            if let minDays = options.ageFilter.minimumAgeDays {
+                guard let effectiveDate, now.timeIntervalSince(effectiveDate) >= minDays * 86_400 else { continue }
+            }
             if isIgnored(url, ignoreList) {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .largeFile))
                 continue
             }
-            // Logical size, matching FileSafety.fingerprint(of:) at validation.
             let fp = FileFingerprint(size: Int64(values?.fileSize ?? 0), modified: values?.contentModificationDate, isDirectory: false)
+            let typeLabel = LargeFileType.classify(extension: url.pathExtension).title
+            let ageDetail = effectiveDate.map { "\(typeLabel) · \(Fmt.relativeDay($0, now: now))" } ?? typeLabel
             items.append(ScanItem.make(
                 url: url,
                 category: .largeFile,
                 size: size,
                 fingerprint: fp,
                 location: PathDisplay.short(url.deletingLastPathComponent().path),
-                detail: L("Large files in %@", root.lastPathComponent),
+                detail: ageDetail,
                 scope: .diskCleanup
             ))
         }
         skipped.append(contentsOf: permissionSkips)
-        items.sort { $0.size > $1.size }
+
+        // Sort BEFORE applying maxResults so the user always sees the true top N.
+        switch options.sort {
+        case .largest:
+            items.sort { $0.size > $1.size }
+        case .oldest:
+            items.sort { ($0.fingerprint.modified ?? .distantFuture) < ($1.fingerprint.modified ?? .distantFuture) }
+        case .newest:
+            items.sort { ($0.fingerprint.modified ?? .distantPast) > ($1.fingerprint.modified ?? .distantPast) }
+        case .name:
+            items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+
+        let totalMatches = items.count
+        if totalMatches > options.maxResults {
+            items = Array(items.prefix(options.maxResults))
+            notes.append(L("Showing the top %d of %d matching large files.", options.maxResults, totalMatches))
+        }
+        if entryCapReached {
+            notes.append(L("Stopped scanning after %d entries for speed. Narrow to a subfolder for complete results.", maxEntries))
+        }
         progress(ScanProgress(fraction: 0.95, message: L("Preparing…")))
-        return ScanReport(scannedAt: Date(), items: items, skipped: skipped, notes: [L("Large files in %@", root.lastPathComponent)], duration: Date().timeIntervalSince(started))
+        return ScanReport(scannedAt: Date(), items: items, skipped: skipped, notes: notes, duration: Date().timeIntervalSince(started))
     }
 
     // MARK: Helpers
@@ -511,9 +903,6 @@ enum DiskCleanupScanner {
         }
     }
 
-    /// True when `url` itself is ignored or is a non-symlink directory that
-    /// contains an ignored descendant (so removing `url` as a unit would delete
-    /// the ignored path).
     static func blocksIgnored(_ url: URL, _ ignoreList: [String]) -> Bool {
         if isIgnored(url, ignoreList) { return true }
         guard FileSafety.isDirectory(url) && !FileSafety.isSymbolicLink(url) else { return false }

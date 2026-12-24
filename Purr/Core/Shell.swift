@@ -97,4 +97,22 @@ enum FsTool {
     static var qlmanagePath: String { "/usr/bin/qlmanage" }
     static var dscacheutilPath: String { "/usr/bin/dscacheutil" }
     static var tmutilPath: String { "/usr/bin/tmutil" }
+    static var psPath: String { "/bin/ps" }
+    static var codesignPath: String { "/usr/bin/codesign" }
+    static var atsutilPath: String { "/usr/bin/atsutil" }
+    static var lsregisterPath: String { "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" }
+    static var defaultsPath: String { "/usr/bin/defaults" }
+
+    /// Locates Homebrew if installed on Apple Silicon or Intel without assuming a shell PATH.
+    static var brewPath: String? {
+        if let override = ProcessInfo.processInfo.environment["PURR_BREW_PATH"], !override.isEmpty {
+            return FileManager.default.isExecutableFile(atPath: override) ? override : nil
+        }
+        for candidate in ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"] {
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
 }

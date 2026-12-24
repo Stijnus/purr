@@ -155,6 +155,33 @@ rm -rf "$ZIP_ROOT"
 rm -rf "$STAGE"
 (cd "$DIST" && shasum -a 256 "$APP_NAME-$VERSION.dmg" "$APP_NAME-$VERSION.zip" > SHA256SUMS.txt)
 
+DMG_HASH=$(awk -v dmg="$APP_NAME-$VERSION.dmg" '$2 == dmg {print $1}' "$DIST/SHA256SUMS.txt")
+if [[ ${#DMG_HASH} == 64 ]]; then
+  cat > "$DIST/purr.rb" <<EOF
+cask "purr" do
+  version "$VERSION"
+  sha256 "$DMG_HASH"
+
+  url "https://github.com/Stijnus/purr/releases/download/v#{version}/Purr-#{version}.dmg"
+  name "Purr"
+  desc "Local-first Mac care utility: disk cleanup, space map, health monitor, uninstaller and updater"
+  homepage "https://github.com/Stijnus/purr"
+
+  depends_on macos: ">= :sonoma"
+  depends_on arch: :arm64
+
+  app "Purr.app"
+
+  zap trash: [
+    "~/Library/Application Support/Purr",
+    "~/Library/Caches/com.fettle.app",
+    "~/Library/Preferences/com.fettle.app.plist",
+    "~/Library/Saved Application State/com.fettle.app.savedState",
+  ]
+end
+EOF
+fi
+
 echo
 if [[ -n "${PURR_FEED_KEY_FILE:-}" ]]; then
   ZIP_HASH=$(awk -v zip="$APP_NAME-$VERSION.zip" '$2 == zip {print $1}' "$DIST/SHA256SUMS.txt")

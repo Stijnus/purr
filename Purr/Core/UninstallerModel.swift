@@ -4,6 +4,34 @@ import AppKit
 
 @MainActor
 final class UninstallerModel: ObservableObject {
+    enum SortOption: String, CaseIterable, Identifiable {
+        case name, totalSize, bundleSize, lastUsed
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .name: return L("Name")
+            case .totalSize: return L("Total size")
+            case .bundleSize: return L("App size")
+            case .lastUsed: return L("Last used")
+            }
+        }
+    }
+
+    enum FilterOption: String, CaseIterable, Identifiable {
+        case all, unused, intel, homebrew, appStore, running
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .all: return L("All")
+            case .unused: return L("Unused 6m+")
+            case .intel: return L("Intel / Rosetta")
+            case .homebrew: return L("Homebrew")
+            case .appStore: return L("App Store")
+            case .running: return L("Running")
+            }
+        }
+    }
+
     let settings: AppSettings
     let ignoreList: IgnoreListStore
     let history: HistoryStore
@@ -15,6 +43,8 @@ final class UninstallerModel: ObservableObject {
     @Published var isWorking = false
     @Published var progress: Double = 0
     @Published var phase: String = ""
+    @Published var sort: SortOption = .name
+    @Published var filter: FilterOption = .all
     @Published var selectedAppIDs: Set<String> = []
     @Published var showReview = false
     @Published var reviewApps: [AppRecord] = []
@@ -53,8 +83,10 @@ final class UninstallerModel: ObservableObject {
     var runningApps: [AppRecord] { apps.filter { $0.isRunning && isSelectable($0) } }
     var selectedRunningApps: [AppRecord] { selectedApps.filter { $0.isRunning && isSelectable($0) } }
     var selectedApps: [AppRecord] { apps.filter { selectedAppIDs.contains($0.id) } }
-    var selectedBytes: Int64 { selectedApps.reduce(0) { $0 + $1.size } }
+    var selectedBytes: Int64 { selectedApps.reduce(0) { $0 + $1.totalSize } }
     var availableApps: [AppRecord] { apps.filter { !$0.isSystem && $0.accessError == nil } }
+    var intelAppsCount: Int { apps.filter { $0.architecture == .intel }.count }
+    var homebrewAppsCount: Int { apps.filter { $0.installSource == .homebrew }.count }
 
     func isSelectable(_ app: AppRecord) -> Bool {
         !app.isSystem && app.accessError == nil
@@ -71,7 +103,6 @@ final class UninstallerModel: ObservableObject {
     }
 
     func runScan() async {
-        // Each run owns its flag; stopping the previous run cannot be undone.
         cancelFlag.cancel()
         let flag = CancelFlag()
         cancelFlag = flag
@@ -91,7 +122,6 @@ final class UninstallerModel: ObservableObject {
         let result = await Task.detached(priority: .userInitiated) {
             UninstallerScanner.scan(extraFolders: extra, ignoreList: ignore, progress: { relay.send($0) }, cancelled: { flag.isCancelled })
         }.value
-        // A newer run replaced this one; it owns the state now.
         guard flag === cancelFlag else { return }
         guard !flag.isCancelled else {
             isScanning = false
@@ -119,8 +149,36 @@ final class UninstallerModel: ObservableObject {
         toast(L("Scan cancelled"))
     }
 
-    func beginReview() {
-        let chosen = selectedApps
+    // MARK: Drag & Drop inspection
+
+    func inspectDroppedApps(_ urls: [URL]) {
+        let appURLs = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "app" && !FileSafety.isSymbolicLink($0) }
+        guard !appURLs.isEmpty else {
+            toast(L("Drop one or more .app bundles to inspect them."))
+            return
+        }
+        let ignore = ignoreList.paths
+        let knownIDs = Set(apps.map(\.bundleID))
+        Task {
+            let inspected = await Task.detached(priority: .userInitiated) { () -> [AppRecord] in
+                let caskMap = UninstallerScanner.homebrewCaskMap()
+                return appURLs.compactMap { url in
+                    UninstallerScanner.inspectApp(at: url, installedIDs: knownIDs, caskMap: caskMap, ignoreList: ignore)
+                }
+            }.value
+            let removable = inspected.filter { isSelectable($0) }
+            guard !removable.isEmpty else {
+                toast(L("Dropped apps are system-protected or could not be read."))
+                return
+            }
+            beginReview(for: removable)
+        }
+    }
+
+    // MARK: Review
+
+    func beginReview(for explicitApps: [AppRecord]? = nil) {
+        let chosen = explicitApps ?? selectedApps
         guard !chosen.isEmpty else {
             toast(L("Nothing is selected. Tick one or more apps, then review."))
             return
@@ -135,7 +193,10 @@ final class UninstallerModel: ObservableObject {
                 if seenAssocIDs.insert(item.id).inserted {
                     associations.append(item)
                 }
-                if !item.isAppData { preSelected.insert(item.id) }
+                // App data and plain-name matches always stay unchecked by default.
+                if !item.isAppData && !item.isDeepScanCandidate {
+                    preSelected.insert(item.id)
+                }
             }
         }
         reviewAssociations = associations
@@ -174,6 +235,13 @@ final class UninstallerModel: ObservableObject {
             && associationIDs.isSubset(of: reviewAssociationIDs)
     }
 
+    var selectedReviewAssociations: [ScanItem] {
+        let activeBundleIDs = Set(reviewApps.filter { reviewAppIDs.contains($0.id) }.map(\.bundleID))
+        return reviewAssociations.filter { item in
+            reviewAssociationIDs.contains(item.id) && (item.bundleID.map { activeBundleIDs.contains($0) } ?? false)
+        }
+    }
+
     func selectAllReview() {
         reviewAppIDs = Set(reviewApps.map(\.id))
         selectAllAssociations(includeData: true)
@@ -187,7 +255,8 @@ final class UninstallerModel: ObservableObject {
     func selectAllAssociations(includeData: Bool) {
         let activeBundleIDs = Set(reviewApps.filter { reviewAppIDs.contains($0.id) }.map(\.bundleID))
         reviewAssociationIDs = Set(reviewAssociations.filter { item in
-            (includeData || !item.isAppData) && (item.bundleID.map { activeBundleIDs.contains($0) } ?? false)
+            (includeData || (!item.isAppData && !item.isDeepScanCandidate))
+                && (item.bundleID.map { activeBundleIDs.contains($0) } ?? false)
         }.map { $0.id })
     }
 
@@ -208,7 +277,7 @@ final class UninstallerModel: ObservableObject {
         let items = appItems + assocItems
         let bytes = items.reduce(0) { $0 + $1.size }
         let running = chosenApps.filter { $0.isRunning }
-        var message = L("The apps and the items you selected will be moved to the Trash. Shared containers and files that do not exactly match an app's bundle identifier are left in place.")
+        var message = L("The apps and the items you selected will be moved to the Trash. Shared containers and unchecked folders are left in place.")
         if !running.isEmpty {
             message += "\n\n" + L("Running apps will be asked to quit first. If an app does not quit, it and its files will be skipped.")
         }
@@ -236,6 +305,44 @@ final class UninstallerModel: ObservableObject {
         )
     }
 
+    /// Resets selected app(s) by moving ONLY their selected preferences, caches
+    /// and support files to the Trash while keeping the `.app` bundle untouched.
+    func requestResetFromReview() {
+        let chosenApps = reviewApps.filter { reviewAppIDs.contains($0.id) }
+        let assocItems = selectedReviewAssociations
+        guard !chosenApps.isEmpty, !assocItems.isEmpty else {
+            toast(L("Select at least one associated file to reset."))
+            return
+        }
+        let bytes = assocItems.reduce(0) { $0 + $1.size }
+        let title = chosenApps.count == 1
+            ? L("Reset %@?", chosenApps[0].name)
+            : L("Reset %d apps?", chosenApps.count)
+        var message = L("The app bundle stays installed. Only the selected caches, preferences and support files move to the Trash so the app starts fresh next time you open it.")
+        if chosenApps.contains(where: \.isRunning) {
+            message += "\n\n" + L("Running apps will be asked to quit first. If an app does not quit, its files will be skipped.")
+        }
+        confirmation = ConfirmationRequest(
+            title: title,
+            message: message,
+            actionLabelKey: "Reset app",
+            isPermanent: false,
+            itemCount: assocItems.count,
+            byteCount: bytes,
+            items: assocItems,
+            action: .resetApps
+        )
+    }
+
+    func requestReset(for appRecord: AppRecord) {
+        guard isSelectable(appRecord) else { return }
+        guard !appRecord.associations.isEmpty else {
+            toast(L("No associated files were found to reset."))
+            return
+        }
+        beginReview(for: [appRecord])
+    }
+
     func appItem(_ app: AppRecord) -> ScanItem? {
         guard let fingerprint = app.fingerprint else { return nil }
         var item = ScanItem.make(
@@ -255,14 +362,19 @@ final class UninstallerModel: ObservableObject {
     }
 
     func performConfirmed(_ request: ConfirmationRequest) {
-        guard !isWorking, case .removeApps = request.action else { return }
+        guard !isWorking else { return }
+        let isReset: Bool
+        switch request.action {
+        case .removeApps: isReset = false
+        case .resetApps: isReset = true
+        default: return
+        }
         confirmation = nil
         let roots = UninstallerScanner.roots(extraFolders: appFolders) + reviewApps.map { $0.bundleURL.deletingLastPathComponent() }
         let ignore = ignoreList.paths
         let chosenApps = reviewApps.filter { reviewAppIDs.contains($0.id) }
         isWorking = true
         Task {
-            // Check now, not the flag captured at scan time.
             let runningApps = chosenApps.filter { SystemActions.isRunning(appAt: $0.bundleURL) || SystemActions.isRunning(bundleID: $0.bundleID) }
             for app in runningApps {
                 _ = SystemActions.quit(bundleID: app.bundleID)
@@ -270,7 +382,6 @@ final class UninstallerModel: ObservableObject {
             if !runningApps.isEmpty {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
             }
-            // An app that is still running keeps its bundle and all of its files.
             let stillRunning = Set(runningApps.filter { SystemActions.isRunning(appAt: $0.bundleURL) || SystemActions.isRunning(bundleID: $0.bundleID) }.map { $0.bundleID })
             let movable = request.items.filter { item in
                 guard let id = item.bundleID else { return true }
@@ -292,17 +403,19 @@ final class UninstallerModel: ObservableObject {
             self.isWorking = false
             self.outcome = outcome
             let succeeded = Set(outcome.results.filter { $0.success }.map { $0.path })
-            self.apps.removeAll { app in succeeded.contains(app.bundleURL.path) }
-            self.selectedAppIDs.formIntersection(Set(self.apps.map(\.id)))
+            if !isReset {
+                self.apps.removeAll { app in succeeded.contains(app.bundleURL.path) }
+                self.selectedAppIDs.formIntersection(Set(self.apps.map(\.id)))
+                self.reviewApps.removeAll { succeeded.contains($0.bundleURL.path) }
+            }
             for index in self.apps.indices {
                 self.apps[index].associations.removeAll { succeeded.contains($0.path) }
             }
-            self.reviewApps.removeAll { succeeded.contains($0.bundleURL.path) }
             self.reviewAssociations.removeAll { succeeded.contains($0.path) }
             self.reviewAppIDs = self.reviewAppIDs.filter { id in self.reviewApps.contains(where: { $0.id == id }) }
             self.reviewAssociationIDs = self.reviewAssociationIDs.filter { id in self.reviewAssociations.contains(where: { $0.id == id }) }
-            if self.reviewApps.isEmpty { self.showReview = false }
-            self.history.record(module: .uninstaller, actionKey: "Remove apps", outcome: outcome)
+            if self.reviewApps.isEmpty || (isReset && self.reviewAssociations.isEmpty) { self.showReview = false }
+            self.history.record(module: .uninstaller, actionKey: isReset ? "Reset app" : "Remove apps", outcome: outcome)
             if outcome.successCount > 0 {
                 SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
             }
@@ -310,15 +423,80 @@ final class UninstallerModel: ObservableObject {
         }
     }
 
-    func apps(matching query: String) -> [AppRecord] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return apps }
-        return apps.filter {
-            $0.name.localizedCaseInsensitiveContains(q)
-                || $0.bundleID.localizedCaseInsensitiveContains(q)
-                || $0.version.localizedCaseInsensitiveContains(q)
-                || $0.bundleURL.path.localizedCaseInsensitiveContains(q)
+    func trashSentinelItems(_ items: [ScanItem]) async -> OperationOutcome {
+        let ignore = ignoreList.paths
+        let roots = UninstallerScanner.roots(extraFolders: appFolders)
+        let outcome = await Task.detached(priority: .userInitiated) {
+            for item in items where item.category == .appLaunchAgent {
+                if FileSafety.validate(item, scope: .uninstaller, extraRoots: roots, ignoreList: ignore) == nil {
+                    LoginItemsScanner.unloadUserLaunchAgent(at: item.url)
+                }
+            }
+            return FileSafety.moveToTrash(items, scope: .uninstaller, extraRoots: roots, ignoreList: ignore)
+        }.value
+        history.record(module: .uninstaller, actionKey: "Leftovers from removed apps", outcome: outcome)
+        if outcome.successCount > 0 {
+            SoundPlayer.playSuccess(enabled: settings.soundEnabled, name: settings.soundName)
         }
+        return outcome
+    }
+
+    // MARK: Filtering & sorting
+
+    func apps(matching query: String) -> [AppRecord] {
+        let sixMonthsAgo = Date().addingTimeInterval(-180 * 86_400)
+        var list = apps.filter { record in
+            switch filter {
+            case .all: return true
+            case .unused:
+                guard let used = record.lastUsedDate else { return false }
+                return used < sixMonthsAgo
+            case .intel: return record.architecture == .intel
+            case .homebrew: return record.installSource == .homebrew
+            case .appStore: return record.installSource == .appStore
+            case .running: return record.isRunning
+            }
+        }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty {
+            list = list.filter {
+                $0.name.localizedCaseInsensitiveContains(q)
+                    || $0.bundleID.localizedCaseInsensitiveContains(q)
+                    || $0.version.localizedCaseInsensitiveContains(q)
+                    || $0.bundleURL.path.localizedCaseInsensitiveContains(q)
+                    || ($0.homebrewCaskToken?.localizedCaseInsensitiveContains(q) ?? false)
+            }
+        }
+        switch sort {
+        case .name:
+            list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .totalSize:
+            list.sort { lhs, rhs in
+                if lhs.totalSize != rhs.totalSize { return lhs.totalSize > rhs.totalSize }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+        case .bundleSize:
+            list.sort { lhs, rhs in
+                if lhs.size != rhs.size { return lhs.size > rhs.size }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+        case .lastUsed:
+            list.sort { lhs, rhs in
+                let l = lhs.lastUsedDate ?? .distantPast
+                let r = rhs.lastUsedDate ?? .distantPast
+                if l != r { return l < r }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+        }
+        return list
+    }
+
+    func copyHomebrewUninstall(_ record: AppRecord) {
+        guard let token = record.homebrewCaskToken else { return }
+        let cmd = "brew uninstall --cask \(token)"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(cmd, forType: .string)
+        toast(L("Copied %@", cmd))
     }
 
     func selectableApps(in apps: [AppRecord]) -> [AppRecord] {

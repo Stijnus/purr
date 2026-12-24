@@ -10,6 +10,7 @@ final class PrivacyModel: ObservableObject {
     @Published var report: ScanReport?
     @Published var profiles: [BrowserProfileSummary] = []
     @Published var recentItems: [RecentItemSummary] = []
+    @Published var tccCategories: [TCCPermissionCategory] = []
     @Published var notes: [String] = []
     @Published var isScanning = false
     @Published var isWorking = false
@@ -92,6 +93,7 @@ final class PrivacyModel: ObservableObject {
         settings.lastScan = result.report.scannedAt
         profiles = result.profiles
         recentItems = result.recentItems
+        tccCategories = result.tccCategories
         notes = result.notes
         selectedIDs = []
         isScanning = false

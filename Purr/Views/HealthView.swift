@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Charts
+import UniformTypeIdentifiers
 
 struct HealthView: View {
     @ObservedObject var model: HealthModel
@@ -959,10 +960,35 @@ struct HealthView: View {
             if let snapshot = model.snapshot {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
-                        MetricTile(icon: "internaldrive", label: L("Free space"), value: snapshot.rootVolume.map { Fmt.bytes($0.availableBytes) } ?? "—", caption: snapshot.rootVolume?.name ?? L("No volume"), tint: Palette.accent)
+                        MetricTile(
+                            icon: "internaldrive",
+                            label: L("Free space"),
+                            value: snapshot.rootVolume.map { Fmt.bytes($0.availableBytes) } ?? "—",
+                            caption: {
+                                if let root = snapshot.rootVolume, root.purgeableBytes >= 100_000_000 {
+                                    return L("%@ purgeable", Fmt.bytes(root.purgeableBytes))
+                                }
+                                return snapshot.rootVolume?.name ?? L("No volume")
+                            }(),
+                            tint: Palette.accent
+                        )
                         MetricTile(icon: "arrow.down.circle", label: L("Reading"), value: HealthFormat.rate(snapshot.diskIO.readBytesPerSecond), caption: L("Disk reads now"), tint: Palette.blue)
                         MetricTile(icon: "arrow.up.circle", label: L("Writing"), value: HealthFormat.rate(snapshot.diskIO.writeBytesPerSecond), caption: L("Disk writes now"), tint: Palette.violet)
                         MetricTile(icon: "heart.text.square", label: L("Drive health"), value: snapshot.worstDrive?.smartLabel ?? "—", caption: snapshot.worstDrive?.model ?? L("No drive details"), tint: color(for: snapshot.worstDrive?.severity ?? .info))
+                    }
+                    if let root = snapshot.rootVolume, let freeNow = root.freeNowBytes, root.purgeableBytes >= 100_000_000 {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: "sparkles.rectangle.stack", tint: Palette.blue, size: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("APFS storage breakdown")).font(.system(size: 11.5, weight: .semibold))
+                                Text(L("Free now: %@ · Purgeable: %@ · Reported available: %@. macOS reclaims purgeable caches and local Time Machine snapshots automatically when needed.", Fmt.bytes(freeNow), Fmt.bytes(root.purgeableBytes), Fmt.bytes(root.availableBytes)))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                        }
+                        .card(padding: 12, radius: 13)
                     }
                     ChartCard(title: L("Free space"), subtitle: L("Reported free space in GB over the last few minutes."), samples: model.liveSamples, metric: .disk, tint: Palette.accent, height: 140)
                     volumesCard(snapshot)
@@ -1267,6 +1293,9 @@ struct HealthView: View {
                 }
                 .labelsHidden()
                 .frame(width: 110)
+                Button(L("Export CSV…")) { exportActivityCSV() }
+                    .buttonStyle(.bordered)
+                    .disabled(model.activity.samples.isEmpty)
                 Button(L("Clear")) { showClearActivity = true }
                     .buttonStyle(.bordered)
                     .disabled(model.activity.samples.isEmpty)
@@ -1328,6 +1357,21 @@ struct HealthView: View {
             Button(L("Clear"), role: .destructive) { model.clearActivity() }
         } message: {
             Text(L("The stored readings will be removed. Cleanup history is separate and stays in place."))
+        }
+    }
+
+    private func exportActivityCSV() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "purr-activity-history.csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try model.activity.exportCSV().write(to: url, atomically: true, encoding: .utf8)
+                model.setMessage(L("Exported activity history to %@", url.lastPathComponent))
+            } catch {
+                model.setMessage(error.localizedDescription)
+            }
         }
     }
 
@@ -1522,6 +1566,8 @@ struct HealthTrendChart: View {
     var metric: HealthTrendMetric
     var tint: Color
     var height: CGFloat
+    @State private var hoveredPoint: TrendPoint?
+    @Environment(\.colorScheme) private var scheme
 
     private var points: [TrendPoint] {
         let filtered: [HealthHistorySample]
@@ -1556,36 +1602,83 @@ struct HealthTrendChart: View {
         }
     }
 
+    private func nearestPoint(to date: Date, in list: [TrendPoint]) -> TrendPoint? {
+        list.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+    }
+
     var body: some View {
-        if points.count > 1 {
-            Chart(points) { point in
-                AreaMark(x: .value("Time", point.date), y: .value(metric.title, point.value), series: .value("Segment", point.segment))
-                    .foregroundStyle(LinearGradient(colors: [tint.opacity(0.25), tint.opacity(0.01)], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("Time", point.date), y: .value(metric.title, point.value), series: .value("Segment", point.segment))
-                    .foregroundStyle(tint)
-                    .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                    .interpolationMethod(.catmullRom)
-            }
-            .chartYScale(domain: 0...upper)
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
-                    AxisValueLabel().font(.system(size: 8))
+        let plotted = points
+        if plotted.count > 1 {
+            VStack(alignment: .leading, spacing: 4) {
+                if let hovered = hoveredPoint {
+                    HStack(spacing: 8) {
+                        Circle().fill(tint).frame(width: 6, height: 6)
+                        Text(formattedAxisValue(hovered.value))
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(Fmt.dateTime(hovered.date))
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Palette.cardStrong(scheme)))
                 }
-            }
-            .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
-                    AxisValueLabel {
-                        if let number = value.as(Double.self) {
-                            Text(formattedAxisValue(number))
-                                .font(.system(size: 8))
-                                .monospacedDigit()
+                Chart(plotted) { point in
+                    AreaMark(x: .value("Time", point.date), y: .value(metric.title, point.value), series: .value("Segment", point.segment))
+                        .foregroundStyle(LinearGradient(colors: [tint.opacity(0.25), tint.opacity(0.01)], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Time", point.date), y: .value(metric.title, point.value), series: .value("Segment", point.segment))
+                        .foregroundStyle(tint)
+                        .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                        .interpolationMethod(.catmullRom)
+                    if let hovered = hoveredPoint, hovered.id == point.id {
+                        RuleMark(x: .value("Time", hovered.date))
+                            .foregroundStyle(tint.opacity(0.45))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        PointMark(x: .value("Time", hovered.date), y: .value(metric.title, hovered.value))
+                            .foregroundStyle(tint)
+                            .symbolSize(36)
+                    }
+                }
+                .chartYScale(domain: 0...upper)
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                        AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
+                        AxisValueLabel().font(.system(size: 8))
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                        AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
+                        AxisValueLabel {
+                            if let number = value.as(Double.self) {
+                                Text(formattedAxisValue(number))
+                                    .font(.system(size: 8))
+                                    .monospacedDigit()
+                            }
                         }
                     }
                 }
+                .chartOverlay { proxy in
+                    GeometryReader { geo in
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case .active(let location):
+                                    guard let plotFrame = proxy.plotFrame else { return }
+                                    let x = location.x - geo[plotFrame].origin.x
+                                    if let date: Date = proxy.value(atX: x) {
+                                        hoveredPoint = nearestPoint(to: date, in: plotted)
+                                    }
+                                case .ended:
+                                    hoveredPoint = nil
+                                }
+                            }
+                    }
+                }
+                .frame(height: height)
             }
-            .frame(height: height)
         } else {
             Text(L("Collecting readings…"))
                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
@@ -1613,6 +1706,8 @@ struct ChartCard: View {
 
 struct NetworkChartCard: View {
     var samples: [HealthHistorySample]
+    @State private var hoveredSample: HealthHistorySample?
+    @Environment(\.colorScheme) private var scheme
 
     private struct SegmentedPoint: Identifiable {
         var id = UUID()
@@ -1656,6 +1751,24 @@ struct NetworkChartCard: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(title: L("Network traffic"), subtitle: L("MB per second over the last few minutes."))
             if samples.count > 1 {
+                if let hovered = hoveredSample {
+                    HStack(spacing: 10) {
+                        Text("↓ \(HealthFormat.rate(hovered.networkInBytesPerSecond))")
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Palette.blue)
+                        Text("↑ \(HealthFormat.rate(hovered.networkOutBytesPerSecond))")
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Palette.violet)
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(Fmt.dateTime(hovered.date))
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Palette.cardStrong(scheme)))
+                }
                 Chart {
                     ForEach(downloadPoints) { point in
                         LineMark(
@@ -1677,6 +1790,11 @@ struct NetworkChartCard: View {
                         .lineStyle(StrokeStyle(lineWidth: 1.6))
                         .interpolationMethod(.catmullRom)
                     }
+                    if let hovered = hoveredSample {
+                        RuleMark(x: .value("Time", hovered.date))
+                            .foregroundStyle(Palette.blue.opacity(0.4))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    }
                 }
                 .chartYScale(domain: 0...upper)
                 .chartXAxis {
@@ -1695,6 +1813,23 @@ struct NetworkChartCard: View {
                                     .monospacedDigit()
                             }
                         }
+                    }
+                }
+                .chartOverlay { proxy in
+                    GeometryReader { geo in
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case .active(let location):
+                                    guard let plotFrame = proxy.plotFrame else { return }
+                                    let x = location.x - geo[plotFrame].origin.x
+                                    if let date: Date = proxy.value(atX: x) {
+                                        hoveredSample = samples.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+                                    }
+                                case .ended:
+                                    hoveredSample = nil
+                                }
+                            }
                     }
                 }
                 .frame(height: 160)

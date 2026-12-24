@@ -3,9 +3,12 @@ import Foundation
 // MARK: - App update model
 
 /// Where an update for an installed app comes from. Purr only reads the
-/// source the app itself publishes; it never invents an update.
-enum AppUpdateSource: String, Codable, Sendable {
+/// source the app or package manager publishes; it never invents an update.
+enum AppUpdateSource: String, Codable, CaseIterable, Sendable {
     case sparkle
+    case homebrew
+    case electron
+    case github
     case appStore
     case appleSoftwareUpdate
     case none
@@ -13,6 +16,9 @@ enum AppUpdateSource: String, Codable, Sendable {
     var title: String {
         switch self {
         case .sparkle: return L("App's own update feed")
+        case .homebrew: return L("Homebrew Cask")
+        case .electron: return L("Electron auto-updater")
+        case .github: return L("GitHub Releases")
         case .appStore: return L("App Store")
         case .appleSoftwareUpdate: return L("Apple Software Update")
         case .none: return L("No update feed")
@@ -22,6 +28,9 @@ enum AppUpdateSource: String, Codable, Sendable {
     var shortTitle: String {
         switch self {
         case .sparkle: return L("Sparkle feed")
+        case .homebrew: return L("Homebrew")
+        case .electron: return L("Electron")
+        case .github: return L("GitHub")
         case .appStore: return L("App Store")
         case .appleSoftwareUpdate: return L("macOS Software Update")
         case .none: return L("No feed")
@@ -31,6 +40,9 @@ enum AppUpdateSource: String, Codable, Sendable {
     var symbol: String {
         switch self {
         case .sparkle: return "arrow.triangle.2.circlepath"
+        case .homebrew: return "shippingbox.fill"
+        case .electron: return "bolt.horizontal.circle.fill"
+        case .github: return "chevron.left.forwardslash.chevron.right"
         case .appStore: return "storefront.fill"
         case .appleSoftwareUpdate: return "applelogo"
         case .none: return "questionmark.circle"
@@ -98,6 +110,12 @@ struct AppUpdateRecord: Identifiable, Hashable, Codable, Sendable {
     var isSystem: Bool = false
     var checkedAt: Date?
     var openedAt: Date?
+    var homebrewCaskToken: String? = nil
+    var githubRepo: String? = nil
+
+    var canUpgradeWithHomebrew: Bool {
+        status == .available && homebrewCaskToken != nil && FsTool.brewPath != nil
+    }
 
     var hasNewerVersion: Bool {
         guard let latestVersion, !latestVersion.isEmpty else { return false }
@@ -117,6 +135,8 @@ struct AppUpdateRecord: Identifiable, Hashable, Codable, Sendable {
             || currentVersion.localizedCaseInsensitiveContains(q)
             || (latestVersion?.localizedCaseInsensitiveContains(q) ?? false)
             || source.title.localizedCaseInsensitiveContains(q)
+            || (homebrewCaskToken?.localizedCaseInsensitiveContains(q) ?? false)
+            || (githubRepo?.localizedCaseInsensitiveContains(q) ?? false)
     }
 
     var versionComparison: String {
@@ -128,9 +148,7 @@ struct AppUpdateRecord: Identifiable, Hashable, Codable, Sendable {
         return "\(currentVersion) → \(latestVersion)"
     }
 
-    /// The page Purr opens. It never runs an installer. Sparkle apps go to
-    /// the enclosure or feed the vendor published; App Store and Apple apps go
-    /// to their supported management pages.
+    /// The page Purr opens when opening an update in the browser or system page.
     var actionURL: URL? {
         switch status {
         case .available:
@@ -206,7 +224,6 @@ enum VersionOrder {
                 let result = a.localizedCaseInsensitiveCompare(b)
                 if result != .orderedSame { return result }
             case (.number, .word):
-                // A numeric component is newer than a pre-release word.
                 return .orderedDescending
             case (.word, .number):
                 return .orderedAscending

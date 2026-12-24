@@ -791,4 +791,15 @@ final class NotificationService {
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1.5, repeats: false)
         center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
     }
+
+    func notifyTrashedAppLeftovers(appName: String, count: Int, bytes: Int64) {
+        let content = UNMutableNotificationContent()
+        content.title = L("%@ moved to Trash", appName)
+        content.body = count == 1
+            ? L("Found 1 associated file (%@). Open Purr to review and clean up.", Fmt.bytes(bytes))
+            : L("Found %d associated files (%@). Open Purr to review and clean up.", count, Fmt.bytes(bytes))
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1.5, repeats: false)
+        center.add(UNNotificationRequest(identifier: "purr.trashwatcher.\(appName)", content: content, trigger: trigger))
+    }
 }

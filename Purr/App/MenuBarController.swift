@@ -117,13 +117,48 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         statusItem = nil
     }
 
+    static func statusTitle(for snapshot: HealthSnapshot?, metrics: [MenuBarMetric]) -> String {
+        guard let snapshot, !metrics.isEmpty else { return "" }
+        var parts: [String] = []
+        for metric in metrics {
+            switch metric {
+            case .cpu:
+                if snapshot.cpu.warmedUp {
+                    parts.append(String(format: "%.0f%%", snapshot.cpu.usagePercent))
+                }
+            case .memory:
+                if snapshot.memory.totalBytes > 0 {
+                    parts.append(L("RAM") + " " + HealthFormat.percent(snapshot.memory.usedFraction))
+                }
+            case .gpu:
+                if snapshot.gpu.isAvailable, snapshot.gpu.hasUtilization {
+                    parts.append("GPU " + HealthFormat.percent(snapshot.gpu.usageFraction))
+                }
+            case .disk:
+                if let root = snapshot.rootVolume {
+                    parts.append(Fmt.bytes(root.availableBytes))
+                }
+            case .network:
+                let down = HealthFormat.rate(snapshot.network.receiveRate)
+                let up = HealthFormat.rate(snapshot.network.sendRate)
+                parts.append("↓\(down) ↑\(up)")
+            case .battery:
+                if snapshot.battery.isPresent, let pct = snapshot.battery.percent {
+                    let bolt = snapshot.battery.isCharging ? "⚡" : ""
+                    parts.append("\(bolt)\(pct)%")
+                }
+            }
+        }
+        guard !parts.isEmpty else { return "" }
+        return " " + parts.joined(separator: " · ")
+    }
+
     private func updateTitle() {
         guard let item = statusItem, let app else { return }
-        if app.settings.menuBarShowsCPU, let snapshot = app.health.snapshot, snapshot.cpu.warmedUp {
-            item.button?.title = String(format: " %.0f%%", snapshot.cpu.usagePercent)
+        let title = Self.statusTitle(for: app.health.snapshot, metrics: app.settings.menuBarMetrics)
+        item.button?.title = title
+        if !title.isEmpty {
             item.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        } else {
-            item.button?.title = ""
         }
         let hasAlert = !app.health.activeAlerts.isEmpty
         item.button?.image = NSImage(

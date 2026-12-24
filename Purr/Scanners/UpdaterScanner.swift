@@ -1,16 +1,47 @@
 import Foundation
 import AppKit
 
-/// Reads installed apps and asks each app's own update feed whether a newer
-/// version exists. Nothing is downloaded, installed or executed. App Store and
-/// Apple apps are reported with a route to the store or Software Update instead
-/// of a fabricated version.
+/// Reads installed apps and checks their published update channels:
+/// Sparkle appcasts (`SUFeedURL`), Homebrew Casks (`brew outdated --cask`),
+/// Electron auto-updater configs (`app-update.yml`), and GitHub Releases.
+/// App Store and Apple apps route to their supported system pages.
 enum UpdaterScanner {
     struct Result: Sendable {
         var records: [AppUpdateRecord]
         var skipped: [SkippedItem]
         var notes: [String]
         var duration: TimeInterval
+    }
+
+    struct HomebrewOutdatedCask: Sendable, Equatable {
+        var token: String
+        var installedVersions: [String]
+        var currentVersion: String
+    }
+
+    struct ElectronUpdateConfig: Sendable, Equatable {
+        var provider: String
+        var owner: String?
+        var repo: String?
+        var url: String?
+        var channel: String?
+    }
+
+    struct ElectronLatestMac: Sendable, Equatable {
+        var version: String
+        var path: String?
+        var releaseDate: Date?
+        var size: Int64?
+    }
+
+    struct GitHubReleaseInfo: Sendable, Equatable {
+        var version: String
+        var rawTag: String
+        var htmlURL: URL?
+        var downloadURL: URL?
+        var releaseNotes: String?
+        var releaseDate: Date?
+        var updateSize: Int64?
     }
 
     private static let maximumFeedBytes = 4 * 1024 * 1024
@@ -27,12 +58,19 @@ enum UpdaterScanner {
         let roots = UninstallerScanner.roots(extraFolders: extraFolders)
         let appURLs = UninstallerScanner.discoverApps(in: roots, skipped: &skipped, cancelled: cancelled)
         var notes: [String] = [
-            L("Purr reads each app's own update feed. It never installs an update itself; installation stays with the vendor, the App Store or Software Update."),
+            L("Purr checks Sparkle appcasts, Homebrew Casks, Electron update manifests and GitHub Releases. App Store and Apple apps route to their system pages."),
             L("Only app names, versions and feed addresses are used. No document, password or browsing data is read."),
         ]
         if appURLs.isEmpty {
             progress(ScanProgress(fraction: 1, message: L("No apps found")))
             return Result(records: [], skipped: skipped, notes: notes, duration: Date().timeIntervalSince(started))
+        }
+
+        progress(ScanProgress(fraction: 0.04, message: L("Checking Homebrew Casks…")))
+        let caskMap = UninstallerScanner.homebrewCaskMap()
+        let brewState = fetchHomebrewOutdated(caskMap: caskMap, cancelled: cancelled)
+        if brewState.available && !caskMap.isEmpty {
+            notes.append(L("Homebrew Cask metadata detected %d managed apps.", caskMap.count))
         }
 
         enum InspectOutcome: Sendable {
@@ -50,7 +88,7 @@ enum UpdaterScanner {
             let end = min(index + maximumConcurrentChecks, appURLs.count)
             let chunk = Array(appURLs[index..<end])
             progress(ScanProgress(
-                fraction: 0.03 + 0.92 * Double(index) / Double(total),
+                fraction: 0.08 + 0.87 * Double(index) / Double(total),
                 message: L("Checking %d of %d…", index + 1, total)
             ))
             let chunkOutcomes = await withTaskGroup(of: InspectOutcome.self) { group in
@@ -58,7 +96,14 @@ enum UpdaterScanner {
                     group.addTask {
                         if cancelled() { return .skipped }
                         if DiskCleanupScanner.isIgnored(url, ignoreList) { return .ignored }
-                        if let record = await inspect(appAt: url) { return .record(record) }
+                        if let record = await inspect(
+                            appAt: url,
+                            caskMap: caskMap,
+                            brewOutdated: brewState.outdated,
+                            brewChecked: brewState.available
+                        ) {
+                            return .record(record)
+                        }
                         return .skipped
                     }
                 }
@@ -93,12 +138,17 @@ enum UpdaterScanner {
         }
         let available = records.filter { $0.status == .available }.count
         if available == 0 && !cancelled() {
-            notes.append(L("No newer versions were reported by the app feeds that could be reached."))
+            notes.append(L("No newer versions were reported by the update channels that could be reached."))
         }
         return Result(records: records, skipped: skipped, notes: notes, duration: Date().timeIntervalSince(started))
     }
 
-    private static func inspect(appAt url: URL) async -> AppUpdateRecord? {
+    private static func inspect(
+        appAt url: URL,
+        caskMap: [String: String],
+        brewOutdated: [String: HomebrewOutdatedCask],
+        brewChecked: Bool
+    ) async -> AppUpdateRecord? {
         guard let metadata = CFBundleCopyInfoDictionaryForURL(url as CFURL) as? [String: Any],
               let bundleID = metadata["CFBundleIdentifier"] as? String, !bundleID.isEmpty else { return nil }
         let build = metadata["CFBundleVersion"] as? String ?? ""
@@ -108,8 +158,7 @@ enum UpdaterScanner {
         let running = SystemActions.isRunning(appAt: url)
         let receipt = url.appendingPathComponent("Contents/_MASReceipt/receipt")
         let isMAS = FileManager.default.fileExists(atPath: receipt.path)
-        let feedString = (metadata["SUFeedURL"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let caskToken = caskMap[url.lastPathComponent.lowercased()]
 
         var record = AppUpdateRecord(
             bundleURL: url,
@@ -130,11 +179,11 @@ enum UpdaterScanner {
             errorMessage: nil,
             isRunning: running,
             isSystem: isSystem,
-            checkedAt: Date()
+            checkedAt: Date(),
+            homebrewCaskToken: caskToken
         )
 
-        // An App Store receipt decides first: Apple apps such as Xcode that
-        // came from the App Store update there, not through Software Update.
+        // 1. Mac App Store
         if isMAS {
             record.status = .appStore
             record.source = .appStore
@@ -142,6 +191,7 @@ enum UpdaterScanner {
             return record
         }
 
+        // 2. Apple system apps
         if isSystem {
             record.status = .appleSoftwareUpdate
             record.source = .appleSoftwareUpdate
@@ -149,17 +199,72 @@ enum UpdaterScanner {
             return record
         }
 
-        guard let feedString, !feedString.isEmpty, let feedURL = resolvedURL(feedString, relativeTo: url) else {
-            record.status = .noChannel
-            record.source = .none
-            if usesSparkleWithoutPublishedFeed(url) {
-                record.errorMessage = L("This app updates itself but keeps its feed address inside the app. Use the app's own Check for Updates command.")
+        // 3. Sparkle appcast (SUFeedURL)
+        let feedString = (metadata["SUFeedURL"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let feedString, !feedString.isEmpty, let feedURL = resolvedURL(feedString, relativeTo: url) {
+            record = await checkSparkle(record: record, feedURL: feedURL)
+            // If Sparkle succeeded or found an update, return it (retaining homebrewCaskToken if any).
+            if record.status != .failed && record.status != .noChannel {
+                return record
+            }
+            // If Sparkle failed/empty but Homebrew Cask tracks this app, fall through to Homebrew!
+            if caskToken == nil || !brewChecked {
+                return record
+            }
+        }
+
+        // 4. Homebrew Cask
+        if let token = caskToken, brewChecked {
+            record.source = .homebrew
+            record.feedURL = URL(string: "https://formulae.brew.sh/cask/\(token)")
+            if let outdated = brewOutdated[token] {
+                let latest = outdated.currentVersion.split(separator: ",").first.map(String.init) ?? outdated.currentVersion
+                record.latestVersion = latest
+                record.downloadURL = URL(string: "https://formulae.brew.sh/cask/\(token)")
+                if !latest.isEmpty && (VersionOrder.isNewer(latest, than: version) || latest != version) {
+                    record.status = .available
+                    record.errorMessage = nil
+                } else {
+                    record.status = .upToDate
+                    record.errorMessage = L("Homebrew reports this cask is current.")
+                }
             } else {
-                record.errorMessage = L("This app does not publish a readable update feed.")
+                record.latestVersion = version
+                record.status = .upToDate
+                record.errorMessage = L("Homebrew reports this cask is current.")
             }
             return record
         }
 
+        // 5. Electron auto-updater (Contents/Resources/app-update.yml)
+        let electronURL = url.appendingPathComponent("Contents/Resources/app-update.yml")
+        if let ymlText = try? String(contentsOf: electronURL, encoding: .utf8),
+           let config = parseElectronUpdateYML(ymlText) {
+            return await checkElectron(record: record, config: config, appURL: url)
+        }
+
+        // 6. Explicit GitHub repository metadata (Info.plist)
+        if let repo = githubRepoFromInfoPlist(metadata) {
+            return await checkGitHub(record: record, repo: repo, source: .github)
+        }
+
+        // Fallback: no readable channel
+        record.status = .noChannel
+        record.source = .none
+        if usesSparkleWithoutPublishedFeed(url) {
+            record.errorMessage = L("This app updates itself but keeps its feed address inside the app. Use the app's own Check for Updates command.")
+        } else if caskToken != nil {
+            record.errorMessage = L("Installed via Homebrew Cask (%@), but `brew` was not available during this scan.", caskToken!)
+        } else {
+            record.errorMessage = L("This app does not publish a readable update feed.")
+        }
+        return record
+    }
+
+    // MARK: Sparkle channel
+
+    private static func checkSparkle(record initial: AppUpdateRecord, feedURL: URL) async -> AppUpdateRecord {
+        var record = initial
         record.feedURL = feedURL
         do {
             let data = try await loadFeed(feedURL)
@@ -191,6 +296,8 @@ enum UpdaterScanner {
             record.minimumSystemVersion = latest.minimumSystemVersion
             record.source = .sparkle
 
+            let version = record.currentVersion
+            let build = record.currentBuild
             let isNewer: Bool
             if let latestShort = latest.shortVersion, !latestShort.isEmpty, !version.isEmpty {
                 let cmp = VersionOrder.compare(latestShort, version)
@@ -226,6 +333,283 @@ enum UpdaterScanner {
         return record
     }
 
+    // MARK: Homebrew channel
+
+    private static func fetchHomebrewOutdated(
+        caskMap: [String: String],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> (available: Bool, outdated: [String: HomebrewOutdatedCask]) {
+        guard !caskMap.isEmpty, !cancelled() else { return (false, [:]) }
+        if ProcessInfo.processInfo.environment["PURR_HOME"] != nil,
+           ProcessInfo.processInfo.environment["PURR_BREW_PATH"] == nil {
+            return (false, [:])
+        }
+        guard let brew = FsTool.brewPath else { return (false, [:]) }
+        let run = Shell.run(brew, ["outdated", "--cask", "--greedy", "--json=v2"], timeout: 25, cancelled: cancelled)
+        guard run.succeeded, let data = run.stdout.data(using: .utf8) else {
+            return (false, [:])
+        }
+        return (true, parseHomebrewOutdatedJSON(data))
+    }
+
+    /// Pure parser for `brew outdated --cask --greedy --json=v2` output.
+    static func parseHomebrewOutdatedJSON(_ data: Data) -> [String: HomebrewOutdatedCask] {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let casks = obj["casks"] as? [[String: Any]] else {
+            return [:]
+        }
+        var result: [String: HomebrewOutdatedCask] = [:]
+        for entry in casks {
+            guard let name = entry["name"] as? String, !name.isEmpty,
+                  let current = entry["current_version"] as? String, !current.isEmpty else {
+                continue
+            }
+            let installed = entry["installed_versions"] as? [String] ?? []
+            result[name] = HomebrewOutdatedCask(
+                token: name,
+                installedVersions: installed,
+                currentVersion: current
+            )
+        }
+        return result
+    }
+
+    // MARK: Electron channel
+
+    /// Pure parser for Electron `Contents/Resources/app-update.yml`.
+    static func parseElectronUpdateYML(_ text: String) -> ElectronUpdateConfig? {
+        var values: [String: String] = [:]
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces).lowercased()
+            var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")), value.count >= 2 {
+                value = String(value.dropFirst().dropLast())
+            }
+            if !key.isEmpty && !value.isEmpty {
+                values[key] = value
+            }
+        }
+        guard let provider = values["provider"]?.lowercased(), !provider.isEmpty else { return nil }
+        return ElectronUpdateConfig(
+            provider: provider,
+            owner: values["owner"],
+            repo: values["repo"],
+            url: values["url"],
+            channel: values["channel"]
+        )
+    }
+
+    /// Pure parser for Electron `latest-mac.yml`.
+    static func parseElectronLatestMacYML(_ text: String) -> ElectronLatestMac? {
+        var version: String?
+        var path: String?
+        var releaseDate: Date?
+        var size: Int64?
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces).lowercased()
+            var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")), value.count >= 2 {
+                value = String(value.dropFirst().dropLast())
+            }
+            switch key {
+            case "version":
+                if version == nil, !value.isEmpty { version = value }
+            case "path":
+                if path == nil, !value.isEmpty { path = value }
+            case "size":
+                if size == nil { size = Int64(value) }
+            case "releasedate":
+                if releaseDate == nil {
+                    let iso = ISO8601DateFormatter()
+                    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                    releaseDate = iso.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+                }
+            default:
+                break
+            }
+        }
+        guard let version else { return nil }
+        return ElectronLatestMac(version: version, path: path, releaseDate: releaseDate, size: size)
+    }
+
+    private static func checkElectron(
+        record initial: AppUpdateRecord,
+        config: ElectronUpdateConfig,
+        appURL: URL
+    ) async -> AppUpdateRecord {
+        if config.provider == "github",
+           let owner = config.owner, !owner.isEmpty,
+           let repo = config.repo, !repo.isEmpty {
+            return await checkGitHub(record: initial, repo: "\(owner)/\(repo)", source: .electron)
+        }
+        var record = initial
+        record.source = .electron
+        guard config.provider == "generic", let baseString = config.url,
+              let baseURL = resolvedURL(baseString, relativeTo: appURL) else {
+            record.status = .noChannel
+            record.errorMessage = L("This Electron app uses a private update provider.")
+            return record
+        }
+        let manifestName = "\(config.channel ?? "latest")-mac.yml"
+        let manifestURL = baseURL.appendingPathComponent(manifestName)
+        record.feedURL = manifestURL
+        do {
+            let data = try await loadFeed(manifestURL)
+            guard let text = String(data: data, encoding: .utf8),
+                  let latest = parseElectronLatestMacYML(text) else {
+                record.status = .failed
+                record.errorMessage = L("The Electron update manifest could not be read.")
+                return record
+            }
+            record.latestVersion = latest.version
+            record.releaseDate = latest.releaseDate
+            record.updateSize = latest.size
+            if let relPath = latest.path {
+                record.downloadURL = URL(string: relPath, relativeTo: baseURL)?.absoluteURL ?? baseURL
+            } else {
+                record.downloadURL = baseURL
+            }
+            if !record.currentVersion.isEmpty && VersionOrder.isNewer(latest.version, than: record.currentVersion) {
+                record.status = .available
+                record.errorMessage = nil
+            } else {
+                record.status = .upToDate
+                record.errorMessage = L("The app's Electron manifest reports this version is current.")
+            }
+        } catch {
+            record.status = .failed
+            record.errorMessage = error.localizedDescription
+        }
+        return record
+    }
+
+    // MARK: GitHub Releases channel
+
+    private static func githubRepoFromInfoPlist(_ metadata: [String: Any]) -> String? {
+        for key in ["PurrGitHubRepo", "GitHubRepository", "GitHubRepo"] {
+            if let value = metadata[key] as? String {
+                let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if cleaned.split(separator: "/").count == 2 { return cleaned }
+            }
+        }
+        return nil
+    }
+
+    static func normalizeReleaseTag(_ tag: String) -> String {
+        var trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let idx = trimmed.firstIndex(where: { $0.isNumber }) {
+            let prefix = trimmed[..<idx].lowercased()
+            if prefix == "v" || prefix == "release-" || prefix == "release/" || prefix.hasSuffix("-v") || prefix.hasSuffix("_v") {
+                trimmed = String(trimmed[idx...])
+            }
+        }
+        return trimmed
+    }
+
+    /// Pure parser for GitHub Releases `/releases/latest` JSON payload.
+    static func parseGitHubReleaseJSON(_ data: Data) -> GitHubReleaseInfo? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawTag = obj["tag_name"] as? String, !rawTag.isEmpty else {
+            return nil
+        }
+        if (obj["draft"] as? Bool) == true || (obj["prerelease"] as? Bool) == true {
+            return nil
+        }
+        let version = normalizeReleaseTag(rawTag)
+        let htmlURL = (obj["html_url"] as? String).flatMap(URL.init(string:))
+        let body = (obj["body"] as? String).map { plainText($0) }
+        var releaseDate: Date?
+        if let published = obj["published_at"] as? String {
+            releaseDate = ISO8601DateFormatter().date(from: published)
+        }
+        var preferredDownload: URL?
+        var preferredSize: Int64?
+        if let assets = obj["assets"] as? [[String: Any]] {
+            let ranked = assets.compactMap { asset -> (score: Int, url: URL, size: Int64?)? in
+                guard let name = asset["name"] as? String,
+                      let urlStr = asset["browser_download_url"] as? String,
+                      let url = URL(string: urlStr) else { return nil }
+                let lower = name.lowercased()
+                guard lower.hasSuffix(".dmg") || lower.hasSuffix(".zip") || lower.hasSuffix(".pkg") else { return nil }
+                if lower.contains("win") || lower.contains("linux") || lower.contains("x86_64-pc") || lower.contains(".blockmap") {
+                    return nil
+                }
+                var score = 0
+                if lower.contains("arm64") || lower.contains("aarch64") || lower.contains("apple") { score += 4 }
+                if lower.contains("universal") { score += 3 }
+                if lower.contains("mac") || lower.contains("darwin") || lower.contains("osx") { score += 2 }
+                if lower.hasSuffix(".dmg") { score += 2 }
+                else if lower.hasSuffix(".zip") { score += 1 }
+                let size = (asset["size"] as? NSNumber)?.int64Value
+                return (score, url, size)
+            }.sorted { $0.score > $1.score }
+            if let best = ranked.first {
+                preferredDownload = best.url
+                preferredSize = best.size
+            }
+        }
+        return GitHubReleaseInfo(
+            version: version,
+            rawTag: rawTag,
+            htmlURL: htmlURL,
+            downloadURL: preferredDownload ?? htmlURL,
+            releaseNotes: body,
+            releaseDate: releaseDate,
+            updateSize: preferredSize
+        )
+    }
+
+    private static func checkGitHub(
+        record initial: AppUpdateRecord,
+        repo: String,
+        source: AppUpdateSource
+    ) async -> AppUpdateRecord {
+        var record = initial
+        record.source = source
+        record.githubRepo = repo
+        let apiURL: URL?
+        if let base = ProcessInfo.processInfo.environment["PURR_GITHUB_API_BASE"], !base.isEmpty {
+            apiURL = URL(fileURLWithPath: base).appendingPathComponent(repo.replacingOccurrences(of: "/", with: "_") + ".json")
+        } else {
+            apiURL = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")
+        }
+        guard let url = apiURL else {
+            record.status = .noChannel
+            return record
+        }
+        record.feedURL = URL(string: "https://github.com/\(repo)/releases")
+        do {
+            let data = try await loadFeed(url, acceptHeader: "application/vnd.github+json")
+            guard let release = parseGitHubReleaseJSON(data) else {
+                record.status = .noChannel
+                record.errorMessage = L("No stable GitHub release was found.")
+                return record
+            }
+            record.latestVersion = release.version
+            record.downloadURL = release.downloadURL ?? release.htmlURL
+            record.releaseNotes = release.releaseNotes
+            record.releaseDate = release.releaseDate
+            record.updateSize = release.updateSize
+            if !record.currentVersion.isEmpty && VersionOrder.isNewer(release.version, than: record.currentVersion) {
+                record.status = .available
+                record.errorMessage = nil
+            } else {
+                record.status = .upToDate
+                record.errorMessage = L("GitHub Releases reports this version is current.")
+            }
+        } catch {
+            record.status = .failed
+            record.errorMessage = error.localizedDescription
+        }
+        return record
+    }
+
     /// Some apps ship Sparkle but set the feed address in code, so it is not
     /// in Info.plist. They still update themselves.
     static func usesSparkleWithoutPublishedFeed(_ appURL: URL) -> Bool {
@@ -235,7 +619,7 @@ enum UpdaterScanner {
 
     // MARK: Feed loading
 
-    static func loadFeed(_ url: URL) async throws -> Data {
+    static func loadFeed(_ url: URL, acceptHeader: String? = nil) async throws -> Data {
         let data: Data
         if url.isFileURL {
             var st = stat()
@@ -255,6 +639,9 @@ enum UpdaterScanner {
             request.timeoutInterval = 12
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.setValue("Purr/\(UpdateChecker.currentVersion) (macOS)", forHTTPHeaderField: "User-Agent")
+            if let acceptHeader {
+                request.setValue(acceptHeader, forHTTPHeaderField: "Accept")
+            }
             data = try await BoundedFeedLoader.fetch(request: request, maxBytes: maximumFeedBytes)
         }
         guard !data.isEmpty else { throw AppcastError.empty }

@@ -63,6 +63,8 @@ struct OptimizeCheck: Identifiable, Sendable, Equatable {
 enum SystemRefreshTaskKind: String, CaseIterable, Identifiable, Sendable {
     case quickLookCache
     case directoryServiceCache
+    case launchServicesUser
+    case userFontCache
 
     var id: String { rawValue }
 
@@ -70,6 +72,8 @@ enum SystemRefreshTaskKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .quickLookCache: return L("Reset Quick Look thumbnail cache")
         case .directoryServiceCache: return L("Flush user Directory Service cache")
+        case .launchServicesUser: return L("Rebuild user Launch Services database")
+        case .userFontCache: return L("Reset user font cache")
         }
     }
 
@@ -79,6 +83,10 @@ enum SystemRefreshTaskKind: String, CaseIterable, Identifiable, Sendable {
             return L("Clears stuck or bloated Finder preview thumbnails. macOS rebuilds them automatically on demand.")
         case .directoryServiceCache:
             return L("Clears user-level DNS and directory cache entries. Restarting the system mDNSResponder requires administrator rights and is never run here.")
+        case .launchServicesUser:
+            return L("Refreshes the user-domain Open With menu and file-type associations without administrator rights.")
+        case .userFontCache:
+            return L("Clears your account's font cache to fix garbled or missing font previews. System font caches stay untouched.")
         }
     }
 
@@ -86,6 +94,8 @@ enum SystemRefreshTaskKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .quickLookCache: return "qlmanage -r cache"
         case .directoryServiceCache: return "dscacheutil -flushcache"
+        case .launchServicesUser: return "lsregister -r -domain user"
+        case .userFontCache: return "atsutil databases -removeUser"
         }
     }
 
@@ -93,8 +103,18 @@ enum SystemRefreshTaskKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .quickLookCache: return "eye.circle.fill"
         case .directoryServiceCache: return "network"
+        case .launchServicesUser: return "square.grid.2x2"
+        case .userFontCache: return "textformat"
         }
     }
+}
+
+/// Optional already-scanned inputs passed from a Global Scan so Optimize does
+/// not traverse caches, logs and LaunchAgents a second time.
+struct OptimizeScanReuse: Sendable {
+    var diskReport: ScanReport?
+    var invalidAgents: [ScanItem]?
+    var userLaunchAgents: [LoginRecord]?
 }
 
 struct OptimizeSystemTask: Identifiable, Hashable, Sendable {
@@ -359,12 +379,12 @@ final class OptimizeModel: ObservableObject {
 
     // MARK: - Scanning
 
-    func startScan() {
+    func startScan(reusing: OptimizeScanReuse? = nil) {
         scanTask?.cancel()
-        scanTask = Task { await runScan() }
+        scanTask = Task { await runScan(reusing: reusing) }
     }
 
-    func runScan() async {
+    func runScan(reusing: OptimizeScanReuse? = nil) async {
         cancelFlag.cancel()
         let flag = CancelFlag()
         cancelFlag = flag
@@ -400,6 +420,7 @@ final class OptimizeModel: ObservableObject {
                 health: liveHealth,
                 ignoreList: ignore,
                 extraAppFolders: extraApps,
+                reusing: reusing,
                 progress: { relay.send($0) },
                 cancelled: { flag.isCancelled }
             )

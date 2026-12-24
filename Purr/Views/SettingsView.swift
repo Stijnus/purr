@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var showHelpSheet = false
     @State private var showAboutSheet = false
     @State private var showClearActivity = false
+    @State private var permissionItems: [PermissionStatusItem] = []
 
     init(app: AppModel, initialTab: SettingsTab = .general) {
         self._app = ObservedObject(wrappedValue: app)
@@ -24,12 +25,13 @@ struct SettingsView: View {
     }
 
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case general, menuBar, ignore, notifications, updates, about
+        case general, menuBar, permissions, ignore, notifications, updates, about
         var id: String { rawValue }
         var title: String {
             switch self {
             case .general: return L("General")
             case .menuBar: return L("Menu Bar")
+            case .permissions: return L("Permissions")
             case .ignore: return L("Ignore list")
             case .notifications: return L("Notifications")
             case .updates: return L("Updates")
@@ -40,6 +42,7 @@ struct SettingsView: View {
             switch self {
             case .general: return "slider.horizontal.3"
             case .menuBar: return "menubar.rectangle"
+            case .permissions: return "checkmark.shield"
             case .ignore: return "eye.slash"
             case .notifications: return "bell"
             case .updates: return "arrow.triangle.2.circlepath"
@@ -91,6 +94,7 @@ struct SettingsView: View {
                     switch tab {
                     case .general: general
                     case .menuBar: menuBar
+                    case .permissions: permissions
                     case .ignore: ignoreList
                     case .notifications: notifications
                     case .updates: updates
@@ -103,10 +107,14 @@ struct SettingsView: View {
         }
         .background(Palette.background(scheme))
         .preferredColorScheme(settings.appearance.colorScheme)
-        .task(id: tab) { if tab == .notifications { await refreshNotificationPermission() } }
+        .task(id: tab) {
+            if tab == .notifications { await refreshNotificationPermission() }
+            if tab == .permissions { permissionItems = await PermissionGuidance.readinessItems() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             app.refreshLoginItemStatus()
             if tab == .notifications { Task { await refreshNotificationPermission() } }
+            if tab == .permissions { Task { permissionItems = await PermissionGuidance.readinessItems() } }
         }
         .sheet(isPresented: $showHelpSheet) {
             HelpView().environmentObject(app)
@@ -240,6 +248,12 @@ struct SettingsView: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Watch Trash for uninstalled apps (Sentinel)"),
+                        subtitle: L("When you drag an app to the Trash in Finder, Purr checks for leftover support files and asks whether you want to clean them up too. Nothing is removed automatically."),
+                        isOn: $settings.trashWatcherEnabled
+                    )
                 }
             }
             settingsCard {
@@ -277,11 +291,68 @@ struct SettingsView: View {
                             }
                         )
                     )
-                    settingsToggle(
-                        title: L("Show CPU percentage"),
-                        subtitle: L("Adds the current CPU reading next to the menu bar icon."),
-                        isOn: $settings.menuBarShowsCPU
-                    )
+                    Divider().opacity(0.45)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("Live menu bar indicators")).font(.system(size: 12, weight: .semibold))
+                                Text(L("Choose which live readings appear next to the Purr icon and reorder them."))
+                                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if !settings.menuBarMetrics.isEmpty {
+                                Text(MenuBarController.statusTitle(for: app.health.snapshot, metrics: settings.menuBarMetrics))
+                                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                            }
+                        }
+                        VStack(spacing: 4) {
+                            let orderedMetrics = settings.menuBarMetrics + MenuBarMetric.allCases.filter { !settings.menuBarMetrics.contains($0) }
+                            ForEach(orderedMetrics) { metric in
+                                let enabledIdx = settings.menuBarMetrics.firstIndex(of: metric)
+                                HStack(spacing: 8) {
+                                    Button {
+                                        var updated = settings.menuBarMetrics
+                                        if let idx = updated.firstIndex(of: metric) {
+                                            updated.remove(at: idx)
+                                        } else {
+                                            updated.append(metric)
+                                        }
+                                        settings.menuBarMetrics = updated
+                                    } label: {
+                                        CheckCircle(selected: enabledIdx != nil)
+                                    }
+                                    .buttonStyle(.plain)
+                                    Image(systemName: metric.symbol)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(enabledIdx != nil ? Palette.accent : .secondary)
+                                        .frame(width: 16)
+                                    Text(metric.title)
+                                        .font(.system(size: 11.5, weight: enabledIdx != nil ? .medium : .regular))
+                                    Spacer()
+                                    if let idx = enabledIdx {
+                                        ActionIconButton(symbol: "chevron.up", help: L("Move earlier"), size: 10) {
+                                            guard idx > 0 else { return }
+                                            var updated = settings.menuBarMetrics
+                                            updated.swapAt(idx, idx - 1)
+                                            settings.menuBarMetrics = updated
+                                        }
+                                        .disabled(idx == 0)
+                                        ActionIconButton(symbol: "chevron.down", help: L("Move later"), size: 10) {
+                                            guard idx + 1 < settings.menuBarMetrics.count else { return }
+                                            var updated = settings.menuBarMetrics
+                                            updated.swapAt(idx, idx + 1)
+                                            settings.menuBarMetrics = updated
+                                        }
+                                        .disabled(idx + 1 >= settings.menuBarMetrics.count)
+                                    }
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    }
                     .disabled(!settings.menuBarEnabled)
                     .opacity(settings.menuBarEnabled ? 1 : 0.5)
                     Divider().opacity(0.45)
@@ -314,10 +385,78 @@ struct SettingsView: View {
                 }
             }
             settingsCard {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L("Menu bar privacy")).font(.system(size: 11, weight: .semibold))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("Menu bar privacy & macOS visibility")).font(.system(size: 11, weight: .semibold))
                     Text(L("The menu bar shows the same local readings as Mac Health. Nothing is sent anywhere, and no process names appear in the menu bar itself."))
                         .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L("On macOS 26 and later, System Settings → Menu Bar can hide third-party menu bar items. If Purr's icon is hidden, enable Purr in Menu Bar settings."))
+                        .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button(L("Open Menu Bar Settings")) {
+                            _ = SystemActions.open("x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        Spacer()
+                    }
+                }
+            }
+        }
+    }
+
+    private var permissions: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top) {
+                settingsTitle(L("Permissions"), L("Everything Purr checks works without an administrator password. Every macOS permission below is optional."))
+                Spacer()
+                Button {
+                    Task { permissionItems = await PermissionGuidance.readinessItems() }
+                } label: {
+                    Label(L("Refresh"), systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            ForEach(permissionItems) { item in
+                settingsCard {
+                    HStack(alignment: .top, spacing: 12) {
+                        IconTile(
+                            symbol: item.symbol,
+                            tint: item.state == .granted ? Palette.green : (item.state == .needsApproval ? Palette.amber : Palette.blue),
+                            size: 32
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text(item.title).font(.system(size: 12.5, weight: .semibold))
+                                Pill(
+                                    text: item.state.title,
+                                    tint: item.state == .granted ? Palette.green : (item.state == .needsApproval ? Palette.amber : .secondary)
+                                )
+                            }
+                            Text(item.detail)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Button(item.buttonTitle) {
+                            if !SystemActions.open(item.settingsURL) {
+                                SystemActions.openPrivacySettings()
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
+                }
+            }
+            settingsCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L("About ad-hoc signing & Full Disk Access")).font(.system(size: 11.5, weight: .semibold))
+                    Text(PermissionGuidance.repairHint)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -580,6 +719,19 @@ struct SettingsView: View {
                         Spacer()
                         Text(settings.lastAppUpdateCheck.map { Fmt.dateTime($0) } ?? L("Never checked"))
                             .font(.system(size: 10)).foregroundStyle(.tertiary)
+                    }
+                    if !settings.skippedAppVersions.isEmpty {
+                        HStack {
+                            Text(L("Skipped app versions: %d", settings.skippedAppVersions.count))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(L("Clear Skipped Versions")) {
+                                app.updater.clearSkippedVersions()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                     }
                     Text(L("Only app names, versions and the feed addresses those apps publish are used. Your documents, passwords and browsing data are never read."))
                         .font(.system(size: 10)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)

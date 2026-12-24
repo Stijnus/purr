@@ -89,7 +89,15 @@ enum SecurityReader {
             commerceUnreadable: commerceRead.unreadable
         ))
 
-        guard checkpoint(0.70, L("Checking sharing services and network activity…")) else { return nil }
+        guard checkpoint(0.62, L("Checking Lock Screen, Lockdown Mode and startup signatures…")) else { return nil }
+
+        checks.append(readScreenLockCheck())
+        checks.append(readLockdownModeCheck())
+        checks.append(auditLaunchAgentSignatures(cancelled: cancelled))
+        let persistence = checkLaunchAgentPersistence()
+        checks.append(persistence.check)
+
+        guard checkpoint(0.75, L("Checking sharing services and network activity…")) else { return nil }
 
         // Network
         let network = readNetwork(cancelled: cancelled)
@@ -111,7 +119,8 @@ enum SecurityReader {
             sharingPorts: sharingPorts,
             readAt: Date(),
             networkReadAt: Date(),
-            notes: notes
+            notes: notes,
+            newLaunchAgents: persistence.newLabels
         )
     }
 
@@ -133,15 +142,17 @@ enum SecurityReader {
         guard !result.timedOut, result.status == 0 || silentNoMatch else {
             return ([], [], L("Network sockets could not be read.") + (result.timedOut ? " (timeout)" : ""))
         }
-        var names: [Int32: String] = [:]
+        var processMeta: [Int32: (name: String, bundlePath: String?)] = [:]
         let sockets = parseLsof(result.stdout).map { socket -> NetworkSocket in
             var resolved = socket
-            if let cached = names[socket.pid] {
-                resolved.processName = cached
+            if let cached = processMeta[socket.pid] {
+                resolved.processName = cached.name
+                resolved.appBundlePath = cached.bundlePath
             } else {
-                let name = processName(pid: socket.pid, fallback: socket.processName)
-                names[socket.pid] = name
-                resolved.processName = name
+                let info = processInfo(pid: socket.pid, fallback: socket.processName)
+                processMeta[socket.pid] = info
+                resolved.processName = info.name
+                resolved.appBundlePath = info.bundlePath
             }
             return resolved
         }
@@ -695,11 +706,21 @@ enum SecurityReader {
     /// lsof shortens command names; the executable path gives the
     /// full name, and the outermost `.app` bundle gives the app's name.
     static func processName(pid: Int32, fallback: String) -> String {
+        processInfo(pid: pid, fallback: fallback).name
+    }
+
+    static func processInfo(pid: Int32, fallback: String) -> (name: String, bundlePath: String?) {
         var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
-        guard length > 0 else { return fallback }
+        guard length > 0 else { return (fallback, nil) }
         let path = String(cString: buffer)
-        return displayName(forExecutable: path) ?? fallback
+        return (displayName(forExecutable: path) ?? fallback, enclosingAppBundlePath(forExecutable: path))
+    }
+
+    static func enclosingAppBundlePath(forExecutable path: String) -> String? {
+        let components = path.split(separator: "/").map(String.init)
+        guard let appIdx = components.firstIndex(where: { $0.hasSuffix(".app") }) else { return nil }
+        return "/" + components[0...appIdx].joined(separator: "/")
     }
 
     static func displayName(forExecutable path: String) -> String? {
@@ -708,5 +729,256 @@ enum SecurityReader {
             return String(app.dropLast(4))
         }
         return components.last
+    }
+
+    // MARK: Screen Lock, Lockdown Mode, LaunchAgent Signatures & Persistence
+
+    static func readScreenLockCheck() -> SecurityCheck {
+        let defaults = UserDefaults(suiteName: "com.apple.screensaver")
+        let askObj = defaults?.object(forKey: "askForPassword") as? NSNumber
+        let delayObj = defaults?.object(forKey: "askForPasswordDelay") as? NSNumber
+        return parseScreenLock(askForPassword: askObj?.intValue, delaySeconds: delayObj?.intValue)
+    }
+
+    static func parseScreenLock(askForPassword: Int?, delaySeconds: Int?) -> SecurityCheck {
+        guard let ask = askForPassword else {
+            return SecurityCheck(
+                id: "screen-lock",
+                title: L("Lock Screen password"),
+                value: L("Managed by macOS"),
+                detail: L("macOS manages password-after-sleep in Lock Screen settings. Open Lock Screen to confirm your timeout."),
+                status: .info,
+                route: .lockScreen
+            )
+        }
+        if ask == 0 {
+            return SecurityCheck(
+                id: "screen-lock",
+                title: L("Lock Screen password"),
+                value: L("Off"),
+                detail: L("macOS is not set to require a password after sleep or screen saver. Turn it on in Lock Screen settings."),
+                status: .attention,
+                route: .lockScreen
+            )
+        }
+        let delay = delaySeconds ?? 0
+        if delay > 300 {
+            return SecurityCheck(
+                id: "screen-lock",
+                title: L("Lock Screen password"),
+                value: L("After %d min", delay / 60),
+                detail: L("A long delay before requiring a password leaves your Mac unlocked if unattended. Consider 5 minutes or less."),
+                status: .attention,
+                route: .lockScreen
+            )
+        }
+        let label = delay == 0 ? L("Immediately") : (delay < 60 ? L("After %ds", delay) : L("After %d min", delay / 60))
+        return SecurityCheck(
+            id: "screen-lock",
+            title: L("Lock Screen password"),
+            value: label,
+            detail: L("A password or Touch ID is required shortly after sleep or screen saver begins."),
+            status: .good,
+            route: .lockScreen
+        )
+    }
+
+    static func readLockdownModeCheck() -> SecurityCheck {
+        let val = CFPreferencesCopyAppValue("LDMGlobalEnabled" as CFString, kCFPreferencesAnyApplication)
+        let enabled = (val as? Bool) ?? ((val as? NSNumber)?.boolValue)
+        return lockdownModeCheck(enabled: enabled)
+    }
+
+    static func lockdownModeCheck(enabled: Bool?) -> SecurityCheck {
+        if enabled == true {
+            return SecurityCheck(
+                id: "lockdown-mode",
+                title: L("Lockdown Mode"),
+                value: L("On"),
+                detail: L("macOS Lockdown Mode is active, strictly limiting attack surface across apps and web content."),
+                status: .good,
+                route: .privacySecurity
+            )
+        }
+        return SecurityCheck(
+            id: "lockdown-mode",
+            title: L("Lockdown Mode"),
+            value: L("Off"),
+            detail: L("Optional extreme protection built into macOS for high-risk targets. Available in Privacy & Security."),
+            status: .info,
+            route: .privacySecurity
+        )
+    }
+
+    enum CodesignTrust: Equatable, Sendable {
+        case signed(authority: String)
+        case adHoc
+        case unsigned
+        case unreadable
+    }
+
+    static func parseCodesignStatus(output: String, exitStatus: Int32) -> CodesignTrust {
+        let lower = output.lowercased()
+        if exitStatus != 0 {
+            if lower.contains("code object is not signed at all") || lower.contains("not signed") {
+                return .unsigned
+            }
+            return .unreadable
+        }
+        if lower.contains("signature=adhoc") {
+            return .adHoc
+        }
+        for line in output.components(separatedBy: .newlines) {
+            if line.hasPrefix("Authority=") {
+                let auth = String(line.dropFirst("Authority=".count)).trimmingCharacters(in: .whitespaces)
+                if !auth.isEmpty { return .signed(authority: auth) }
+            }
+        }
+        return .signed(authority: L("Signed"))
+    }
+
+    static func auditLaunchAgentSignatures(cancelled: @escaping @Sendable () -> Bool) -> SecurityCheck {
+        let root = AppPaths.launchAgents
+        let plists = FileSafety.children(of: root).filter { $0.pathExtension.lowercased() == "plist" && !FileSafety.isSymbolicLink($0) }
+        var checked = 0
+        var unsignedNames: [String] = []
+        var adHocNames: [String] = []
+
+        for plistURL in plists.prefix(30) {
+            if cancelled() { break }
+            guard let data = try? Data(contentsOf: plistURL),
+                  let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else { continue }
+            let label = (dict["Label"] as? String) ?? plistURL.deletingPathExtension().lastPathComponent
+            let program: String? = (dict["Program"] as? String) ?? (dict["ProgramArguments"] as? [String])?.first
+            guard let execPath = program, execPath.hasPrefix("/"), FileManager.default.fileExists(atPath: execPath) else { continue }
+            // Skip standard shell/script interpreters (/bin/sh, /usr/bin/osascript, etc.) — check non-system or binary targets.
+            if execPath.hasPrefix("/usr/bin/") || execPath.hasPrefix("/bin/") || execPath.hasPrefix("/System/") { continue }
+            checked += 1
+            let run = Shell.run(FsTool.codesignPath, ["-dv", execPath], timeout: 5, cancelled: cancelled)
+            switch parseCodesignStatus(output: run.combined, exitStatus: run.status) {
+            case .unsigned:
+                unsignedNames.append(label)
+            case .adHoc:
+                adHocNames.append(label)
+            case .signed, .unreadable:
+                break
+            }
+        }
+
+        if !unsignedNames.isEmpty {
+            return SecurityCheck(
+                id: "agent-signatures",
+                title: L("Startup agent signatures"),
+                value: unsignedNames.count == 1 ? L("1 unsigned") : L("%d unsigned", unsignedNames.count),
+                detail: L("Unsigned personal LaunchAgent binaries found: %@. Verify them in Login Items.", unsignedNames.prefix(3).joined(separator: ", ")),
+                status: .attention,
+                route: .loginItems
+            )
+        }
+        if !adHocNames.isEmpty {
+            return SecurityCheck(
+                id: "agent-signatures",
+                title: L("Startup agent signatures"),
+                value: adHocNames.count == 1 ? L("1 ad-hoc signed") : L("%d ad-hoc signed", adHocNames.count),
+                detail: L("Ad-hoc signed personal LaunchAgents (common for local developer tools): %@.", adHocNames.prefix(3).joined(separator: ", ")),
+                status: .info,
+                route: .loginItems
+            )
+        }
+        return SecurityCheck(
+            id: "agent-signatures",
+            title: L("Startup agent signatures"),
+            value: checked == 0 ? L("No third-party binaries") : L("All %d signed", checked),
+            detail: L("Checked executables referenced by your personal LaunchAgents in ~/Library/LaunchAgents."),
+            status: .good,
+            route: .loginItems
+        )
+    }
+
+    static func currentUserLaunchAgentLabels() -> [String] {
+        let root = AppPaths.launchAgents
+        return FileSafety.children(of: root)
+            .filter { $0.pathExtension.lowercased() == "plist" && !FileSafety.isSymbolicLink($0) }
+            .compactMap { url -> String? in
+                if let data = try? Data(contentsOf: url),
+                   let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+                   let label = dict["Label"] as? String, !label.isEmpty {
+                    return label
+                }
+                return url.deletingPathExtension().lastPathComponent
+            }
+            .sorted()
+    }
+
+    static func diffLaunchAgents(currentLabels: [String], knownLabels: Set<String>?) -> [String] {
+        guard let knownLabels else { return [] }
+        return currentLabels.filter { !knownLabels.contains($0) }.sorted()
+    }
+
+    static func saveCurrentLaunchAgentBaseline(labels: [String]? = nil, fileURL: URL = AppPaths.knownLaunchAgentsFile) {
+        let resolved = labels ?? currentUserLaunchAgentLabels()
+        try? AppPaths.ensureSupportDirectory()
+        if let data = try? JSONEncoder().encode(resolved) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    static func checkLaunchAgentPersistence(fileURL: URL = AppPaths.knownLaunchAgentsFile) -> (check: SecurityCheck, newLabels: [String]) {
+        let current = currentUserLaunchAgentLabels()
+        let known: Set<String>?
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode([String].self, from: data) {
+            known = Set(decoded)
+        } else {
+            known = nil
+            saveCurrentLaunchAgentBaseline(labels: current, fileURL: fileURL)
+        }
+        let added = diffLaunchAgents(currentLabels: current, knownLabels: known)
+        if !added.isEmpty {
+            let check = SecurityCheck(
+                id: "new-persistence",
+                title: L("Startup agent changes"),
+                value: added.count == 1 ? L("1 new agent") : L("%d new agents", added.count),
+                detail: L("New personal LaunchAgents since your previous check: %@. Review them in Login Items.", added.prefix(3).joined(separator: ", ")),
+                status: .attention,
+                route: .loginItems
+            )
+            return (check, added)
+        }
+        let check = SecurityCheck(
+            id: "new-persistence",
+            title: L("Startup agent changes"),
+            value: known == nil ? L("Baseline saved (%d)", current.count) : L("No new agents"),
+            detail: L("Purr tracks personal LaunchAgent labels locally between scans to highlight unexpected persistence."),
+            status: known == nil ? .info : .good,
+            route: .loginItems
+        )
+        return (check, [])
+    }
+
+    // MARK: Optional local reverse-DNS
+
+    static func reverseDNS(ip: String) -> String? {
+        let trimmed = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "*", trimmed != "127.0.0.1", trimmed != "::1" else { return nil }
+        var hints = addrinfo()
+        hints.ai_flags = AI_NUMERICHOST
+        hints.ai_family = AF_UNSPEC
+        var res: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(trimmed, nil, &hints, &res) == 0, let addr = res else { return nil }
+        defer { freeaddrinfo(res) }
+        var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        let status = getnameinfo(
+            addr.pointee.ai_addr,
+            addr.pointee.ai_addrlen,
+            &hostBuffer,
+            socklen_t(hostBuffer.count),
+            nil,
+            0,
+            NI_NAMEREQD
+        )
+        guard status == 0 else { return nil }
+        let host = String(cString: hostBuffer)
+        return (host.isEmpty || host == trimmed) ? nil : host
     }
 }

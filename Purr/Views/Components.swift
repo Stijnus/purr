@@ -82,6 +82,9 @@ enum Palette {
     static func tint(for category: ItemCategory) -> Color {
         switch category {
         case .cache, .appCache, .browserCache: return blue
+        case .developerCache: return violet
+        case .aiData: return cyan
+        case .oldInstaller: return amber
         case .logs, .appLogs: return Color(red: 0.49, green: 0.55, blue: 0.62)
         case .crashReports: return coral
         case .temporary: return amber
@@ -886,6 +889,8 @@ struct ScanItemRow: View {
             if item.category == .app {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
                     .resizable().frame(width: 30, height: 30)
+            } else if item.category == .cache, let bundleID = item.bundleID, SystemActions.appURL(for: bundleID) != nil {
+                AppIconBadge(bundleID: bundleID, fallback: item.category.symbol, size: 30)
             } else {
                 IconTile(symbol: item.category.symbol, tint: Palette.tint(for: item.category), size: 30)
             }
@@ -928,6 +933,9 @@ struct ScanItemRow: View {
                 .frame(minWidth: 62, alignment: .trailing)
             HStack(spacing: 2) {
                 if item.canReveal {
+                    ActionIconButton(symbol: "eye", help: L("Quick Look"), size: 11.5) {
+                        QuickLookController.shared.preview(item.url)
+                    }
                     ActionIconButton(symbol: "folder", help: L("Reveal in Finder"), size: 11.5, action: onReveal)
                 }
                 ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
@@ -943,7 +951,10 @@ struct ScanItemRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu {
-            if item.canReveal { Button(L("Reveal in Finder"), action: onReveal) }
+            if item.canReveal {
+                Button(L("Quick Look")) { QuickLookController.shared.preview(item.url) }
+                Button(L("Reveal in Finder"), action: onReveal)
+            }
             Button(L("Copy Path")) { FileSafety.copyPath(item.path) }
             Button(L("Show Details"), action: onInfo)
             if let onIgnore, !item.isInformational {
@@ -1149,6 +1160,10 @@ struct ConfirmationSheet: View {
         switch request.action {
         case .moveSelectedToTrash, .emptyTrash, .removeApps, .deleteExternalTrash:
             return "trash.fill"
+        case .resetApps:
+            return "arrow.counterclockwise"
+        case .moveToExternal:
+            return "externaldrive.fill.badge.plus"
         case .repairFindings:
             return "wrench.adjustable.fill"
         case .clearBrowserData:

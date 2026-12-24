@@ -2466,6 +2466,328 @@ enum SelfTest {
             try expect(HealthTrendMetric.gpu.value(gpuSample) == 42, "HealthTrendMetric.gpu value wrong")
             return "Apple Silicon IOKit GPU parsing, discrete fallback, clamping and history decoding verified"
         }
+
+        runner.test("root system process parser feeds Health and Optimize indexers") {
+            let psSample = """
+              123     0 45.2  204800 /System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+              124     0 28.5  102400 /System/Library/CoreServices/backupd.bundle/Contents/Resources/backupd
+              125     0 12.0  409600 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+              500   501 80.0   51200 /Applications/MyApp.app/Contents/MacOS/MyApp
+            """
+            let parsed = HealthSampler.parsePSOutput(psSample, excludingUID: 501, excludingPIDs: [])
+            try expect(parsed.count == 3, "expected 3 non-user processes, got \(parsed.count)")
+            try expect(parsed.allSatisfy { !$0.canManage }, "system processes must have canManage == false")
+            let names = Set(parsed.map(\.name))
+            try expect(names.contains("mds_stores") && names.contains("backupd") && names.contains("WindowServer"), "expected root processes missing: \(names)")
+            let indexers = OptimizeScanner.activeSystemIndexers(in: parsed)
+            let indexerNames = Set(indexers.map(\.name))
+            try expect(indexerNames.contains("mds_stores") && indexerNames.contains("backupd"), "Optimize indexers missed root mds_stores/backupd: \(indexerNames)")
+            return "root process visibility and Optimize indexer attribution verified"
+        }
+
+        runner.test("HealthHistoryStore JSONL append, legacy migration and CSV export work") {
+            let dir = home.appendingPathComponent("health-jsonl-test-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let legacyURL = dir.appendingPathComponent("health-history.json")
+            let jsonlURL = dir.appendingPathComponent("health-history.jsonl")
+            let s1 = HealthHistorySample(
+                date: Date().addingTimeInterval(-300),
+                cpuPercent: 18.5,
+                gpuPercent: 12.0,
+                memoryUsedBytes: 8_000_000_000,
+                memoryTotalBytes: 16_000_000_000,
+                memoryPressure: .normal,
+                diskFreeBytes: 120_000_000_000,
+                diskTotalBytes: 500_000_000_000,
+                networkInBytesPerSecond: 1024,
+                networkOutBytesPerSecond: 512,
+                batteryPercent: 84,
+                thermalState: "Nominal"
+            )
+            try JSONEncoder().encode([s1]).write(to: legacyURL)
+            try MainActor.assumeIsolated {
+                let store = HealthHistoryStore(fileURL: jsonlURL, legacyJSONURL: legacyURL)
+                store.flush()
+                try expect(store.samples.count == 1, "legacy JSON did not migrate: \(store.samples.count)")
+                try expect(FileManager.default.fileExists(atPath: jsonlURL.path), "JSONL file was not created")
+                let s2 = HealthHistorySample(
+                    date: Date(),
+                    cpuPercent: 44.0,
+                    gpuPercent: 30.0,
+                    memoryUsedBytes: 9_000_000_000,
+                    memoryTotalBytes: 16_000_000_000,
+                    memoryPressure: .warning,
+                    diskFreeBytes: 119_000_000_000,
+                    diskTotalBytes: 500_000_000_000,
+                    networkInBytesPerSecond: 2048,
+                    networkOutBytesPerSecond: 1024,
+                    batteryPercent: 83,
+                    thermalState: "Fair"
+                )
+                store.append(s2)
+                store.flush()
+                let reloaded = HealthHistoryStore(fileURL: jsonlURL, legacyJSONURL: legacyURL)
+                try expect(reloaded.samples.count == 2, "JSONL reload count wrong: \(reloaded.samples.count)")
+                let csv = reloaded.exportCSV()
+                try expect(csv.contains("timestamp,cpu_percent,gpu_percent"), "CSV header missing")
+                try expect(csv.components(separatedBy: .newlines).count >= 3, "CSV rows missing")
+            }
+            return "JSONL append, legacy migration and CSV export verified"
+        }
+
+        runner.test("MenuBarController formats customizable multi-metric status titles") {
+            let snap = HealthSnapshot(
+                readAt: Date(),
+                cpu: CPUReading(usageFraction: 0.34, userFraction: 0.20, systemFraction: 0.14, idleFraction: 0.66, perCore: [0.34], coreCount: 10, load1: 1.2, load5: 1.0, load15: 0.9, uptime: 3600, warmedUp: true),
+                gpu: GPUReading(isAvailable: true, name: "Apple M4", coreCount: 10, isUnifiedMemory: true, deviceUtilizationPercent: 22, rendererUtilizationPercent: 20, tilerUtilizationPercent: 18, memoryInUseBytes: 1_000_000_000, memoryAllocatedBytes: 2_000_000_000, recommendedMaxMemoryBytes: 16_000_000_000, recoveryCount: 0),
+                memory: MemoryReading(totalBytes: 16_000_000_000, usedBytes: 8_000_000_000, activeBytes: 4_000_000_000, wiredBytes: 2_000_000_000, compressedBytes: 2_000_000_000, cachedBytes: 4_000_000_000, freeBytes: 4_000_000_000, availableBytes: 8_000_000_000, swapTotalBytes: 0, swapUsedBytes: 0, pressure: .normal),
+                battery: BatteryReading(isPresent: true, percent: 87, isCharging: false, isPluggedIn: false, timeRemainingMinutes: 240, cycleCount: 50, condition: "Normal", healthPercent: 98, temperatureCelsius: 30),
+                volumes: [VolumeHealth(id: "/", name: "Macintosh HD", mountPath: "/", device: "/dev/disk3s1", totalBytes: 500_000_000_000, availableBytes: 200_000_000_000, freeNowBytes: 180_000_000_000, isInternal: true, isRemovable: false, isEjectable: false, isReadOnly: false, filesystem: "apfs", driveID: nil, smartStatus: "Verified", isSystemVolume: true)],
+                network: NetworkReading(interfaces: [], totalReceived: 1_000, totalSent: 1_000, receiveRate: 2_500_000, sendRate: 500_000, primaryInterface: "en0")
+            )
+            try MainActor.assumeIsolated {
+                let title = MenuBarController.statusTitle(for: snap, metrics: [.cpu, .memory, .gpu, .battery])
+                try expect(title.contains("34%"), "CPU missing in title: \(title)")
+                try expect(title.contains("50%"), "RAM missing in title: \(title)")
+                try expect(title.contains("22%"), "GPU missing in title: \(title)")
+                try expect(title.contains("87%"), "Battery missing in title: \(title)")
+                try expect(MenuBarController.statusTitle(for: snap, metrics: []).isEmpty, "empty metrics should produce empty title")
+            }
+            try expect(snap.rootVolume?.purgeableBytes == 20_000_000_000, "APFS purgeable calculation wrong")
+            return "multi-metric menu bar title and APFS purgeable math verified"
+        }
+
+        runner.test("DiskCleanup dev/AI caches, old installers, Large Files filters, Move to External and Space Map work") {
+            let oldDate = Date().addingTimeInterval(-30 * 86_400)
+            let fm = FileManager.default
+            func writeFixture(_ rel: String, size: Int, date: Date = oldDate) throws -> URL {
+                let u = home.appendingPathComponent(rel)
+                try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(repeating: 0x55, count: size).write(to: u)
+                try fm.setAttributes([.modificationDate: date], ofItemAtPath: u.path)
+                return u
+            }
+
+            _ = try writeFixture("Library/Developer/Xcode/DerivedData/Demo-abc/build.o", size: 8_000)
+            _ = try writeFixture(".npm/_cacache/tarball.tgz", size: 4_000)
+            _ = try writeFixture(".ollama/models/blobs/sha256-test", size: 12_000)
+            _ = try writeFixture("Downloads/OldApp-1.0.dmg", size: 9_000, date: oldDate)
+            _ = try writeFixture("Downloads/BrandNew.dmg", size: 9_000, date: Date())
+
+            var skipped: [SkippedItem] = []
+            let dev = DiskCleanupScanner.scanDeveloperCaches(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(dev.contains { $0.category == .developerCache && $0.path.contains("DerivedData") }, "Xcode DerivedData missing")
+            try expect(dev.contains { $0.category == .developerCache && $0.path.contains(".npm") }, "npm cache missing")
+
+            let ai = DiskCleanupScanner.scanAIData(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(ai.contains { $0.category == .aiData && $0.path.contains(".ollama") }, "Ollama models missing")
+
+            let installers = DiskCleanupScanner.scanOldInstallers(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(installers.contains { $0.name == "OldApp-1.0.dmg" }, "old DMG installer missing")
+            try expect(!installers.contains { $0.name == "BrandNew.dmg" }, "fresh DMG should not be flagged")
+
+            let desc = DiskCleanupScanner.describeCache(folderName: "com.apple.Safari")
+            try expect(desc.displayName == "Safari", "friendly cache name failed: \(desc.displayName)")
+
+            // Large Files filtering + Move to External Drive
+            let lfRoot = home.appendingPathComponent("LargeFilesTest", isDirectory: true)
+            let bigVideo = try writeFixture("LargeFilesTest/clip.mp4", size: 60_000, date: oldDate)
+            _ = try writeFixture("LargeFilesTest/archive.zip", size: 50_000, date: Date())
+            let videoReport = DiskCleanupScanner.scanLargeFiles(
+                root: lfRoot,
+                minimumSize: 10_000,
+                ignoreList: [],
+                options: DiskCleanupScanner.LargeFileOptions(includeLibrary: false, fileType: .video, ageFilter: .any, sort: .largest),
+                progress: { _ in },
+                cancelled: { false }
+            )
+            try expect(videoReport.items.count == 1 && videoReport.items[0].name == "clip.mp4", "video filter failed: \(videoReport.items.map(\.name))")
+
+            let externalDest = home.appendingPathComponent("ExternalTarget", isDirectory: true)
+            try fm.createDirectory(at: externalDest, withIntermediateDirectories: true)
+            let moveOutcome = FileSafety.moveToExternalFolder(videoReport.items, destinationFolder: externalDest, extraRoots: [lfRoot], ignoreList: [])
+            try expect(moveOutcome.successCount == 1, "move to external failed: \(moveOutcome.results.first?.message ?? "")")
+            try expect(fm.fileExists(atPath: externalDest.appendingPathComponent("clip.mp4").path), "copied file missing at destination")
+            try expect(!fm.fileExists(atPath: bigVideo.path), "original file was not moved to Trash")
+
+            // Disk Space Map scan + node removal update
+            let mapResult = DiskMapScanner.scan(root: lfRoot, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(mapResult != nil && mapResult!.root.size >= 50_000, "DiskMapScanner size wrong")
+            let pruned = mapResult!.root.removing(path: lfRoot.appendingPathComponent("archive.zip").path)
+            try expect((pruned?.size ?? 0) == 0, "DiskMapNode.removing did not subtract child size")
+            return "Dev/AI caches, old installers, Large Files, Move to External and Space Map verified"
+        }
+
+        runner.test("Uninstaller subfolder discovery, Mach-O arch, Homebrew Cask, plain-name match, App Reset and Sentinel work") {
+            let fm = FileManager.default
+            // Subfolder app with ARM64 thin Mach-O header
+            let subApp = home.appendingPathComponent("Applications/Suite/SubTool.app", isDirectory: true)
+            let subContents = subApp.appendingPathComponent("Contents", isDirectory: true)
+            try fm.createDirectory(at: subContents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+            let subInfo: [String: Any] = [
+                "CFBundleIdentifier": "com.example.subtool",
+                "CFBundleName": "SubTool",
+                "CFBundleShortVersionString": "1.2",
+                "CFBundleExecutable": "SubTool"
+            ]
+            try PropertyListSerialization.data(fromPropertyList: subInfo, format: .xml, options: 0)
+                .write(to: subContents.appendingPathComponent("Info.plist"))
+            // Mach-O 64-bit little-endian header for ARM64: magic=0xFEEDFACF, cputype=0x0100000C
+            let arm64Header = Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01])
+            try arm64Header.write(to: subContents.appendingPathComponent("MacOS/SubTool"))
+            try expect(UninstallerScanner.detectArchitecture(at: subApp) == .appleSilicon, "ARM64 Mach-O detection failed")
+
+            // Universal fat header (0xCAFEBABE, count=2, ARM64 + X86_64)
+            var fat = Data([0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00, 0x00, 0x02])
+            fat.append(contentsOf: [0x01, 0x00, 0x00, 0x0C] + Array(repeating: UInt8(0), count: 16))
+            fat.append(contentsOf: [0x01, 0x00, 0x00, 0x07] + Array(repeating: UInt8(0), count: 16))
+            try expect(UninstallerScanner.parseMachOHeader(fat) == .universal, "Universal Mach-O detection failed")
+
+            // Plain-name support folder for SubTool
+            let plainSupport = home.appendingPathComponent("Library/Application Support/SubTool", isDirectory: true)
+            try fm.createDirectory(at: plainSupport, withIntermediateDirectories: true)
+            try Data("prefs".utf8).write(to: plainSupport.appendingPathComponent("settings.json"))
+
+            // Fake Homebrew Caskroom
+            let caskroom = home.appendingPathComponent("Caskroom", isDirectory: true)
+            try fm.createDirectory(at: caskroom.appendingPathComponent("sub-tool/1.2/SubTool.app"), withIntermediateDirectories: true)
+            let caskMap = UninstallerScanner.homebrewCaskMap(roots: [caskroom])
+            try expect(caskMap["subtool.app"] == "sub-tool", "Homebrew Caskroom mapping failed: \(caskMap)")
+
+            var discSkipped: [SkippedItem] = []
+            let discovered = UninstallerScanner.discoverApps(in: [paths.apps], skipped: &discSkipped, cancelled: { false })
+            try expect(discovered.contains { $0.lastPathComponent == "SubTool.app" }, "subfolder app discovery missed SubTool.app")
+
+            let assoc = UninstallerScanner.associations(for: "com.example.subtool", appName: "SubTool", bundleStem: "SubTool", ignoreList: [])
+            try expect(assoc.contains { $0.path == plainSupport.path && $0.isDeepScanCandidate }, "plain-name association missing or not marked deep candidate")
+
+            // Sentinel TrashWatcher detection
+            let trashedCopy = AppPaths.trash.appendingPathComponent("SubTool.app", isDirectory: true)
+            try? fm.removeItem(at: trashedCopy)
+            try fm.copyItem(at: subApp, to: trashedCopy)
+            let alerts = TrashWatcher.detectNewAppBundles(in: AppPaths.trash, newNames: ["SubTool.app"], ignoreList: [])
+            try expect(alerts.count == 1 && alerts[0].bundleID == "com.example.subtool", "TrashWatcher failed to detect trashed app leftovers")
+            try? fm.removeItem(at: trashedCopy)
+
+            return "subfolder discovery, Mach-O arch, Caskroom map, plain-name match and Sentinel verified"
+        }
+
+        runner.test("App Updater parses Homebrew, Electron, GitHub Releases and honors Skip Version") {
+            let brewJSON = """
+            {"casks":[{"name":"raycast","installed_versions":["1.80.0"],"current_version":"1.85.2"}]}
+            """
+            let brew = UpdaterScanner.parseHomebrewOutdatedJSON(Data(brewJSON.utf8))
+            try expect(brew["raycast"]?.currentVersion == "1.85.2", "Homebrew outdated JSON parse failed")
+
+            let electronYML = """
+            provider: github
+            owner: ExampleOrg
+            repo: CoolApp
+            """
+            let cfg = UpdaterScanner.parseElectronUpdateYML(electronYML)
+            try expect(cfg?.provider == "github" && cfg?.owner == "ExampleOrg" && cfg?.repo == "CoolApp", "Electron app-update.yml parse failed")
+
+            let latestMac = """
+            version: 3.4.1
+            path: CoolApp-3.4.1-arm64.zip
+            releaseDate: '2026-11-10T12:00:00.000Z'
+            """
+            let macMeta = UpdaterScanner.parseElectronLatestMacYML(latestMac)
+            try expect(macMeta?.version == "3.4.1" && macMeta?.path == "CoolApp-3.4.1-arm64.zip", "Electron latest-mac.yml parse failed")
+
+            let ghJSON = """
+            {
+              "tag_name": "v2.5.0",
+              "draft": false,
+              "prerelease": false,
+              "html_url": "https://github.com/ExampleOrg/CoolApp/releases/tag/v2.5.0",
+              "body": "Bug fixes and speed improvements",
+              "published_at": "2026-12-01T10:00:00Z",
+              "assets": [
+                {"name": "CoolApp-win-x64.exe", "browser_download_url": "https://example.test/win.exe", "size": 5000},
+                {"name": "CoolApp-2.5.0-arm64.dmg", "browser_download_url": "https://example.test/arm64.dmg", "size": 12000}
+              ]
+            }
+            """
+            let gh = UpdaterScanner.parseGitHubReleaseJSON(Data(ghJSON.utf8))
+            try expect(gh?.version == "2.5.0", "GitHub version parse failed")
+            try expect(gh?.downloadURL?.absoluteString == "https://example.test/arm64.dmg", "GitHub arm64 DMG preference failed")
+
+            // Skip Version on UpdaterModel
+            try MainActor.assumeIsolated {
+                let settings = AppSettings(memoryDefaults: [:])
+                let ignore = IgnoreListStore(fileURL: home.appendingPathComponent("updater-ignore.json"))
+                let history = HistoryStore(fileURL: home.appendingPathComponent("updater-history.json"))
+                let model = UpdaterModel(settings: settings, ignoreList: ignore, history: history)
+                let rec = AppUpdateRecord(
+                    bundleURL: home.appendingPathComponent("Applications/Cool.app"),
+                    appName: "Cool",
+                    bundleID: "com.example.cool",
+                    currentVersion: "2.0.0",
+                    currentBuild: "200",
+                    latestVersion: "2.5.0",
+                    latestBuild: nil,
+                    status: .available,
+                    source: .github
+                )
+                model.records = [rec]
+                try expect(model.availableRecords.count == 1, "record should be available initially")
+                model.skipVersion(rec)
+                try expect(model.availableRecords.isEmpty && model.skippedVersionRecords.count == 1, "skipVersion did not hide record")
+                model.unskipVersion(rec)
+                try expect(model.availableRecords.count == 1 && model.skippedVersionRecords.isEmpty, "unskipVersion did not restore record")
+            }
+            return "Homebrew, Electron, GitHub parsers and Skip Version verified"
+        }
+
+        runner.test("Privacy/Extensions cover Brave, Arc and Zen, plus TCC categories and Security depth checks") {
+            let fm = FileManager.default
+            // Brave Chromium profile & extension
+            let braveExt = home.appendingPathComponent("Library/Application Support/BraveSoftware/Brave-Browser/Default/Extensions/bbbbbbbbbbbbbbbb/1.0.0", isDirectory: true)
+            try fm.createDirectory(at: braveExt, withIntermediateDirectories: true)
+            try Data("{\"name\":\"Brave Shield Helper\",\"version\":\"1.0.0\",\"manifest_version\":3}".utf8)
+                .write(to: braveExt.appendingPathComponent("manifest.json"))
+            try Data("cache".utf8).write(to: home.appendingPathComponent("Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies"))
+
+            // Zen Gecko profile & extension
+            let zenProfile = home.appendingPathComponent("Library/Application Support/zen/Profiles/abc.default", isDirectory: true)
+            try fm.createDirectory(at: zenProfile, withIntermediateDirectories: true)
+            try Data("{\"addons\":[{\"id\":\"zen-ext@test\",\"type\":\"extension\",\"name\":\"Zen Tabs\",\"version\":\"1.1\",\"active\":true}]}".utf8)
+                .write(to: zenProfile.appendingPathComponent("extensions.json"))
+            try Data("cookies".utf8).write(to: zenProfile.appendingPathComponent("cookies.sqlite"))
+
+            let privResult = PrivacyScanner.scan(ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(privResult.profiles.contains { $0.browser == .brave }, "Brave browser profile missed")
+            try expect(privResult.profiles.contains { $0.browser == .zen }, "Zen Browser profile missed")
+            try expect(privResult.tccCategories.count == 8, "expected 8 TCC permission categories")
+
+            let extResult = ExtensionsScanner.scan(progress: { _ in }, cancelled: { false })
+            try expect(extResult.records.contains { $0.host == "Brave Browser" && $0.name == "Brave Shield Helper" }, "Brave extension missed")
+            try expect(extResult.records.contains { $0.host == "Zen Browser" && $0.name == "Zen Tabs" }, "Zen Browser extension missed")
+
+            // Security checks: Screen Lock, Lockdown Mode, codesign status, LaunchAgent persistence diff
+            try expect(SecurityReader.parseScreenLock(askForPassword: 0, delaySeconds: 0).status == .attention, "Screen Lock off should need attention")
+            try expect(SecurityReader.parseScreenLock(askForPassword: 1, delaySeconds: 600).status == .attention, "Long lock delay should need attention")
+            try expect(SecurityReader.parseScreenLock(askForPassword: 1, delaySeconds: 0).status == .good, "Immediate lock should be good")
+            try expect(SecurityReader.parseScreenLock(askForPassword: nil, delaySeconds: nil).status == .info, "Managed lock should be info")
+            try expect(SecurityReader.lockdownModeCheck(enabled: true).status == .good, "Lockdown Mode on should be good")
+            try expect(SecurityReader.parseCodesignStatus(output: "code object is not signed at all", exitStatus: 1) == .unsigned, "unsigned codesign parse failed")
+            try expect(SecurityReader.parseCodesignStatus(output: "Signature=adhoc\n", exitStatus: 0) == .adHoc, "ad-hoc codesign parse failed")
+            try expect(SecurityReader.parseCodesignStatus(output: "Authority=Developer ID Application: Test\n", exitStatus: 0) == .signed(authority: "Developer ID Application: Test"), "Developer ID codesign parse failed")
+            let added = SecurityReader.diffLaunchAgents(currentLabels: ["com.a", "com.b.new"], knownLabels: Set(["com.a"]))
+            try expect(added == ["com.b.new"], "LaunchAgent persistence diff failed: \(added)")
+
+            // String Catalog (.xcstrings -> nl.lproj/Localizable.strings) verification
+            let priorLang = L10n.languageCode
+            defer { L10n.languageCode = priorLang }
+            L10n.languageCode = "nl"
+            try expect(L10n.dutch.count >= 2000, "expected >= 2000 strings from String Catalog, got \(L10n.dutch.count)")
+            try expect(L("Space Map") == "Ruimtekaart", "Space Map Dutch lookup failed: \(L("Space Map"))")
+            try expect(L("Developer caches") == "Ontwikkelaarscaches", "Developer caches Dutch lookup failed")
+            try expect(L("Skip This Version") == "Sla deze versie over", "Skip This Version Dutch lookup failed")
+
+            return "Brave/Zen Privacy+Extensions, TCC, Security depth and String Catalog verified"
+        }
     }
 
     private static func awaitSelfUpdaterStage(feed: UpdateFeed, bundleID: String) throws -> StagedUpdate {

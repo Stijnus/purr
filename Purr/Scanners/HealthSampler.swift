@@ -306,6 +306,69 @@ actor HealthSampler {
         }
         previousProcessCPU = nextCPU
         previousProcessTime = now
+        let userPIDs = Set(readings.map(\.pid))
+        let systemProcesses = Self.readSystemProcesses(excludingUID: myUID, excludingPIDs: userPIDs)
+        readings.append(contentsOf: systemProcesses)
+        return readings
+    }
+
+    /// Reads CPU and resident memory for non-owned system processes (such as
+    /// `mds_stores`, `backupd`, `WindowServer`, and `kernel_task`) via `ps`.
+    /// These processes are always read-only (`canManage = false`) so Purr never
+    /// attempts to manage them, while still attributing real CPU/memory usage
+    /// and Spotlight/Time Machine activity accurately.
+    nonisolated static func readSystemProcesses(excludingUID: uid_t, excludingPIDs: Set<pid_t>) -> [ProcessReading] {
+        let result = Shell.run(FsTool.psPath, ["-axo", "pid=,uid=,pcpu=,rss=,comm="], timeout: 3)
+        guard result.succeeded else { return [] }
+        return parsePSOutput(result.stdout, excludingUID: excludingUID, excludingPIDs: excludingPIDs)
+    }
+
+    nonisolated static func parsePSOutput(_ output: String, excludingUID: uid_t, excludingPIDs: Set<pid_t> = []) -> [ProcessReading] {
+        let maxCPU = Double(max(1, ProcessInfo.processInfo.activeProcessorCount)) * 100
+        var readings: [ProcessReading] = []
+        for rawLine in output.components(separatedBy: .newlines) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let parts = trimmed.split(maxSplits: 4, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count == 5,
+                  let pid = pid_t(parts[0]),
+                  let uidVal = UInt32(parts[1]),
+                  pid > 0,
+                  uid_t(uidVal) != excludingUID,
+                  !excludingPIDs.contains(pid) else { continue }
+            let cpuStr = String(parts[2]).replacingOccurrences(of: ",", with: ".")
+            let cpu = min(maxCPU, max(0, Double(cpuStr) ?? 0))
+            let rssKB = UInt64(parts[3]) ?? 0
+            let rawComm = String(parts[4]).trimmingCharacters(in: .whitespaces)
+            guard !rawComm.isEmpty else { continue }
+            let baseName = (rawComm as NSString).lastPathComponent
+            let memoryBytes = rssKB &* 1024
+            // Skip completely idle zero-footprint system daemons to keep snapshots concise.
+            if cpu < 0.1 && memoryBytes < 2_000_000 { continue }
+            let userLabel: String
+            if uidVal == 0 {
+                userLabel = "root"
+            } else if let pw = getpwuid(uid_t(uidVal)), let name = pw.pointee.pw_name {
+                userLabel = String(cString: name)
+            } else {
+                userLabel = "uid \(uidVal)"
+            }
+            readings.append(ProcessReading(
+                pid: pid,
+                name: baseName,
+                kernelName: baseName,
+                path: rawComm.hasPrefix("/") ? rawComm : nil,
+                isApplication: false,
+                cpuPercent: cpu,
+                memoryBytes: memoryBytes,
+                status: L("Running"),
+                user: userLabel,
+                startedAt: nil,
+                canManage: false,
+                isOwnProcess: false,
+                parentPID: 0
+            ))
+        }
         return readings
     }
 
@@ -357,7 +420,8 @@ actor HealthSampler {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
             let total = Int64(values.volumeTotalCapacity ?? 0)
             guard total > 0 else { continue }
-            let available = Int64(values.volumeAvailableCapacityForImportantUsage ?? Int64(values.volumeAvailableCapacity ?? 0))
+            let freeNow = Int64(values.volumeAvailableCapacity ?? 0)
+            let available = Int64(values.volumeAvailableCapacityForImportantUsage ?? freeNow)
             let mountPath = url.path
             let device = Self.mountDevice(mountPath) ?? ""
             let wholeDisk = Self.wholeDisk(for: device, cache: &diskInfoCache, notes: &notes)
@@ -377,6 +441,7 @@ actor HealthSampler {
                 device: device,
                 totalBytes: total,
                 availableBytes: available,
+                freeNowBytes: freeNow > 0 ? freeNow : nil,
                 isInternal: isInternal,
                 isRemovable: isRemovable,
                 isEjectable: isEjectable,

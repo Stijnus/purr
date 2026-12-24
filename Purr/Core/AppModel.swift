@@ -68,6 +68,7 @@ final class AppModel: ObservableObject {
     let permanentDelete: PermanentDeleteModel
     let health: HealthModel
     let menuBar: MenuBarController
+    let trashWatcher = TrashWatcher()
 
     static weak var current: AppModel?
     var openMainWindowHandler: (() -> Void)?
@@ -83,6 +84,7 @@ final class AppModel: ObservableObject {
     @Published var globalPhase = ""
     @Published var lastGlobalScan: Date?
     @Published var drivePrompt: VolumeInfo?
+    @Published var trashedAppPrompt: TrashedAppAlert?
     @Published var toast: ToastMessage?
     @Published var updateState: UpdateUIState = .idle
     @Published var isUpdateBannerDismissed = false
@@ -138,6 +140,7 @@ final class AppModel: ObservableObject {
                     self?.loginItemStatus = LoginItemManager.statusText
                     self?.menuBar.sync()
                     self?.health.applySettings()
+                    self?.syncTrashWatcher()
                 }
             }
             .store(in: &cancellables)
@@ -249,6 +252,7 @@ final class AppModel: ObservableObject {
 
         menuBar.attach(app: self)
         if settings.healthMonitoring { health.startMonitoring() }
+        syncTrashWatcher()
         startTrashRefreshLoop()
         refreshLoginItemStatus()
         if settings.autoCheckUpdates {
@@ -265,7 +269,33 @@ final class AppModel: ObservableObject {
     deinit {
         if let mountObserver { NSWorkspace.shared.notificationCenter.removeObserver(mountObserver) }
         if let unmountObserver { NSWorkspace.shared.notificationCenter.removeObserver(unmountObserver) }
+        trashWatcher.stop()
         trashTask?.cancel()
+    }
+
+    func syncTrashWatcher() {
+        guard settings.trashWatcherEnabled, ProcessInfo.processInfo.environment["PURR_HOME"] == nil else {
+            trashWatcher.stop()
+            return
+        }
+        let ignoreStore = ignoreList
+        trashWatcher.start(
+            trashURL: AppPaths.trash,
+            ignoreListProvider: { ignoreStore.pathsSnapshot },
+            onDetect: { [weak self] alert in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.trashedAppPrompt = alert
+                    if self.settings.notificationsEnabled {
+                        NotificationService.shared.notifyTrashedAppLeftovers(
+                            appName: alert.appName,
+                            count: alert.associations.count,
+                            bytes: alert.totalBytes
+                        )
+                    }
+                }
+            }
+        )
     }
 
     // MARK: Navigation
@@ -400,7 +430,6 @@ final class AppModel: ObservableObject {
         globalProgress = 0
         globalPhase = L("Getting things ready…")
         disk.switchToCleanup()
-        optimize.startScan()
         maintenance.startScan()
         uninstaller.startScan()
         let includeUpdater = settings.appUpdatesInGlobalScan
@@ -413,16 +442,38 @@ final class AppModel: ObservableObject {
         Task { await health.refreshNow() }
         globalTask?.cancel()
         globalTask = Task {
-            while isAnyModuleScanning {
+            var startedOptimize = false
+            while isAnyModuleScanning || !startedOptimize {
                 if Task.isCancelled { break }
+                // Wait for disk, maintenance and user LaunchAgents before starting
+                // Optimize so it reuses their already-scanned results instead of
+                // traversing caches, logs and LaunchAgents twice.
+                if !startedOptimize && !disk.isScanning && !maintenance.isScanning && (!loginItems.isScanning || !loginItems.manageable.isEmpty) {
+                    startedOptimize = true
+                    let reuse = OptimizeScanReuse(
+                        diskReport: disk.mode == .cleanup ? disk.report : nil,
+                        invalidAgents: maintenance.invalidAgents,
+                        userLaunchAgents: loginItems.manageable
+                    )
+                    optimize.startScan(reusing: reuse)
+                }
                 let phases = [disk.isScanning ? disk.phase : "", optimize.isScanning ? optimize.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : "", security.isReading ? security.phase : ""].filter { !$0.isEmpty }
-                var values: [Double] = [disk.isScanning ? disk.progress : 1, optimize.isScanning ? optimize.progress : 1, maintenance.isScanning ? maintenance.progress : 1, uninstaller.isScanning ? uninstaller.progress : 1, privacy.isScanning ? privacy.progress : 1, extensions.isScanning ? extensions.progress : 1, loginItems.isScanning ? loginItems.progress : 1, security.isReading ? security.progress : 1]
+                var values: [Double] = [
+                    disk.isScanning ? disk.progress : 1,
+                    startedOptimize ? (optimize.isScanning ? optimize.progress : 1) : 0,
+                    maintenance.isScanning ? maintenance.progress : 1,
+                    uninstaller.isScanning ? uninstaller.progress : 1,
+                    privacy.isScanning ? privacy.progress : 1,
+                    extensions.isScanning ? extensions.progress : 1,
+                    loginItems.isScanning ? loginItems.progress : 1,
+                    security.isReading ? security.progress : 1
+                ]
                 if includeUpdater || updater.isScanning {
                     values.append(updater.isScanning ? updater.progress : 1)
                 }
                 globalProgress = values.reduce(0, +) / Double(max(1, values.count))
                 if let current = phases.first { globalPhase = current }
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(nanoseconds: 250_000_000)
             }
             // cancelGlobalScan already reset the state; don't report completion.
             if Task.isCancelled { return }

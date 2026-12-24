@@ -1,11 +1,13 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct UninstallerView: View {
     @ObservedObject var model: UninstallerModel
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
     @State private var detailItem: ScanItem?
+    @State private var isDropTargeted = false
 
     private var visibleApps: [AppRecord] {
         model.apps(matching: app.searchText)
@@ -16,7 +18,7 @@ struct UninstallerView: View {
             ModuleHeader(
                 module: .uninstaller,
                 title: L("Uninstaller"),
-                message: L("Purr lists apps and matches support files by exact bundle identifier. Shared containers and ambiguous matches are never removed.")
+                message: L("Purr lists apps (including subfolders), shows total size, architecture and install source, and lets you remove or reset an app safely. Drag any .app here to inspect it.")
             ) {
                 Button {
                     model.startScan()
@@ -54,7 +56,7 @@ struct UninstallerView: View {
                 EmptyStateView(
                     icon: "trash.square",
                     title: L("List installed apps"),
-                    message: L("Purr reads /Applications, your Applications folder and any folder you add. Nothing is selected by default."),
+                    message: L("Purr reads /Applications, your Applications folder, subfolders and any folder you add. Nothing is selected by default."),
                     actionTitle: L("Scan installed apps"),
                     action: { model.startScan() }
                 )
@@ -79,12 +81,10 @@ struct UninstallerView: View {
                     .contentColumn()
                     .padding(.bottom, 8)
                 }
-                if !model.notes.isEmpty {
-                    bannerForNotes
-                        .padding(.horizontal, Layout.horizontalPadding)
-                        .contentColumn()
-                        .padding(.bottom, 6)
-                }
+                filterSortBar
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 6)
                 if model.isScanning && model.apps.isEmpty {
                     VStack(spacing: 10) {
                         ProgressView().controlSize(.large)
@@ -100,6 +100,29 @@ struct UninstallerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Palette.accent, style: StrokeStyle(lineWidth: 2.5, dash: [8, 5]))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.accent.opacity(0.08)))
+                    .overlay {
+                        VStack(spacing: 8) {
+                            Image(systemName: "arrow.down.app.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(Palette.accent)
+                            Text(L("Drop an app to review its files or reset it"))
+                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        }
+                        .padding(20)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .padding(16)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            handleDrop(providers)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !model.apps.isEmpty {
                 SelectionBar(
@@ -122,7 +145,7 @@ struct UninstallerView: View {
         .sheet(item: $model.confirmation) { request in
             ConfirmationSheet(request: request) {
                 switch request.action {
-                case .removeApps:
+                case .removeApps, .resetApps:
                     model.performConfirmed(request)
                 case .moveSelectedToTrash:
                     model.performLeftoverRemoval(request)
@@ -147,16 +170,42 @@ struct UninstallerView: View {
         }
     }
 
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        let valid = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !valid.isEmpty else { return false }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for provider in valid {
+            group.enter()
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                defer { group.leave() }
+                if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    lock.lock(); urls.append(url); lock.unlock()
+                } else if let url = item as? URL {
+                    lock.lock(); urls.append(url); lock.unlock()
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            model.inspectDroppedApps(urls)
+        }
+        return true
+    }
+
     private var stats: some View {
         let selectableIDs = Set(model.selectableApps(in: visibleApps).map(\.id))
         let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedAppIDs)
         let scannedRoots = UninstallerScanner.roots(extraFolders: model.appFolders)
+        let totalFootprint = model.apps.reduce(Int64(0)) { $0 + $1.totalSize }
         return SummaryCard(
             label: L("Apps"),
             value: "\(model.apps.count)",
-            caption: "\(model.availableApps.count) " + L("can be removed"),
+            caption: "\(Fmt.bytes(totalFootprint)) · \(model.availableApps.count) " + L("can be removed"),
             facts: [
                 SummaryFact(icon: "person.crop.circle.badge.exclamationmark", label: L("Running apps"), value: "\(model.runningApps.count)", tint: Palette.amber, help: L("Quit before removing")),
+                SummaryFact(icon: "cpu", label: L("Intel / Rosetta"), value: "\(model.intelAppsCount)", tint: Palette.coral, help: L("Intel-only apps running under Rosetta")),
+                SummaryFact(icon: "shippingbox", label: L("Homebrew"), value: "\(model.homebrewAppsCount)", tint: Palette.blue, help: L("Installed via Homebrew Cask")),
                 SummaryFact(icon: "folder", label: L("Scanned folders"), value: "\(scannedRoots.count)", tint: Palette.violet, help: scannedRoots.map { PathDisplay.short($0.path) }.joined(separator: ", "))
             ]
         ) {
@@ -175,12 +224,49 @@ struct UninstallerView: View {
         }
     }
 
-    private var bannerForNotes: some View {
-        InfoNote(
-            icon: "shield.lefthalf.filled",
-            title: L("Exact identifier match"),
-            message: L("Shared containers may contain data from several apps, so Purr leaves them alone.")
-        )
+    private var filterSortBar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(UninstallerModel.FilterOption.allCases) { option in
+                        let active = model.filter == option
+                        Button {
+                            model.filter = option
+                        } label: {
+                            Text(option.title)
+                                .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule().fill(active ? Palette.accent.opacity(0.16) : Color.primary.opacity(0.05))
+                                )
+                                .foregroundStyle(active ? Palette.link(scheme) : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Spacer(minLength: 6)
+            Menu {
+                ForEach(UninstallerModel.SortOption.allCases) { option in
+                    Button {
+                        model.sort = option
+                    } label: {
+                        if model.sort == option {
+                            Label(option.title, systemImage: "checkmark")
+                        } else {
+                            Text(option.title)
+                        }
+                    }
+                }
+            } label: {
+                Label(L("Sort: %@", model.sort.title), systemImage: "arrow.up.arrow.down")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
+        }
     }
 
     private var appList: some View {
@@ -193,6 +279,8 @@ struct UninstallerView: View {
                     onToggle: { model.toggle(appRecord) },
                     onQuit: { model.quitApp(appRecord) },
                     onVendor: { model.openVendorUninstaller(appRecord) },
+                    onReset: { model.requestReset(for: appRecord) },
+                    onCopyBrew: { model.copyHomebrewUninstall(appRecord) },
                     onInfo: {
                         if let item = model.appItem(appRecord) { detailItem = item }
                     }
@@ -206,9 +294,9 @@ struct UninstallerView: View {
         .scrollContentBackground(.hidden)
         .overlay {
             if visibleApps.isEmpty && !model.isScanning {
-                let isSearching = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                if isSearching {
-                    EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different search."))
+                let isFiltered = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.filter != .all
+                if isFiltered {
+                    EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different search or filter."))
                 } else {
                     EmptyStateView(
                         icon: "app.dashed",
@@ -242,6 +330,8 @@ struct AppRow: View {
     var onToggle: () -> Void
     var onQuit: () -> Void
     var onVendor: () -> Void
+    var onReset: () -> Void
+    var onCopyBrew: () -> Void
     var onInfo: () -> Void
     @State private var hovering = false
     @Environment(\.colorScheme) private var scheme
@@ -254,16 +344,25 @@ struct AppRow: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: record.bundleURL.path))
                 .resizable().frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text(record.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                     if record.isSystem { Pill(text: L("Protected"), icon: "lock.fill", tint: .secondary) }
                     if record.isRunning { Pill(text: L("Running"), tint: Palette.amber) }
+                    if record.architecture == .intel { Pill(text: L("Intel"), tint: Palette.coral) }
+                    if record.installSource == .homebrew { Pill(text: L("Homebrew"), tint: Palette.blue) }
+                    if record.installSource == .appStore { Pill(text: L("App Store"), tint: Palette.violet) }
                     if record.accessError != nil { Pill(text: L("Permission denied"), tint: Palette.coral) }
                     if record.vendorUninstaller != nil { Pill(text: L("Vendor uninstaller"), tint: Palette.violet) }
                 }
-                Text("\(record.bundleID) · \(L("Version")) \(record.version)")
+                Text("\(record.bundleID) · \(L("Version")) \(record.version)" + (record.architecture == .unknown ? "" : " · \(record.architecture.shortTitle)"))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
-                Text(record.source).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(record.source).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                    if let used = record.lastUsedDate {
+                        Text("·").font(.system(size: 10)).foregroundStyle(.tertiary)
+                        Text(L("Last used %@", Fmt.relativeDay(used))).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                }
             }
             Spacer(minLength: 8)
             HStack(spacing: 4) {
@@ -278,12 +377,20 @@ struct AppRow: View {
                 Text(Fmt.associatedFiles(record.associations.count))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Palette.link(scheme))
-                    .frame(minWidth: 108, alignment: .trailing)
+                    .frame(minWidth: 100, alignment: .trailing)
             }
-            Text(Fmt.bytes(record.size))
-                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 72, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(Fmt.bytes(record.totalSize))
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if record.associationsSize > 0 {
+                    Text(L("+%@ data", Fmt.bytes(record.associationsSize)))
+                        .font(.system(size: 9).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .frame(width: 78, alignment: .trailing)
+            .help(L("App bundle: %@ · Associated files: %@", Fmt.bytes(record.size), Fmt.bytes(record.associationsSize)))
             if record.fingerprint != nil {
                 ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
                     .opacity(hovering ? 1 : 0.55)
@@ -299,6 +406,18 @@ struct AppRow: View {
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .contextMenu {
+            if selectable && !record.associations.isEmpty {
+                Button(L("Reset App…"), action: onReset)
+            }
+            if record.homebrewCaskToken != nil {
+                Button(L("Copy Homebrew uninstall command"), action: onCopyBrew)
+            }
+            Button(L("Reveal in Finder")) { FileSafety.revealInFinder(record.bundleURL) }
+            if record.fingerprint != nil {
+                Button(L("Show Details"), action: onInfo)
+            }
+        }
     }
 }
 
@@ -314,7 +433,7 @@ struct UninstallerReviewSheet: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("Apps and associated files")).font(.system(size: 20, weight: .bold, design: .rounded))
-                    Text(L("Select the app and the associated items you want to remove.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text(L("Remove the app and selected support files, or choose Reset App to clear only support files while keeping the app installed.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(L("Close"), action: onClose).buttonStyle(.bordered).controlSize(.regular)
@@ -352,6 +471,16 @@ struct UninstallerReviewSheet: View {
                 Spacer()
                 Text((model.reviewAppIDs.count == 1 ? L("1 app") : L("%d apps", model.reviewAppIDs.count)) + " · " + Fmt.associatedFiles(model.reviewAssociationIDs.count))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                if !model.selectedReviewAssociations.isEmpty {
+                    Button(L("Reset App…")) {
+                        onClose()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            model.requestResetFromReview()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .help(L("Move only the selected support files to the Trash and keep the app bundle installed."))
+                }
                 Button(L("Remove…")) {
                     onClose()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
@@ -365,7 +494,7 @@ struct UninstallerReviewSheet: View {
             .padding(16)
         }
         .background(Palette.background(scheme))
-        .frame(width: 760, height: 620)
+        .frame(width: 780, height: 640)
         .sheet(item: $detailItem) { item in ItemDetailView(item: item) }
     }
 
@@ -383,11 +512,17 @@ struct UninstallerReviewSheet: View {
                         Text(appRecord.name).font(.system(size: 14, weight: .bold, design: .rounded))
                         if appRecord.isRunning { Pill(text: L("Running"), tint: Palette.amber) }
                         if appRecord.isSystem { Pill(text: L("Protected"), icon: "lock.fill", tint: .secondary) }
+                        if appRecord.installSource == .homebrew { Pill(text: L("Homebrew"), tint: Palette.blue) }
                     }
                     Text("\(appRecord.bundleID) · \(L("Version")) \(appRecord.version) · \(Fmt.bytes(appRecord.size))")
                         .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if appRecord.homebrewCaskToken != nil {
+                    Button(L("Copy brew uninstall")) { model.copyHomebrewUninstall(appRecord) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
                 if appRecord.isRunning {
                     Button(L("Quit App")) { model.quitApp(appRecord) }
                         .buttonStyle(.bordered)
@@ -398,6 +533,14 @@ struct UninstallerReviewSheet: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
+            }
+            if let token = appRecord.homebrewCaskToken {
+                BannerView(
+                    icon: "shippingbox.fill",
+                    title: L("Installed via Homebrew Cask (%@)", token),
+                    message: L("Trashing the app leaves Homebrew's Caskroom metadata behind. Run `brew uninstall --cask %@` or remove it here and prune with Homebrew.", token),
+                    tint: Palette.blue
+                )
             }
             if let error = appRecord.accessError {
                 BannerView(icon: "lock.fill", title: L("Permission denied"), message: error, tint: Palette.coral)
@@ -427,6 +570,7 @@ struct UninstallerReviewSheet: View {
                                 HStack(spacing: 5) {
                                     Text(item.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                                     if item.isAppData { Pill(text: L("App data"), tint: Palette.coral) }
+                                    if item.isDeepScanCandidate { Pill(text: L("Name match"), tint: Palette.amber) }
                                 }
                                 Text(item.displayPath).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
@@ -448,8 +592,8 @@ struct UninstallerReviewSheet: View {
                         }
                     }
                 }
-                if associations.contains(where: { $0.isAppData }) {
-                    Text(L("This item contains app data. Review it carefully."))
+                if associations.contains(where: { $0.isAppData || $0.isDeepScanCandidate }) {
+                    Text(L("App data and plain-name matches start unchecked. Review them carefully before removing."))
                         .font(.system(size: 10)).foregroundStyle(Palette.coral)
                 }
             }

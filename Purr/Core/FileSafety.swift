@@ -35,10 +35,12 @@ struct VolumeInfo: Identifiable, Hashable, Sendable {
     var name: String
     var total: Int64
     var available: Int64
+    var freeNow: Int64 = 0
     var isExternal: Bool
     var isRemovable: Bool
 
     var used: Int64 { max(0, total - available) }
+    var purgeable: Int64 { freeNow > 0 ? max(0, available - freeNow) : 0 }
     var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
 }
 
@@ -138,7 +140,8 @@ enum FileSafety {
         return urls.compactMap { url -> VolumeInfo? in
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
             let total = Int64(values.volumeTotalCapacity ?? 0)
-            let available = Int64(values.volumeAvailableCapacityForImportantUsage ?? Int64(values.volumeAvailableCapacity ?? 0))
+            let freeNow = Int64(values.volumeAvailableCapacity ?? 0)
+            let available = Int64(values.volumeAvailableCapacityForImportantUsage ?? freeNow)
             guard total > 0 else { return nil }
             let isInternal = values.volumeIsInternal ?? true
             return VolumeInfo(
@@ -146,6 +149,7 @@ enum FileSafety {
                 name: values.volumeName ?? url.lastPathComponent,
                 total: total,
                 available: available,
+                freeNow: freeNow,
                 isExternal: !isInternal,
                 isRemovable: values.volumeIsRemovable ?? false || (values.volumeIsEjectable ?? false)
             )
@@ -185,7 +189,24 @@ enum FileSafety {
         case .none:
             return []
         case .diskCleanup:
-            roots += [AppPaths.caches, AppPaths.logs, AppPaths.crashReporter, AppPaths.temporaryItems, AppPaths.tmpDirectory]
+            roots += [
+                AppPaths.caches, AppPaths.logs, AppPaths.crashReporter, AppPaths.temporaryItems, AppPaths.tmpDirectory,
+                AppPaths.library.appendingPathComponent("Developer", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".npm", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".pnpm-store", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".yarn", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".cargo", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".gradle", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".m2", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".cache", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".cocoapods", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".ollama", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".lmstudio", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".claude", isDirectory: true),
+                AppPaths.home.appendingPathComponent(".codex", isDirectory: true),
+                AppPaths.home.appendingPathComponent("Downloads", isDirectory: true),
+                AppPaths.home.appendingPathComponent("Desktop", isDirectory: true)
+            ]
         case .trash:
             roots += [AppPaths.trash]
         case .maintenance:
@@ -247,18 +268,21 @@ enum FileSafety {
         let ownSupport = canonicalPath(AppPaths.appSupport.path)
         if isInsideCaseInsensitive(path, root: ownSupport) || isInsideCaseInsensitive(ownSupport, root: path) { return false }
         if path.lowercased() == home.lowercased() { return false }
+        // Never allow removing top-level standard home directories themselves in
+        // either Disk Cleanup or Permanent Delete (items inside remain eligible).
+        if scope == .permanentDelete || scope == .diskCleanup {
+            let lower = path.lowercased()
+            let protectedHomeFolders = ["Library", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Applications"]
+            for folder in protectedHomeFolders where lower == (home + "/" + folder).lowercased() {
+                return false
+            }
+        }
         if scope == .permanentDelete {
             // Applications may be removed through the Uninstaller, never through the shredder.
             if isInsideCaseInsensitive(path, root: "/Applications") || isInsideCaseInsensitive(path, root: canonicalPath(AppPaths.applications.path)) { return false }
             let lower = path.lowercased()
             if lower == "/users" || lower == "/volumes" || lower == "/users/shared" { return false }
             if lower.hasPrefix("/volumes/") && path.split(separator: "/").count <= 2 { return false }
-            // Never permanently delete top-level standard home directories themselves
-            // (files and subfolders inside them remain individually deletable).
-            let protectedHomeFolders = ["Library", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Applications"]
-            for folder in protectedHomeFolders where lower == (home + "/" + folder).lowercased() {
-                return false
-            }
         }
         return true
     }
@@ -448,6 +472,94 @@ enum FileSafety {
             message: removedCount == 1 ? L("1 item was removed from this Mac.") : L("%d items were removed from this Mac.", removedCount),
             results: results,
             bytes: results.filter { $0.success }.reduce(0) { $0 + $1.bytes },
+            freeSpaceBefore: before,
+            freeSpaceAfter: after
+        )
+    }
+
+    /// Safely copies each validated file to an external folder, verifies its
+    /// size on the destination volume, and then moves the original to the Trash
+    /// so nothing is ever lost mid-transfer.
+    static func moveToExternalFolder(
+        _ items: [ScanItem],
+        destinationFolder: URL,
+        extraRoots: [URL] = [],
+        ignoreList: [String] = [],
+        progress: ((Int, Int) -> Void)? = nil
+    ) -> OperationOutcome {
+        let fm = FileManager.default
+        let before = freeSpace(at: URL(fileURLWithPath: "/"))
+        var results: [ItemResult] = []
+        guard fm.fileExists(atPath: destinationFolder.path),
+              isDirectory(destinationFolder),
+              fm.isWritableFile(atPath: destinationFolder.path) else {
+            return OperationOutcome(
+                title: L("Move to external drive failed"),
+                message: L("The destination folder is not available."),
+                results: [],
+                bytes: 0
+            )
+        }
+        let destCanonical = canonicalPath(destinationFolder.path)
+        for (index, item) in items.enumerated() {
+            progress?(index, items.count)
+            let scope: ActionScope = item.scope == .none ? .diskCleanup : item.scope
+            if let error = validate(item, scope: scope, extraRoots: extraRoots, ignoreList: ignoreList) {
+                results.append(ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: error.localizedDescription, bytes: 0))
+                continue
+            }
+            let itemCanonical = canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+            let itemParentCanonical = canonicalPath(item.url.deletingLastPathComponent().path)
+            if isInsideCaseInsensitive(destCanonical, root: itemCanonical) || destCanonical.lowercased() == itemParentCanonical.lowercased() {
+                results.append(ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: L("The destination folder is not available."), bytes: 0))
+                continue
+            }
+            var target = destinationFolder.appendingPathComponent(item.url.lastPathComponent)
+            if fm.fileExists(atPath: target.path) {
+                let stem = item.url.deletingPathExtension().lastPathComponent
+                let ext = item.url.pathExtension
+                let suffix = String(UUID().uuidString.prefix(6))
+                let uniqueName = ext.isEmpty ? "\(stem)-\(suffix)" : "\(stem)-\(suffix).\(ext)"
+                target = destinationFolder.appendingPathComponent(uniqueName)
+            }
+            do {
+                try fm.copyItem(at: item.url, to: target)
+                let copiedInfo = lstatInfo(target)
+                let verified: Bool
+                if !copiedInfo.exists {
+                    verified = false
+                } else if item.fingerprint.isDirectory {
+                    verified = copiedInfo.isDirectory && directorySize(target, deadline: 15).size >= item.fingerprint.size
+                } else {
+                    verified = copiedInfo.size == item.fingerprint.size
+                }
+                guard verified else {
+                    try? fm.removeItem(at: target)
+                    results.append(ItemResult(path: item.path, name: item.name, category: item.category, success: false, message: L("Copy verification failed; original was kept."), bytes: 0))
+                    continue
+                }
+                if ProcessInfo.processInfo.environment["PURR_TRASH_DIR"] != nil {
+                    try? fm.createDirectory(at: AppPaths.trash, withIntermediateDirectories: true)
+                    let trashDest = AppPaths.trash.appendingPathComponent("\(UUID().uuidString)-\(item.url.lastPathComponent)")
+                    try fm.moveItem(at: item.url, to: trashDest)
+                } else {
+                    var resulting: NSURL?
+                    try fm.trashItem(at: item.url, resultingItemURL: &resulting)
+                }
+                results.append(ItemResult(path: item.path, name: item.name, category: item.category, success: true, message: PathDisplay.short(target.path), bytes: item.size))
+            } catch {
+                results.append(ItemResult(path: item.path, name: item.name, category: item.category, success: false, message: (error as NSError).localizedDescription, bytes: 0))
+            }
+        }
+        let after = freeSpace(at: URL(fileURLWithPath: "/"))
+        let movedCount = results.filter(\.success).count
+        return OperationOutcome(
+            title: L("Moved to external drive"),
+            message: movedCount == 1
+                ? L("1 item was copied to %@ and the original moved to the Trash.", destinationFolder.lastPathComponent)
+                : L("%d items were copied to %@ and the originals moved to the Trash.", movedCount, destinationFolder.lastPathComponent),
+            results: results,
+            bytes: results.filter(\.success).reduce(0) { $0 + $1.bytes },
             freeSpaceBefore: before,
             freeSpaceAfter: after
         )

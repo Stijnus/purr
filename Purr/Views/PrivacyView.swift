@@ -7,6 +7,7 @@ struct PrivacyView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var detailItem: ScanItem?
     @State private var showSkipped = false
+    @State private var showTCC = false
 
     private var visible: [ScanItem] {
         model.filteredItems(query: app.searchText).filter { $0.category != .recentItems }
@@ -89,6 +90,12 @@ struct PrivacyView: View {
                     .padding(.horizontal, Layout.horizontalPadding)
                     .contentColumn()
                     .padding(.bottom, 8)
+                if !model.tccCategories.isEmpty {
+                    tccStrip
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 8)
+                }
                 HStack(spacing: 8) {
                     Menu {
                         Button(L("All categories")) { model.categoryFilter = nil }
@@ -217,7 +224,7 @@ struct PrivacyView: View {
                 ForEach(model.profiles) { profile in
                     HStack(spacing: 8) {
                         IconTile(
-                            symbol: profile.browser == .safari ? "safari" : (profile.browser == .firefox ? "flame" : "globe"),
+                            symbol: profile.browser == .safari ? "safari" : (profile.browser.isGecko ? "flame" : "globe"),
                             tint: profile.isRunning ? Palette.amber : Palette.accent,
                             size: 24
                         )
@@ -284,6 +291,77 @@ struct PrivacyView: View {
         .padding(.vertical, 11)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Palette.amber.opacity(scheme == .dark ? 0.10 : 0.06)))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.amber.opacity(scheme == .dark ? 0.24 : 0.16), lineWidth: 1))
+    }
+
+    private var tccStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) { showTCC.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    IconTile(symbol: "hand.raised.square.fill", tint: Palette.violet, size: 28)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(L("macOS Privacy Permissions")).font(.system(size: 12, weight: .semibold))
+                        Text(L("Jump straight to Camera, Microphone, Screen Recording, Accessibility and Full Disk Access in System Settings."))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: showTCC ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showTCC {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 8)], spacing: 8) {
+                    ForEach(model.tccCategories) { cat in
+                        Button {
+                            refreshOnReturn = true
+                            if !SystemActions.open(cat.settingsURL) {
+                                SystemActions.openPrivacySettings()
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: cat.symbol)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(Palette.violet)
+                                    .frame(width: 18)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(cat.title)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(cat.readable && !cat.grantedApps.isEmpty
+                                         ? (cat.grantedApps.count == 1 ? L("1 app allowed") : L("%d apps allowed", cat.grantedApps.count))
+                                         : L("Open in System Settings"))
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.card(scheme)))
+                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help(cat.grantedApps.isEmpty ? cat.title : cat.grantedApps.joined(separator: ", "))
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Palette.violet.opacity(scheme == .dark ? 0.10 : 0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.violet.opacity(scheme == .dark ? 0.24 : 0.14), lineWidth: 1))
     }
 
     private var resultsList: some View {

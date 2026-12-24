@@ -54,6 +54,16 @@ struct SecurityView: View {
                             tint: Palette.amber
                         )
                     }
+                    if !snapshot.newLaunchAgents.isEmpty {
+                        BannerView(
+                            icon: "sparkles",
+                            title: L("New personal LaunchAgents detected"),
+                            message: L("Added since your last scan: %@.", snapshot.newLaunchAgents.joined(separator: ", ")),
+                            tint: Palette.amber,
+                            actionTitle: L("Mark as Known"),
+                            action: { model.acknowledgeNewLaunchAgents() }
+                        )
+                    }
                     checksCard(snapshot)
                     networkCard(snapshot)
                     firewallAppsCard(snapshot)
@@ -78,6 +88,13 @@ struct SecurityView: View {
             if model.needsRefresh() { await model.refresh() }
             guard !Task.isCancelled else { return }
             model.startLive()
+            model.resolveHostnamesIfNeeded(enabled: app.settings.securityResolveHostnames)
+        }
+        .onChange(of: app.settings.securityResolveHostnames) { _, enabled in
+            model.resolveHostnamesIfNeeded(enabled: enabled)
+        }
+        .onChange(of: model.snapshot?.networkReadAt) { _, _ in
+            model.resolveHostnamesIfNeeded(enabled: app.settings.securityResolveHostnames)
         }
         .onDisappear { model.stopLive() }
     }
@@ -170,21 +187,32 @@ struct SecurityView: View {
     private func networkCard(_ snapshot: SecuritySnapshot) -> some View {
         let query = app.searchText
         let listeners = snapshot.listeners.filter { $0.matches(query) }
-        let connections = snapshot.connections.filter { $0.matches(query) }
+        let connections = snapshot.connections.filter { $0.matches(query, resolvedHost: model.resolvedHostnames[$0.remoteAddress]) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 SectionTitle(title: L("Network activity"), subtitle: L("TCP sockets of apps running as you, read with lsof. Nothing is blocked or changed."))
                 Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    Toggle(isOn: Binding(get: { model.isLive }, set: { model.setLive($0) })) {
-                        HStack(spacing: 5) {
-                            Circle().fill(model.isLive ? Palette.green : Color.secondary.opacity(0.5)).frame(width: 7, height: 7)
-                            Text(L("Live")).font(.system(size: 11, weight: .semibold))
+                VStack(alignment: .trailing, spacing: 5) {
+                    HStack(spacing: 12) {
+                        Toggle(isOn: Binding(
+                            get: { app.settings.securityResolveHostnames },
+                            set: { app.settings.securityResolveHostnames = $0 }
+                        )) {
+                            Text(L("Resolve hostnames")).font(.system(size: 11, weight: .medium))
                         }
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .help(L("Look up DNS names for active remote IP addresses using your local resolver."))
+                        Toggle(isOn: Binding(get: { model.isLive }, set: { model.setLive($0) })) {
+                            HStack(spacing: 5) {
+                                Circle().fill(model.isLive ? Palette.green : Color.secondary.opacity(0.5)).frame(width: 7, height: 7)
+                                Text(L("Live")).font(.system(size: 11, weight: .semibold))
+                            }
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .help(L("Refresh sockets every %d seconds while this page is open.", Int(SecurityModel.liveInterval)))
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .help(L("Refresh sockets every %d seconds while this page is open.", Int(SecurityModel.liveInterval)))
                     Text(L("Updated %@", snapshot.networkReadAt.formatted(date: .omitted, time: .standard)))
                         .font(.system(size: 9.5).monospacedDigit()).foregroundStyle(.tertiary)
                 }
@@ -219,6 +247,7 @@ struct SecurityView: View {
             ForEach(Array(shownListeners.enumerated()), id: \.element.id) { index, socket in
                 HStack(alignment: .center) {
                     HStack(spacing: 6) {
+                        socketIcon(socket)
                         Text(socket.processName).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                         Text(verbatim: String(socket.pid)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.tertiary)
                         if model.newListenerKeys.contains(socket.listenerKey) {
@@ -260,11 +289,29 @@ struct SecurityView: View {
             ForEach(Array(shownConnections.enumerated()), id: \.element.id) { index, socket in
                 HStack {
                     HStack(spacing: 6) {
+                        socketIcon(socket)
                         Text(socket.processName).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                         Text(verbatim: String(socket.pid)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.tertiary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(socket.remoteAddress).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle).frame(width: 260, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if app.settings.securityResolveHostnames, let host = model.resolvedHostnames[socket.remoteAddress] {
+                            Text(host)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(socket.remoteAddress)
+                                .font(.system(size: 9.5, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        } else {
+                            Text(socket.remoteAddress)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .frame(width: 260, alignment: .leading)
                     Text(socket.remotePort).font(.system(size: 11, design: .monospaced)).frame(width: 70, alignment: .leading)
                 }
                 .padding(.vertical, 6)
@@ -276,6 +323,21 @@ struct SecurityView: View {
             if connections.count > 300 {
                 emptyRow(L("Showing the first 300. Search to narrow the list."))
             }
+        }
+    }
+
+    @ViewBuilder
+    private func socketIcon(_ socket: NetworkSocket) -> some View {
+        if let bundlePath = socket.appBundlePath {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: bundlePath))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 17, height: 17)
+        } else {
+            Image(systemName: "terminal")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(width: 17, height: 17)
         }
     }
 

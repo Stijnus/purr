@@ -9,7 +9,7 @@ enum SecurityStatus: String, Sendable {
 
 /// Where a check's setting lives. Purr only opens the page; macOS changes it.
 enum SecurityRoute: String, Sendable {
-    case firewall, privacySecurity, fileVault, softwareUpdate, sharing
+    case firewall, privacySecurity, fileVault, softwareUpdate, sharing, lockScreen, loginItems
 
     var title: String {
         switch self {
@@ -18,6 +18,8 @@ enum SecurityRoute: String, Sendable {
         case .fileVault: return L("Open FileVault Settings")
         case .softwareUpdate: return L("Open Software Update")
         case .sharing: return L("Open Sharing Settings")
+        case .lockScreen: return L("Open Lock Screen Settings")
+        case .loginItems: return L("Open Login Items Settings")
         }
     }
 
@@ -35,6 +37,11 @@ enum SecurityRoute: String, Sendable {
             return ["x-apple.systempreferences:com.apple.Software-Update-Settings.extension"]
         case .sharing:
             return ["x-apple.systempreferences:com.apple.Sharing-Settings.extension"]
+        case .lockScreen:
+            return ["x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension",
+                    SystemSettingsPane.privacy.rawValue]
+        case .loginItems:
+            return [SystemSettingsPane.loginItems.rawValue]
         }
     }
 }
@@ -85,6 +92,7 @@ struct NetworkSocket: Identifiable, Sendable, Equatable {
     var state: String
     var processName: String
     var pid: Int32
+    var appBundlePath: String? = nil
 
     var id: String { "\(pid)|\(proto)|\(localAddress).\(localPort)|\(remoteAddress).\(remotePort)" }
     var listenerKey: String { "\(pid):\(localPort)" }
@@ -92,10 +100,10 @@ struct NetworkSocket: Identifiable, Sendable, Equatable {
     var boundTo: String { localAddress == "*" ? L("All interfaces") : localAddress }
     var service: String? { SecurityReader.sharingService(port: localPort) }
 
-    func matches(_ query: String) -> Bool {
+    func matches(_ query: String, resolvedHost: String? = nil) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return true }
-        return [processName, localAddress, localPort, remoteAddress, remotePort, String(pid), service ?? ""]
+        return [processName, localAddress, localPort, remoteAddress, remotePort, String(pid), service ?? "", resolvedHost ?? ""]
             .contains { $0.lowercased().contains(q) }
     }
 }
@@ -110,6 +118,7 @@ struct SecuritySnapshot: Sendable {
     var readAt: Date
     var networkReadAt: Date
     var notes: [String]
+    var newLaunchAgents: [String] = []
 
     var attentionChecks: [SecurityCheck] { checks.filter { $0.status == .attention } }
     var attentionCount: Int { attentionChecks.count }
@@ -184,8 +193,12 @@ final class SecurityModel: ObservableObject {
     @Published var isLive = true
     /// Listener keys that appeared after the first reading in this session.
     @Published private(set) var newListenerKeys: Set<String> = []
+    /// Cached reverse-DNS hostnames for remote IP addresses (opt-in only).
+    @Published private(set) var resolvedHostnames: [String: String] = [:]
 
     private var knownListenerKeys: Set<String>?
+    private var hostnameTask: Task<Void, Never>?
+    private var resolvingIPs = Set<String>()
     private var liveTask: Task<Void, Never>?
     private var liveCancelFlag: CancelFlag?
     private var activeFlag: CancelFlag?
@@ -330,5 +343,50 @@ final class SecurityModel: ObservableObject {
     func open(_ route: SecurityRoute) {
         for url in route.urls where SystemActions.open(url) { return }
         SystemActions.openSettings(.privacy)
+    }
+
+    func acknowledgeNewLaunchAgents() {
+        SecurityReader.saveCurrentLaunchAgentBaseline()
+        if var current = snapshot {
+            current.newLaunchAgents = []
+            if let idx = current.checks.firstIndex(where: { $0.id == "new-persistence" }) {
+                current.checks[idx] = SecurityCheck(
+                    id: "new-persistence",
+                    title: L("Startup agent changes"),
+                    value: L("Baseline updated"),
+                    detail: L("Current personal LaunchAgents were saved as your baseline. Future scans will highlight new entries."),
+                    status: .good,
+                    route: .loginItems
+                )
+            }
+            snapshot = current
+        }
+    }
+
+    func resolveHostnamesIfNeeded(enabled: Bool) {
+        guard enabled, let connections = snapshot?.connections else { return }
+        let uniqueIPs = Array(Set(connections.map(\.remoteAddress))).filter { ip in
+            !ip.isEmpty && ip != "*" && resolvedHostnames[ip] == nil && !resolvingIPs.contains(ip)
+        }
+        guard !uniqueIPs.isEmpty else { return }
+        let batch = Array(uniqueIPs.prefix(40))
+        resolvingIPs.formUnion(batch)
+        hostnameTask = Task.detached(priority: .utility) { [weak self] in
+            var found: [String: String] = [:]
+            for ip in batch {
+                if Task.isCancelled { break }
+                if let host = SecurityReader.reverseDNS(ip: ip) {
+                    found[ip] = host
+                }
+            }
+            let resolved = found
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                for (ip, host) in resolved {
+                    self.resolvedHostnames[ip] = host
+                }
+                self.resolvingIPs.subtract(batch)
+            }
+        }
     }
 }

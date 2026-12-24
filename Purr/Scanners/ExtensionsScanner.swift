@@ -28,47 +28,46 @@ enum ExtensionsScanner {
         records += scanSafariExtensions(notes: &notes)
         if cancelled() { return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started) }
 
-        progress(ScanProgress(fraction: 0.55, message: L("Scanning %@…", L("Chrome"))))
-        records += scanChromium(
-            bundleID: "com.google.Chrome",
-            appName: "Google Chrome",
-            profileRoot: AppPaths.applicationSupport.appendingPathComponent("Google/Chrome", isDirectory: true),
-            managementURL: "chrome://extensions",
-            provider: "Google",
-            profiles: &profiles,
-            skipped: &skipped,
-            cancelled: cancelled
-        )
-        if cancelled() { return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started) }
+        let chromiumBrowsers: [(bundleID: String, appName: String, relativePath: String, url: String, provider: String)] = [
+            ("com.google.Chrome", "Google Chrome", "Google/Chrome", "chrome://extensions", "Google"),
+            ("com.google.Chrome.beta", "Google Chrome Beta", "Google/Chrome Beta", "chrome://extensions", "Google"),
+            ("com.google.Chrome.canary", "Google Chrome Canary", "Google/Chrome Canary", "chrome://extensions", "Google"),
+            ("com.brave.Browser", "Brave Browser", "BraveSoftware/Brave-Browser", "brave://extensions", "Brave"),
+            ("company.thebrowser.Browser", "Arc", "Arc/User Data", "arc://extensions", "The Browser Company"),
+            ("com.vivaldi.Vivaldi", "Vivaldi", "Vivaldi", "vivaldi://extensions", "Vivaldi"),
+            ("com.microsoft.edgemac", "Microsoft Edge", "Microsoft Edge", "edge://extensions", "Microsoft"),
+            ("com.operasoftware.Opera", "Opera", "com.operasoftware.Opera", "opera://extensions", "Opera"),
+        ]
+        for (idx, browser) in chromiumBrowsers.enumerated() {
+            let frac = 0.45 + 0.38 * Double(idx) / Double(chromiumBrowsers.count)
+            progress(ScanProgress(fraction: frac, message: L("Scanning %@…", browser.appName)))
+            records += scanChromium(
+                bundleID: browser.bundleID,
+                appName: browser.appName,
+                profileRoot: AppPaths.applicationSupport.appendingPathComponent(browser.relativePath, isDirectory: true),
+                managementURL: browser.url,
+                provider: browser.provider,
+                profiles: &profiles,
+                skipped: &skipped,
+                cancelled: cancelled
+            )
+            if cancelled() { return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started) }
+        }
 
-        progress(ScanProgress(fraction: 0.7, message: L("Scanning %@…", L("Edge"))))
-        records += scanChromium(
-            bundleID: "com.microsoft.edgemac",
-            appName: "Microsoft Edge",
-            profileRoot: AppPaths.applicationSupport.appendingPathComponent("Microsoft Edge", isDirectory: true),
-            managementURL: "edge://extensions",
-            provider: "Microsoft",
-            profiles: &profiles,
-            skipped: &skipped,
-            cancelled: cancelled
-        )
-        if cancelled() { return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started) }
-
-        progress(ScanProgress(fraction: 0.82, message: L("Scanning %@…", L("Opera"))))
-        records += scanChromium(
-            bundleID: "com.operasoftware.Opera",
-            appName: "Opera",
-            profileRoot: AppPaths.applicationSupport.appendingPathComponent("com.operasoftware.Opera", isDirectory: true),
-            managementURL: "opera://extensions",
-            provider: "Opera",
-            profiles: &profiles,
-            skipped: &skipped,
-            cancelled: cancelled
-        )
-        if cancelled() { return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started) }
-
-        progress(ScanProgress(fraction: 0.92, message: L("Scanning %@…", L("Firefox"))))
+        progress(ScanProgress(fraction: 0.88, message: L("Scanning %@…", L("Firefox"))))
         records += scanFirefox(profiles: &profiles, skipped: &skipped, cancelled: cancelled)
+        if cancelled() { return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started) }
+
+        progress(ScanProgress(fraction: 0.94, message: L("Scanning %@…", "Zen Browser")))
+        records += scanGeckoExtensions(
+            host: "Zen Browser",
+            idPrefix: "zen",
+            defaultProvider: "Zen",
+            profileRoot: AppPaths.applicationSupport.appendingPathComponent("zen/Profiles", isDirectory: true),
+            profiles: &profiles,
+            skipped: &skipped,
+            cancelled: cancelled
+        )
         if cancelled() { return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started) }
 
         records.sort { lhs, rhs in
@@ -76,7 +75,7 @@ enum ExtensionsScanner {
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
         notes.append(L("Extension information is limited to what the system exposes."))
-        notes.append(L("Chrome, Edge, Opera and Firefox profiles are read only where they are installed."))
+        notes.append(L("Browser profiles (Chrome, Brave, Arc, Vivaldi, Edge, Opera, Firefox and Zen) are read only where installed."))
         return result(records: records, skipped: skipped, notes: notes, profiles: profiles, started: started)
     }
 
@@ -430,13 +429,32 @@ enum ExtensionsScanner {
         return key
     }
 
-    // MARK: Firefox
+    // MARK: Firefox & Zen (Gecko)
 
     static func scanFirefox(profiles: inout [String], skipped: inout [SkippedItem], cancelled: @escaping @Sendable () -> Bool) -> [ExtensionRecord] {
-        let root = AppPaths.applicationSupport.appendingPathComponent("Firefox/Profiles", isDirectory: true)
-        guard readableBrowserDirectory(root, skipped: &skipped) else { return [] }
+        scanGeckoExtensions(
+            host: "Firefox",
+            idPrefix: "firefox",
+            defaultProvider: "Mozilla",
+            profileRoot: AppPaths.applicationSupport.appendingPathComponent("Firefox/Profiles", isDirectory: true),
+            profiles: &profiles,
+            skipped: &skipped,
+            cancelled: cancelled
+        )
+    }
+
+    static func scanGeckoExtensions(
+        host: String,
+        idPrefix: String,
+        defaultProvider: String,
+        profileRoot: URL,
+        profiles: inout [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [ExtensionRecord] {
+        guard readableBrowserDirectory(profileRoot, skipped: &skipped) else { return [] }
         var records: [ExtensionRecord] = []
-        for profile in FileSafety.children(of: root) where FileSafety.isDirectory(profile) {
+        for profile in FileSafety.children(of: profileRoot) where FileSafety.isDirectory(profile) {
             if cancelled() { break }
             let extensionsJSON = profile.appendingPathComponent("extensions.json")
             guard let data = try? Data(contentsOf: extensionsJSON),
@@ -444,7 +462,7 @@ enum ExtensionsScanner {
                   let addons = object["addons"] as? [[String: Any]] else {
                 continue
             }
-            profiles.append("Firefox — \(profile.lastPathComponent)")
+            profiles.append("\(host) — \(profile.lastPathComponent)")
             for addon in addons {
                 let type = (addon["type"] as? String) ?? ""
                 guard type == "extension" else { continue }
@@ -460,10 +478,10 @@ enum ExtensionsScanner {
                 let active = addon["active"] as? Bool
                 let filePath = (addon["path"] as? String) ?? (addon["descriptor"] as? String)
                 records.append(ExtensionRecord(
-                    id: "firefox|\(profile.lastPathComponent)|\(id)",
+                    id: "\(idPrefix)|\(profile.lastPathComponent)|\(id)",
                     name: name,
-                    provider: (creator?.isEmpty == false) ? creator! : "Mozilla",
-                    host: "Firefox",
+                    provider: (creator?.isEmpty == false) ? creator! : defaultProvider,
+                    host: host,
                     version: version,
                     enabled: active,
                     kind: .firefox,

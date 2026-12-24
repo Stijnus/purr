@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 struct OverviewView: View {
     @ObservedObject var health: HealthModel
@@ -169,6 +171,21 @@ struct OverviewView: View {
         .card(padding: 22, radius: 20)
     }
 
+    private func exportCleanupHistory() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "purr-cleanup-history.csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try app.history.exportCSV().write(to: url, atomically: true, encoding: .utf8)
+                app.toast(L("Exported history to %@", url.lastPathComponent))
+            } catch {
+                app.toast(error.localizedDescription)
+            }
+        }
+    }
+
     /// True once a scan that feeds the removable estimate has results.
     private var hasScanResults: Bool {
         app.disk.report != nil || app.maintenance.report != nil || app.privacy.report != nil
@@ -279,6 +296,9 @@ struct OverviewView: View {
                 .labelsHidden()
                 .frame(width: 150)
                 if historyMode == .cleanup, !app.history.events.isEmpty {
+                    Button(L("Export CSV…")) { exportCleanupHistory() }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
                     Button(L("Clear")) { showClearHistory = true }
                         .buttonStyle(.borderless)
                         .controlSize(.small)

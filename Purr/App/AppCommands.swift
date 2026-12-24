@@ -77,7 +77,7 @@ extension AppModel {
             return
         }
         if isMainSheetKey {
-            guard !showAbout, !showHelp, drivePrompt == nil else { return }
+            guard !showAbout, !showHelp, drivePrompt == nil, trashedAppPrompt == nil else { return }
             if selectedModule == .uninstaller, uninstaller.showReview {
                 uninstaller.selectAllReview()
             } else if selectedModule == .uninstaller, uninstaller.showLeftovers {
@@ -91,7 +91,8 @@ extension AppModel {
         }
         guard isMainWindowKey else { return }
         switch selectedModule {
-        case .disk: disk.selectAll(query: searchText)
+        case .disk:
+            if disk.mode != .spaceMap { disk.selectAll(query: searchText) }
         case .optimize: optimize.selectSafeCleanup(query: searchText)
         case .maintenance: maintenance.selectAll(query: searchText)
         case .privacy: privacy.selectAll(query: searchText)
@@ -103,7 +104,7 @@ extension AppModel {
 
     func deselectAllCurrent() {
         if isMainSheetKey {
-            guard !showAbout, !showHelp, drivePrompt == nil else { return }
+            guard !showAbout, !showHelp, drivePrompt == nil, trashedAppPrompt == nil else { return }
             if selectedModule == .uninstaller, uninstaller.showReview {
                 uninstaller.deselectAllReview()
             } else if selectedModule == .uninstaller, uninstaller.showLeftovers {
@@ -117,7 +118,8 @@ extension AppModel {
         }
         guard isMainWindowKey else { return }
         switch selectedModule {
-        case .disk: disk.deselectVisible(query: searchText)
+        case .disk:
+            if disk.mode != .spaceMap { disk.deselectVisible(query: searchText) }
         case .optimize: optimize.deselectVisible(query: searchText)
         case .maintenance: maintenance.deselectVisible(query: searchText)
         case .privacy: privacy.deselectVisible(query: searchText)

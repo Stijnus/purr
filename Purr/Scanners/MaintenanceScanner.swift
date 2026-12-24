@@ -99,9 +99,15 @@ enum MaintenanceScanner {
                     return true
                 }
             ) else { continue }
+            let skippedHeavyDirs: Set<String> = [
+                ".git", "node_modules", "DerivedData", ".build", ".build-release",
+                "target", ".venv", "venv", "__pycache__", "Pods", ".Trash", "bower_components"
+            ]
+            var visited = 0
             for case let url as URL in enumerator {
-                if cancelled() { return items }
-                if enumerator.level > 3 {
+                if cancelled() || visited > 50_000 { return items }
+                visited += 1
+                if enumerator.level > 6 {
                     enumerator.skipDescendants()
                     continue
                 }
@@ -114,7 +120,7 @@ enum MaintenanceScanner {
                         continue
                     }
                     let name = url.lastPathComponent
-                    if name.hasSuffix(".app") || name.hasSuffix(".bundle") || name.hasSuffix(".framework") || name.hasSuffix(".photoslibrary") {
+                    if skippedHeavyDirs.contains(name) || name.hasSuffix(".app") || name.hasSuffix(".bundle") || name.hasSuffix(".framework") || name.hasSuffix(".photoslibrary") || name.hasSuffix(".xcodeproj") || name.hasSuffix(".xcworkspace") {
                         enumerator.skipDescendants()
                     }
                     continue

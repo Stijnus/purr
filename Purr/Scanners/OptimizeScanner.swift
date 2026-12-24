@@ -37,6 +37,7 @@ enum OptimizeScanner {
         health: HealthSnapshot?,
         ignoreList: [String],
         extraAppFolders: [String] = [],
+        reusing: OptimizeScanReuse? = nil,
         progress: @escaping @Sendable (ScanProgress) -> Void,
         cancelled: @escaping @Sendable () -> Bool
     ) -> OptimizeSnapshot {
@@ -45,47 +46,64 @@ enum OptimizeScanner {
         var notes: [String] = []
 
         // 1. User caches, logs, crash reports, temp files and Trash size.
-        progress(ScanProgress(fraction: 0.15, message: L("Scanning caches and temporary files…")))
-        let diskReport = DiskCleanupScanner.scan(
-            options: DiskCleanupScanner.Options(includeTrash: true, includeTemporary: true),
-            ignoreList: ignoreList,
-            progress: { update in
-                progress(ScanProgress(fraction: 0.15 + update.fraction * 0.35, message: update.message))
-            },
-            cancelled: cancelled
-        )
+        let diskReport: ScanReport
+        if let reusedDisk = reusing?.diskReport {
+            diskReport = reusedDisk
+        } else {
+            progress(ScanProgress(fraction: 0.15, message: L("Scanning caches and temporary files…")))
+            diskReport = DiskCleanupScanner.scan(
+                options: DiskCleanupScanner.Options(includeTrash: true, includeTemporary: true),
+                ignoreList: ignoreList,
+                progress: { update in
+                    progress(ScanProgress(fraction: 0.15 + update.fraction * 0.35, message: update.message))
+                },
+                cancelled: cancelled
+            )
+        }
         if cancelled() {
             return emptySnapshot(started: started, health: health)
         }
         skipped.append(contentsOf: diskReport.skipped)
         let trashItems = diskReport.items.filter { $0.category == .trash }
         let trashBytes = trashItems.reduce(0) { $0 + $1.size }
-        let cleanableDisk = diskReport.items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }
+        let cleanableDisk = diskReport.items.filter {
+            $0.category != .trash && !$0.isInformational && !$0.isProtected && !$0.isAppData
+        }
 
         // 2. Invalid personal LaunchAgents (respawn churn).
-        progress(ScanProgress(fraction: 0.55, message: L("Checking startup definitions…")))
-        var agentSkipped: [SkippedItem] = []
-        let invalidAgents = MaintenanceScanner.scanLaunchAgents(
-            ignoreList: ignoreList,
-            skipped: &agentSkipped,
-            cancelled: cancelled
-        ).filter { !$0.isInformational && !$0.isProtected }
-        skipped.append(contentsOf: agentSkipped)
+        let invalidAgents: [ScanItem]
+        if let reusedInvalid = reusing?.invalidAgents {
+            invalidAgents = reusedInvalid.filter { !$0.isInformational && !$0.isProtected }
+        } else {
+            progress(ScanProgress(fraction: 0.55, message: L("Checking startup definitions…")))
+            var agentSkipped: [SkippedItem] = []
+            invalidAgents = MaintenanceScanner.scanLaunchAgents(
+                ignoreList: ignoreList,
+                skipped: &agentSkipped,
+                cancelled: cancelled
+            ).filter { !$0.isInformational && !$0.isProtected }
+            skipped.append(contentsOf: agentSkipped)
+        }
         if cancelled() {
             return emptySnapshot(started: started, health: health)
         }
         let invalidAgentPaths = Set(invalidAgents.map { FileSafety.canonicalPathPreservingLastComponent($0.url.standardizedFileURL.path) })
 
         // 3. Enabled user LaunchAgents (excluding already-invalid plists so nothing is duplicated).
-        progress(ScanProgress(fraction: 0.72, message: L("Checking startup agents…")))
-        var loginNotes: [String] = []
-        var loginSkipped: [SkippedItem] = []
-        let allUserAgents = LoginItemsScanner.scanLaunchAgents(
-            notes: &loginNotes,
-            skipped: &loginSkipped,
-            cancelled: cancelled
-        )
-        skipped.append(contentsOf: loginSkipped)
+        let allUserAgents: [LoginRecord]
+        if let reusedAgents = reusing?.userLaunchAgents {
+            allUserAgents = reusedAgents
+        } else {
+            progress(ScanProgress(fraction: 0.72, message: L("Checking startup agents…")))
+            var loginNotes: [String] = []
+            var loginSkipped: [SkippedItem] = []
+            allUserAgents = LoginItemsScanner.scanLaunchAgents(
+                notes: &loginNotes,
+                skipped: &loginSkipped,
+                cancelled: cancelled
+            )
+            skipped.append(contentsOf: loginSkipped)
+        }
         let enabledUserAgents = allUserAgents.filter { record in
             guard record.manageability == .manageable, record.enabled == true else { return false }
             if let path = record.path {
@@ -327,12 +345,16 @@ enum OptimizeScanner {
             VolumeHealth(
                 id: $0.id, name: $0.name, mountPath: $0.url.path, device: "",
                 totalBytes: $0.total, availableBytes: $0.available,
+                freeNowBytes: $0.freeNow > 0 ? $0.freeNow : nil,
                 isInternal: !$0.isExternal, isRemovable: $0.isRemovable, isEjectable: false,
                 isReadOnly: false, filesystem: "APFS", driveID: nil, smartStatus: nil, isSystemVolume: true
             )
         }), root.totalBytes > 0 {
             let freeFraction = Double(root.availableBytes) / Double(root.totalBytes)
             let freeText = Fmt.bytes(root.availableBytes)
+            let purgeableNote = root.purgeableBytes >= 500_000_000
+                ? " " + L("Includes %@ of macOS purgeable space.", Fmt.bytes(root.purgeableBytes))
+                : ""
             let snapshotNote: String
             if let count = input.localSnapshotCount, count > 0 {
                 snapshotNote = " " + (count == 1
@@ -345,13 +367,13 @@ enum OptimizeScanner {
             let detail: String
             if root.availableBytes < lowDiskCriticalBytes || freeFraction < lowDiskCriticalFraction {
                 status = .critical
-                detail = L("Only %@ is free on %@. Very low free space slows macOS swap and SSD writes. Clear caches or large files soon.", freeText, root.name) + snapshotNote
+                detail = L("Only %@ is free on %@. Very low free space slows macOS swap and SSD writes. Clear caches or large files soon.", freeText, root.name) + purgeableNote + snapshotNote
             } else if root.availableBytes < lowDiskAttentionBytes || freeFraction < lowDiskAttentionFraction {
                 status = .attention
-                detail = L("%@ is free on %@ (%@). Keeping at least 15%% free helps APFS and virtual memory stay fast.", freeText, root.name, HealthFormat.percent(freeFraction)) + snapshotNote
+                detail = L("%@ is free on %@ (%@). Keeping at least 15%% free helps APFS and virtual memory stay fast.", freeText, root.name, HealthFormat.percent(freeFraction)) + purgeableNote + snapshotNote
             } else {
                 status = .good
-                detail = L("%@ is free on %@ (%@) — plenty of headroom for macOS swap and caching.", freeText, root.name, HealthFormat.percent(freeFraction)) + snapshotNote
+                detail = L("%@ is free on %@ (%@) — plenty of headroom for macOS swap and caching.", freeText, root.name, HealthFormat.percent(freeFraction)) + purgeableNote + snapshotNote
             }
             checks.append(OptimizeCheck(
                 id: "disk_headroom",
@@ -497,6 +519,18 @@ enum OptimizeScanner {
                 return (true, L("User Directory Service cache was flushed."))
             }
             return (false, result.combined.isEmpty ? L("Could not flush the Directory Service cache.") : result.combined)
+        case .launchServicesUser:
+            let result = Shell.run(FsTool.lsregisterPath, ["-r", "-domain", "user"], timeout: 30)
+            if result.succeeded {
+                return (true, L("User Launch Services database was rebuilt."))
+            }
+            return (false, result.combined.isEmpty ? L("Could not rebuild the Launch Services database.") : result.combined)
+        case .userFontCache:
+            let result = Shell.run(FsTool.atsutilPath, ["databases", "-removeUser"], timeout: 15)
+            if result.succeeded {
+                return (true, L("User font cache was reset."))
+            }
+            return (false, result.combined.isEmpty ? L("Could not reset the user font cache.") : result.combined)
         }
     }
 }

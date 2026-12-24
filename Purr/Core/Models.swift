@@ -110,6 +110,9 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
 enum ItemCategory: String, Codable, CaseIterable, Sendable {
     case cache
+    case developerCache
+    case aiData
+    case oldInstaller
     case logs
     case crashReports
     case temporary
@@ -144,6 +147,9 @@ enum ItemCategory: String, Codable, CaseIterable, Sendable {
     var title: String {
         switch self {
         case .cache: return L("User caches")
+        case .developerCache: return L("Developer caches")
+        case .aiData: return L("AI & local models")
+        case .oldInstaller: return L("Old installers")
         case .logs: return L("Logs")
         case .crashReports: return L("Crash reports")
         case .temporary: return L("Temporary files")
@@ -176,6 +182,9 @@ enum ItemCategory: String, Codable, CaseIterable, Sendable {
     var symbol: String {
         switch self {
         case .cache, .appCache, .browserCache: return "shippingbox.fill"
+        case .developerCache: return "hammer.fill"
+        case .aiData: return "cpu.fill"
+        case .oldInstaller: return "shippingbox.and.arrow.backward.fill"
         case .logs, .appLogs: return "doc.text.fill"
         case .crashReports: return "exclamationmark.triangle.fill"
         case .temporary: return "clock.badge.xmark.fill"
@@ -322,10 +331,12 @@ enum PendingDestructiveAction: Equatable, Sendable {
     case moveSelectedToTrash
     case emptyTrash
     case removeApps
+    case resetApps
     case repairFindings
     case clearBrowserData
     case permanentDelete
     case deleteExternalTrash
+    case moveToExternal(URL)
     case toggleLoginItem(id: String, enable: Bool)
     case custom(title: String, message: String, label: String, isPermanent: Bool)
 }
@@ -390,10 +401,10 @@ struct HistoryEvent: Identifiable, Codable, Hashable, Sendable {
     private static let legacyLabels: [String: String] = {
         let keys = [
             "Move to Trash", "Repair", "Repair selected…", "Empty Trash", "Permanent Delete",
-            "Remove apps", "Leftovers from removed apps", "Open app updates",
+            "Remove apps", "Reset app", "Leftovers from removed apps", "Open app updates",
             "Clear browser data", "Enable", "Disable", "Force Quit", "Quit Process",
             "Quit Selected Apps", "Eject All", "Optimize Mac", "Optimize cleanup",
-            "Automatic startup cleanup",
+            "Automatic startup cleanup", "Move to Drive",
             "Cancelled", "Failed",
             "Some items could not be removed", "Completed"
         ]
@@ -409,6 +420,47 @@ struct HistoryEvent: Identifiable, Codable, Hashable, Sendable {
 }
 
 // MARK: - Apps and associations
+
+enum AppArchitecture: String, Codable, Hashable, Sendable {
+    case appleSilicon
+    case universal
+    case intel
+    case unknown
+
+    var title: String {
+        switch self {
+        case .appleSilicon: return L("Apple Silicon")
+        case .universal: return L("Universal")
+        case .intel: return L("Intel (Rosetta)")
+        case .unknown: return L("Unknown")
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .appleSilicon: return L("Apple Silicon")
+        case .universal: return L("Universal")
+        case .intel: return L("Intel")
+        case .unknown: return ""
+        }
+    }
+}
+
+enum AppInstallSource: String, Codable, Hashable, Sendable {
+    case appStore
+    case homebrew
+    case apple
+    case direct
+
+    var title: String {
+        switch self {
+        case .appStore: return L("App Store")
+        case .homebrew: return L("Homebrew")
+        case .apple: return L("Apple")
+        case .direct: return L("Direct")
+        }
+    }
+}
 
 struct AppRecord: Identifiable, Hashable, Sendable {
     var id: String { bundleURL.path }
@@ -427,7 +479,13 @@ struct AppRecord: Identifiable, Hashable, Sendable {
     var iconPath: String?
     var teamID: String?
     var sharedContainers: [String] = []
+    var lastUsedDate: Date? = nil
+    var architecture: AppArchitecture = .unknown
+    var installSource: AppInstallSource = .direct
+    var homebrewCaskToken: String? = nil
 
+    var associationsSize: Int64 { associations.reduce(0) { $0 + $1.size } }
+    var totalSize: Int64 { size + associationsSize }
     var removableAssociations: [ScanItem] { associations.filter { !$0.isProtected } }
 }
 

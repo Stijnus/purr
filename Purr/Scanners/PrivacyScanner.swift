@@ -2,15 +2,35 @@ import Foundation
 import AppKit
 
 enum BrowserKind: String, Codable, CaseIterable, Sendable {
-    case safari, chrome, firefox, edge, opera
+    case safari
+    case chrome
+    case chromeBeta
+    case chromeCanary
+    case brave
+    case arc
+    case vivaldi
+    case edge
+    case opera
+    case firefox
+    case firefoxDev
+    case zen
+    case orion
 
     var displayName: String {
         switch self {
         case .safari: return "Safari"
         case .chrome: return "Google Chrome"
-        case .firefox: return "Firefox"
+        case .chromeBeta: return "Google Chrome Beta"
+        case .chromeCanary: return "Google Chrome Canary"
+        case .brave: return "Brave Browser"
+        case .arc: return "Arc"
+        case .vivaldi: return "Vivaldi"
         case .edge: return "Microsoft Edge"
         case .opera: return "Opera"
+        case .firefox: return "Firefox"
+        case .firefoxDev: return "Firefox Developer Edition"
+        case .zen: return "Zen Browser"
+        case .orion: return "Orion"
         }
     }
 
@@ -18,29 +38,63 @@ enum BrowserKind: String, Codable, CaseIterable, Sendable {
         switch self {
         case .safari: return "com.apple.Safari"
         case .chrome: return "com.google.Chrome"
-        case .firefox: return "org.mozilla.firefox"
+        case .chromeBeta: return "com.google.Chrome.beta"
+        case .chromeCanary: return "com.google.Chrome.canary"
+        case .brave: return "com.brave.Browser"
+        case .arc: return "company.thebrowser.Browser"
+        case .vivaldi: return "com.vivaldi.Vivaldi"
         case .edge: return "com.microsoft.edgemac"
         case .opera: return "com.operasoftware.Opera"
+        case .firefox: return "org.mozilla.firefox"
+        case .firefoxDev: return "org.mozilla.firefoxdeveloperedition"
+        case .zen: return "app.zen-browser.zen"
+        case .orion: return "com.kagi.kagimacOS"
+        }
+    }
+
+    var isChromium: Bool {
+        switch self {
+        case .chrome, .chromeBeta, .chromeCanary, .brave, .arc, .vivaldi, .edge, .opera:
+            return true
+        default:
+            return false
+        }
+    }
+
+    var isGecko: Bool {
+        switch self {
+        case .firefox, .firefoxDev, .zen:
+            return true
+        default:
+            return false
         }
     }
 
     var passwordURL: String {
         switch self {
         case .safari: return "x-apple.systempreferences:com.apple.Passwords-Settings.extension"
-        case .chrome: return "chrome://settings/passwords"
-        case .firefox: return "about:logins"
+        case .chrome, .chromeBeta, .chromeCanary: return "chrome://settings/passwords"
+        case .brave: return "brave://password-manager/passwords"
+        case .arc: return "arc://settings/passwords"
+        case .vivaldi: return "vivaldi://settings/passwords"
         case .edge: return "edge://settings/passwords"
         case .opera: return "opera://settings/passwords"
+        case .firefox, .firefoxDev, .zen: return "about:logins"
+        case .orion: return "orion://settings"
         }
     }
 
     var extensionsURL: String {
         switch self {
         case .safari: return "safari"
-        case .chrome: return "chrome://extensions"
-        case .firefox: return "about:addons"
+        case .chrome, .chromeBeta, .chromeCanary: return "chrome://extensions"
+        case .brave: return "brave://extensions"
+        case .arc: return "arc://extensions"
+        case .vivaldi: return "vivaldi://extensions"
         case .edge: return "edge://extensions"
         case .opera: return "opera://extensions"
+        case .firefox, .firefoxDev, .zen: return "about:addons"
+        case .orion: return "orion://extensions"
         }
     }
 }
@@ -62,11 +116,22 @@ struct RecentItemSummary: Identifiable, Hashable, Sendable {
     var path: String
 }
 
+struct TCCPermissionCategory: Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var symbol: String
+    var settingsURL: String
+    var tccServiceKey: String
+    var grantedApps: [String]
+    var readable: Bool
+}
+
 enum PrivacyScanner {
     struct Result: Sendable {
         var report: ScanReport
         var profiles: [BrowserProfileSummary]
         var recentItems: [RecentItemSummary]
+        var tccCategories: [TCCPermissionCategory]
         var notes: [String]
     }
 
@@ -84,13 +149,13 @@ enum PrivacyScanner {
         let browsers = BrowserKind.allCases
         for (index, browser) in browsers.enumerated() {
             if cancelled() { break }
-            progress(ScanProgress(fraction: 0.05 + 0.8 * Double(index) / Double(browsers.count), message: L("Scanning %@…", browser.displayName)))
+            progress(ScanProgress(fraction: 0.05 + 0.78 * Double(index) / Double(browsers.count), message: L("Scanning %@…", browser.displayName)))
             switch browser {
             case .safari:
                 let safari = scanSafari(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
                 items += safari.items
                 if let profile = safari.profile { profiles.append(profile) }
-            case .chrome, .edge, .opera:
+            case .chrome, .chromeBeta, .chromeCanary, .brave, .arc, .vivaldi, .edge, .opera:
                 let chromium = scanChromium(
                     browser: browser,
                     ignoreList: ignoreList,
@@ -99,10 +164,14 @@ enum PrivacyScanner {
                 )
                 items += chromium.items
                 profiles += chromium.profiles
-            case .firefox:
-                let firefox = scanFirefox(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-                items += firefox.items
-                profiles += firefox.profiles
+            case .firefox, .firefoxDev, .zen:
+                let gecko = scanGecko(browser: browser, ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+                items += gecko.items
+                profiles += gecko.profiles
+            case .orion:
+                let orion = scanOrion(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+                items += orion.items
+                profiles += orion.profiles
             }
         }
 
@@ -117,7 +186,7 @@ enum PrivacyScanner {
             ))
         }
 
-        progress(ScanProgress(fraction: 0.9, message: L("Scanning %@…", L("Recent items"))))
+        progress(ScanProgress(fraction: 0.88, message: L("Scanning %@…", L("Recent items"))))
         let recents = recentItemSummaries()
         if !recents.isEmpty {
             for recent in recents {
@@ -136,6 +205,8 @@ enum PrivacyScanner {
             }
         }
 
+        let tcc = tccPermissionCategories()
+
         notes.append(L("Cookies and site data sign you out"))
         notes.append(L("Clearing cache does not sign you out."))
         notes.append(L("Downloaded files are kept. Only the list of downloads is cleared."))
@@ -150,11 +221,11 @@ enum PrivacyScanner {
             if lhs.category != rhs.category { return categoryOrder(lhs.category) < categoryOrder(rhs.category) }
             return lhs.size > rhs.size
         }
-        skipped.append(contentsOf: [])
         return Result(
             report: ScanReport(scannedAt: Date(), items: items, skipped: skipped, notes: notes, duration: Date().timeIntervalSince(started)),
             profiles: profiles,
             recentItems: recents,
+            tccCategories: tcc,
             notes: notes
         )
     }
@@ -168,6 +239,55 @@ enum PrivacyScanner {
         case .downloadHistory: return 4
         case .recentItems: return 5
         default: return 9
+        }
+    }
+
+    // MARK: TCC Privacy Permissions overview (read-only)
+
+    static func tccPermissionCategories() -> [TCCPermissionCategory] {
+        let definitions: [(id: String, title: String, symbol: String, anchor: String, service: String)] = [
+            ("fda", L("Full Disk Access"), "internaldrive.fill", "Privacy_AllFiles", "kTCCServiceSystemPolicyAllFiles"),
+            ("camera", L("Camera"), "camera.fill", "Privacy_Camera", "kTCCServiceCamera"),
+            ("microphone", L("Microphone"), "mic.fill", "Privacy_Microphone", "kTCCServiceMicrophone"),
+            ("screen", L("Screen Recording"), "rectangle.dashed.badge.record", "Privacy_ScreenCapture", "kTCCServiceScreenCapture"),
+            ("accessibility", L("Accessibility"), "figure.walk.circle.fill", "Privacy_Accessibility", "kTCCServiceAccessibility"),
+            ("location", L("Location Services"), "location.fill", "Privacy_LocationServices", "kTCCServiceLocation"),
+            ("automation", L("Automation"), "gearshape.2.fill", "Privacy_Automation", "kTCCServiceAppleEvents"),
+            ("localnet", L("Local Network"), "network", "Privacy_LocalNetwork", "kTCCServiceLocalNetwork"),
+        ]
+
+        // Best-effort read of user TCC database only if already readable (never forces FDA).
+        let userTCC = AppPaths.applicationSupport.appendingPathComponent("com.apple.TCC/TCC.db")
+        var grantedByService: [String: [String]] = [:]
+        var readable = false
+        if FileManager.default.isReadableFile(atPath: userTCC.path) {
+            let query = "SELECT service, client FROM access WHERE auth_value = 2;"
+            let run = Shell.run(FsTool.sqlitePath, ["-readonly", "-separator", "\t", userTCC.path, query], timeout: 5)
+            if run.succeeded {
+                readable = true
+                for line in run.stdout.components(separatedBy: .newlines) {
+                    let parts = line.components(separatedBy: "\t")
+                    guard parts.count >= 2 else { continue }
+                    let service = parts[0].trimmingCharacters(in: .whitespaces)
+                    let client = parts[1].trimmingCharacters(in: .whitespaces)
+                    guard !service.isEmpty, !client.isEmpty else { continue }
+                    var list = grantedByService[service] ?? []
+                    if !list.contains(client) { list.append(client) }
+                    grantedByService[service] = list
+                }
+            }
+        }
+
+        return definitions.map { def in
+            TCCPermissionCategory(
+                id: def.id,
+                title: def.title,
+                symbol: def.symbol,
+                settingsURL: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(def.anchor)",
+                tccServiceKey: def.service,
+                grantedApps: (grantedByService[def.service] ?? []).sorted(),
+                readable: readable
+            )
         }
     }
 
@@ -203,7 +323,50 @@ enum PrivacyScanner {
         return (items, hasProfile ? profile : nil)
     }
 
+    // MARK: Orion (WebKit)
+
+    static func scanOrion(
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> (items: [ScanItem], profiles: [BrowserProfileSummary]) {
+        let root = AppPaths.applicationSupport.appendingPathComponent("Orion/Defaults", isDirectory: true)
+        guard readableProfileDirectory(root, skipped: &skipped) else { return ([], []) }
+        let running = SystemActions.isRunning(bundleID: BrowserKind.orion.bundleID)
+        var items: [ScanItem] = []
+        let location = "Orion"
+        items += add(file: AppPaths.caches.appendingPathComponent("com.kagi.kagimacOS"), category: .browserCache, browser: .orion, profile: "Default", running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+        items += add(file: root.appendingPathComponent("history"), category: .browsingHistory, browser: .orion, profile: "Default", running: running, location: location, detail: L("Clearing history removes the list of sites you visited. You stay signed in."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+        items += add(file: root.appendingPathComponent("cookies"), category: .cookies, browser: .orion, profile: "Default", running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+        items += add(file: root.appendingPathComponent("WebsiteData"), category: .websiteData, browser: .orion, profile: "Default", running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+        let profile = BrowserProfileSummary(id: "orion|\(root.path)", browser: .orion, profileName: "Default", root: root, isRunning: running)
+        return (items, [profile])
+    }
+
     // MARK: Chromium
+
+    static func chromiumProfileRoot(for browser: BrowserKind) -> URL? {
+        switch browser {
+        case .chrome:
+            return AppPaths.applicationSupport.appendingPathComponent("Google/Chrome", isDirectory: true)
+        case .chromeBeta:
+            return AppPaths.applicationSupport.appendingPathComponent("Google/Chrome Beta", isDirectory: true)
+        case .chromeCanary:
+            return AppPaths.applicationSupport.appendingPathComponent("Google/Chrome Canary", isDirectory: true)
+        case .brave:
+            return AppPaths.applicationSupport.appendingPathComponent("BraveSoftware/Brave-Browser", isDirectory: true)
+        case .arc:
+            return AppPaths.applicationSupport.appendingPathComponent("Arc/User Data", isDirectory: true)
+        case .vivaldi:
+            return AppPaths.applicationSupport.appendingPathComponent("Vivaldi", isDirectory: true)
+        case .edge:
+            return AppPaths.applicationSupport.appendingPathComponent("Microsoft Edge", isDirectory: true)
+        case .opera:
+            return AppPaths.applicationSupport.appendingPathComponent("com.operasoftware.Opera", isDirectory: true)
+        default:
+            return nil
+        }
+    }
 
     static func scanChromium(
         browser: BrowserKind,
@@ -211,21 +374,11 @@ enum PrivacyScanner {
         skipped: inout [SkippedItem],
         cancelled: @escaping @Sendable () -> Bool
     ) -> (items: [ScanItem], profiles: [BrowserProfileSummary]) {
-        let roots: [URL]
-        switch browser {
-        case .chrome:
-            roots = [AppPaths.applicationSupport.appendingPathComponent("Google/Chrome", isDirectory: true)]
-        case .edge:
-            roots = [AppPaths.applicationSupport.appendingPathComponent("Microsoft Edge", isDirectory: true)]
-        case .opera:
-            roots = [AppPaths.applicationSupport.appendingPathComponent("com.operasoftware.Opera", isDirectory: true)]
-        default:
-            roots = []
-        }
+        guard let root = chromiumProfileRoot(for: browser) else { return ([], []) }
         var items: [ScanItem] = []
         var profiles: [BrowserProfileSummary] = []
         let running = SystemActions.isRunning(bundleID: browser.bundleID)
-        for root in roots where readableProfileDirectory(root, skipped: &skipped) {
+        if readableProfileDirectory(root, skipped: &skipped) {
             for profileURL in ExtensionsScanner.discoverChromiumProfiles(root: root) {
                 if cancelled() { break }
                 let profileName = profileURL.standardizedFileURL == root.standardizedFileURL ? "Default" : profileURL.lastPathComponent
@@ -241,7 +394,6 @@ enum PrivacyScanner {
                 for cache in caches {
                     items += add(file: profileURL.appendingPathComponent(cache), category: .browserCache, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
                 }
-                // On macOS, Chromium stores its main HTTP disk cache under ~/Library/Caches.
                 for macCache in chromiumSystemCachePaths(browser: browser, profileName: profileName) {
                     items += add(file: macCache, category: .browserCache, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
                 }
@@ -267,6 +419,22 @@ enum PrivacyScanner {
         case .chrome:
             base = AppPaths.caches.appendingPathComponent("Google/Chrome/\(profileName)", isDirectory: true)
             return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
+        case .chromeBeta:
+            base = AppPaths.caches.appendingPathComponent("Google/Chrome Beta/\(profileName)", isDirectory: true)
+            return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
+        case .chromeCanary:
+            base = AppPaths.caches.appendingPathComponent("Google/Chrome Canary/\(profileName)", isDirectory: true)
+            return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
+        case .brave:
+            base = AppPaths.caches.appendingPathComponent("BraveSoftware/Brave-Browser/\(profileName)", isDirectory: true)
+            return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
+        case .arc:
+            base = AppPaths.caches.appendingPathComponent("Arc/\(profileName)", isDirectory: true)
+            let alt = AppPaths.caches.appendingPathComponent("company.thebrowser.Browser", isDirectory: true)
+            return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache"), alt.appendingPathComponent("Cache")]
+        case .vivaldi:
+            base = AppPaths.caches.appendingPathComponent("Vivaldi/\(profileName)", isDirectory: true)
+            return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
         case .edge:
             base = AppPaths.caches.appendingPathComponent("Microsoft Edge/\(profileName)", isDirectory: true)
             return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
@@ -278,7 +446,7 @@ enum PrivacyScanner {
         }
     }
 
-    // MARK: Firefox
+    // MARK: Gecko (Firefox, Firefox Developer Edition, Zen Browser)
 
     private static func readableProfileDirectory(_ url: URL, skipped: inout [SkippedItem]) -> Bool {
         guard access(url.path, R_OK | X_OK) != 0 else { return true }
@@ -293,33 +461,53 @@ enum PrivacyScanner {
         skipped: inout [SkippedItem],
         cancelled: @escaping @Sendable () -> Bool
     ) -> (items: [ScanItem], profiles: [BrowserProfileSummary]) {
-        let root = AppPaths.applicationSupport.appendingPathComponent("Firefox/Profiles", isDirectory: true)
+        scanGecko(browser: .firefox, ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+    }
+
+    static func scanGecko(
+        browser: BrowserKind,
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> (items: [ScanItem], profiles: [BrowserProfileSummary]) {
+        let root: URL
+        let cacheRoot: URL
+        switch browser {
+        case .firefox, .firefoxDev:
+            root = AppPaths.applicationSupport.appendingPathComponent("Firefox/Profiles", isDirectory: true)
+            cacheRoot = AppPaths.caches.appendingPathComponent("Firefox/Profiles", isDirectory: true)
+        case .zen:
+            root = AppPaths.applicationSupport.appendingPathComponent("zen/Profiles", isDirectory: true)
+            cacheRoot = AppPaths.caches.appendingPathComponent("zen/Profiles", isDirectory: true)
+        default:
+            return ([], [])
+        }
         guard readableProfileDirectory(root, skipped: &skipped) else { return ([], []) }
-        let running = SystemActions.isRunning(bundleID: BrowserKind.firefox.bundleID)
+        let running = SystemActions.isRunning(bundleID: browser.bundleID)
         var items: [ScanItem] = []
         var profiles: [BrowserProfileSummary] = []
         for profileURL in FileSafety.children(of: root) where FileSafety.isDirectory(profileURL) {
             if cancelled() { break }
             let profileName = profileURL.lastPathComponent
+            let isDevProfile = profileName.lowercased().contains("dev-edition")
+            if browser == .firefoxDev && !isDevProfile { continue }
+            if browser == .firefox && isDevProfile { continue }
             profiles.append(BrowserProfileSummary(
-                id: "firefox|\(profileURL.path)",
-                browser: .firefox,
+                id: "\(browser.rawValue)|\(profileURL.path)",
+                browser: browser,
                 profileName: profileName,
                 root: profileURL,
                 isRunning: running
             ))
-            let location = "Firefox — \(profileName)"
-            // On macOS, Firefox stores cache2 under ~/Library/Caches/Firefox/Profiles/<profile>/cache2;
-            // keep the profile-directory fallback for custom/fixture profiles.
-            let macFirefoxCache = AppPaths.caches.appendingPathComponent("Firefox/Profiles/\(profileName)/cache2", isDirectory: true)
-            items += add(file: macFirefoxCache, category: .browserCache, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-            items += add(file: profileURL.appendingPathComponent("cache2"), category: .browserCache, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-            items += add(file: profileURL.appendingPathComponent("cookies.sqlite"), category: .cookies, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-            items += add(file: profileURL.appendingPathComponent("places.sqlite"), category: .browsingHistory, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing history removes the list of sites you visited. You stay signed in."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-            items += add(file: profileURL.appendingPathComponent("places.sqlite"), category: .downloadHistory, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Downloaded files are kept. Only the list of downloads is cleared."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-            // Keep sessionstore-backups out of website data so open-tab recovery is never lost.
+            let location = "\(browser.displayName) — \(profileName)"
+            let macGeckoCache = cacheRoot.appendingPathComponent("\(profileName)/cache2", isDirectory: true)
+            items += add(file: macGeckoCache, category: .browserCache, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+            items += add(file: profileURL.appendingPathComponent("cache2"), category: .browserCache, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+            items += add(file: profileURL.appendingPathComponent("cookies.sqlite"), category: .cookies, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+            items += add(file: profileURL.appendingPathComponent("places.sqlite"), category: .browsingHistory, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing history removes the list of sites you visited. You stay signed in."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+            items += add(file: profileURL.appendingPathComponent("places.sqlite"), category: .downloadHistory, browser: browser, profile: profileName, running: running, location: location, detail: L("Downloaded files are kept. Only the list of downloads is cleared."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             for website in ["storage", "IndexedDB"] {
-                items += add(file: profileURL.appendingPathComponent(website), category: .websiteData, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+                items += add(file: profileURL.appendingPathComponent(website), category: .websiteData, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             }
         }
         return (items, profiles)
@@ -375,24 +563,15 @@ enum PrivacyScanner {
         if category == .browsingHistory || category == .cookies || category == .websiteData || category == .downloadHistory {
             item.isProtected = running
         }
-        // The download-history row shares a database file with history. Keep a
-        // distinct identity so the review can show both actions separately.
         if category == .downloadHistory {
             item.id = "\(category.rawValue)|downloads|\(file.path)"
-            // Clearing download records does not free the database's bytes;
-            // the downloaded files are deliberately kept.
             item.size = 0
         }
         return [item]
     }
 
-    /// SQLite write-ahead logs are part of the same browser database. They are
-    /// included in the confirmation so clearing history/cookies does not leave
-    /// a WAL behind with the old records.
     static func sidecarItems(for item: ScanItem) -> [ScanItem] {
         guard item.category == .cookies || item.category == .browsingHistory || item.category == .websiteData else { return [] }
-        // Firefox history is cleared in place with SQL; places.sqlite and its
-        // WAL also hold bookmarks, so they are never moved.
         if isFirefoxHistory(item) { return [] }
         var result: [ScanItem] = []
         for suffix in ["-wal", "-shm"] {
@@ -445,20 +624,20 @@ enum PrivacyScanner {
         return summaries.sorted { $0.name < $1.name }
     }
 
-    // MARK: Clearing Firefox history
+    // MARK: Clearing Gecko history (Firefox, Firefox Dev, Zen)
 
     static func isFirefoxHistory(_ item: ScanItem) -> Bool {
-        item.category == .browsingHistory && item.bundleID == BrowserKind.firefox.bundleID
+        guard item.category == .browsingHistory,
+              let bundleID = item.bundleID,
+              let browser = BrowserKind.allCases.first(where: { $0.bundleID == bundleID }) else { return false }
+        return browser.isGecko
     }
 
-    /// Clears visits and unbookmarked places inside places.sqlite. The file is
-    /// never moved, because it also holds the person's bookmarks.
     static func clearFirefoxHistory(item: ScanItem, ignoreList: [String] = []) -> ItemResult {
-        if SystemActions.isRunning(bundleID: BrowserKind.firefox.bundleID) {
+        let bundleID = item.bundleID ?? BrowserKind.firefox.bundleID
+        if SystemActions.isRunning(bundleID: bundleID) {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: L("This browser is running. Quit it and rescan before clearing history or cookies."), bytes: 0)
         }
-        // The database is edited in place, so a change made by clearing download
-        // records just before is expected; every other check still applies.
         if let error = FileSafety.validate(item, scope: .privacy, ignoreList: ignoreList), error != .changed {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: error.localizedDescription, bytes: 0)
         }
@@ -479,10 +658,7 @@ enum PrivacyScanner {
         if let error = FileSafety.validate(item, scope: .privacy, ignoreList: ignoreList) {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: error.localizedDescription, bytes: 0)
         }
-        switch browser {
-        case .chrome, .edge, .opera:
-            // Clear optional auxiliary tables best-effort, then require the
-            // primary `downloads` table delete to succeed.
+        if browser.isChromium {
             let auxiliary = [
                 "PRAGMA busy_timeout=3000; DELETE FROM downloads_url_chains;",
                 "PRAGMA busy_timeout=3000; DELETE FROM downloads_slices;"
@@ -493,17 +669,17 @@ enum PrivacyScanner {
             let primary = Shell.run(FsTool.sqlitePath, [item.path, "PRAGMA busy_timeout=3000; DELETE FROM downloads;"], timeout: 12)
             let success = primary.succeeded
             return ItemResult(path: item.path, name: item.name, category: item.category, success: success, skipped: false, message: success ? nil : (primary.stderr.isEmpty ? L("One or more browser files could not be cleared. Quit the browser and try again.") : primary.stderr), bytes: 0)
-        case .firefox:
+        }
+        if browser.isGecko {
             let sql = "PRAGMA busy_timeout=3000; DELETE FROM moz_annos WHERE anno_attribute_id IN (SELECT id FROM moz_anno_attributes WHERE name LIKE 'downloads/%');"
             let run = Shell.run(FsTool.sqlitePath, [item.path, sql], timeout: 12)
             return ItemResult(path: item.path, name: item.name, category: item.category, success: run.succeeded, skipped: false, message: run.succeeded ? nil : run.stderr, bytes: 0)
-        case .safari:
+        }
+        if browser == .safari {
             guard let data = try? Data(contentsOf: item.url),
                   let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) else {
                 return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: L("Safari data was not readable. Grant Full Disk Access only if you want Safari history and cookies included."), bytes: 0)
             }
-            // Downloads.plist is a dictionary with the list under DownloadHistory;
-            // keep every other key and empty only that list.
             let cleared: Any
             if var dict = plist as? [String: Any] {
                 dict["DownloadHistory"] = [Any]()
@@ -523,5 +699,6 @@ enum PrivacyScanner {
                 return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: false, message: (error as NSError).localizedDescription, bytes: 0)
             }
         }
+        return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: L("Unsupported"), bytes: 0)
     }
 }

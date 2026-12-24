@@ -18,17 +18,29 @@ struct DiskCleanupView: View {
         return order.compactMap { category in
             let items = visibleItems.filter { $0.category == category }
             guard !items.isEmpty else { return nil }
-            return CategoryGroup(category: category, items: items.sorted {
-                if $0.location != $1.location { return $0.location < $1.location }
-                return $0.size > $1.size
-            })
+            let sorted: [ScanItem]
+            if category == .largeFile {
+                // Respect the user's chosen Large Files sort order.
+                sorted = items
+            } else {
+                sorted = items.sorted {
+                    if $0.location != $1.location { return $0.location < $1.location }
+                    return $0.size > $1.size
+                }
+            }
+            return CategoryGroup(category: category, items: sorted)
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if !model.isScanning, let entry = model.report?.firstUnreadable {
+            modeTabs
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
+                .padding(.bottom, 10)
+
+            if !model.isScanning, let entry = model.report?.firstUnreadable, model.mode != .spaceMap {
                 PartialScanBanner(entry: entry) { model.startScan() }
                     .padding(.horizontal, Layout.horizontalPadding)
                     .contentColumn()
@@ -40,58 +52,36 @@ struct DiskCleanupView: View {
                     .contentColumn()
                     .padding(.bottom, 10)
             }
-            modeBanner
-                .padding(.horizontal, Layout.horizontalPadding)
-                .contentColumn()
-                .padding(.bottom, model.mode == .cleanup ? 0 : 10)
-            if model.mode == .largeFiles {
-                HStack(spacing: 10) {
-                    Text(L("Minimum size")).font(.system(size: 11.5, weight: .medium))
-                    Picker("", selection: Binding(
-                        get: { Int(model.minimumSizeMB) },
-                        set: { model.minimumSizeMB = Int64($0); app.settings.largeFileThresholdMB = $0 }
-                    )) {
-                        ForEach([10, 50, 100, 500, 1_000], id: \.self) { value in
-                            Text("\(value) MB").tag(value)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 110)
-                    Button(L("Scan Again")) {
-                        if let root = model.largeFileRoot {
-                            model.startLargeFileScan(root: root, minimumMB: model.minimumSizeMB)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    Spacer()
-                    Text(L("Nothing is selected by default.")).font(.system(size: 10.5)).foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, Layout.horizontalPadding)
-                .contentColumn()
-                .padding(.bottom, 8)
-            }
-            if let report = model.report {
-                stats(report)
+
+            if model.mode == .spaceMap {
+                spaceMapBody
+            } else {
+                modeBanner
                     .padding(.horizontal, Layout.horizontalPadding)
                     .contentColumn()
-                    .padding(.bottom, 10)
-                resultsList
-                    .contentColumn()
-            } else if !model.isScanning {
-                EmptyStateView(
-                    icon: "internaldrive",
-                    title: L("Scan your Mac to see what can go."),
-                    message: L("Read-only scan. Your selection starts empty and nothing changes until you confirm."),
-                    actionTitle: L("Scan for junk"),
-                    action: { model.startScan() }
-                )
+                    .padding(.bottom, model.mode == .cleanup ? 0 : 10)
+                if model.mode == .largeFiles {
+                    largeFileFilterBar
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 8)
+                }
+                if let report = model.report {
+                    stats(report)
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 10)
+                    resultsList
+                        .contentColumn()
+                } else if !model.isScanning {
+                    emptyViewForMode
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.report != nil {
+            if model.mode != .spaceMap && model.report != nil {
                 bottomBar
             }
         }
@@ -109,7 +99,7 @@ struct DiskCleanupView: View {
             ItemDetailView(item: item)
         }
         .sheet(isPresented: $showSkipped) {
-            SkippedSheet(skipped: model.skipped)
+            SkippedSheet(skipped: model.mode == .spaceMap ? model.spaceMapSkipped : model.skipped)
         }
         .sheet(isPresented: $showDrivePicker) {
             DrivePickerSheet(volumes: model.driveChoices) { volume in
@@ -130,18 +120,193 @@ struct DiskCleanupView: View {
         }
     }
 
+    @ViewBuilder
+    private var emptyViewForMode: some View {
+        switch model.mode {
+        case .largeFiles:
+            EmptyStateView(
+                icon: "doc.zipper",
+                title: L("Find large files"),
+                message: L("Choose a folder to look for large files by size, type and age. Nothing is selected automatically."),
+                actionTitle: L("Choose Folder…"),
+                action: { chooseLargeFileFolder() }
+            )
+        case .external:
+            EmptyStateView(
+                icon: "externaldrive",
+                title: L("Inspect an external drive"),
+                message: L("Review an external drive's Trash and temporary files before cleaning."),
+                actionTitle: L("Scan external drive…"),
+                action: { openExternalPicker() }
+            )
+        default:
+            EmptyStateView(
+                icon: "internaldrive",
+                title: L("Scan your Mac to see what can go."),
+                message: L("Read-only scan covering caches, developer & AI tool caches, old installers, logs, crash reports and Trash. Nothing changes until you confirm."),
+                actionTitle: L("Scan for junk"),
+                action: { model.startScan() }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var spaceMapBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let rootNode = model.spaceMapNode {
+                    DiskSpaceMapView(
+                        rootNode: rootNode,
+                        truncated: model.spaceMapTruncated,
+                        onTrashNode: { node in model.requestTrashMapNode(node) },
+                        onChooseFolder: { chooseSpaceMapFolder() },
+                        onRescan: { model.startSpaceMapScan() }
+                    )
+                } else if !model.isScanning {
+                    EmptyStateView(
+                        icon: "circle.dashed.inset.filled",
+                        title: L("Visual Disk Space Map"),
+                        message: L("Explore what is using storage with an interactive Sunburst or Treemap view. Drill into folders, preview with Quick Look, and move unwanted files to the Trash."),
+                        actionTitle: L("Map Home Folder"),
+                        action: { model.startSpaceMapScan(root: AppPaths.home) }
+                    )
+                    .frame(height: 360)
+                }
+            }
+            .padding(.horizontal, Layout.horizontalPadding)
+            .padding(.bottom, 24)
+            .contentColumn()
+        }
+    }
+
+    private var modeTabs: some View {
+        HStack(spacing: 6) {
+            modePill(.cleanup, title: L("Cleanup"), symbol: "sparkles") {
+                if model.mode != .cleanup { model.switchToCleanup() }
+            }
+            modePill(.largeFiles, title: L("Large files"), symbol: "doc.zipper") {
+                if model.mode != .largeFiles {
+                    model.mode = .largeFiles
+                    if model.largeFileRoot == nil {
+                        model.startLargeFileScan(root: AppPaths.home, minimumMB: model.minimumSizeMB)
+                    } else if model.report == nil {
+                        model.startScan()
+                    }
+                }
+            }
+            modePill(.spaceMap, title: L("Space Map"), symbol: "circle.dashed.inset.filled") {
+                if model.mode != .spaceMap {
+                    model.mode = .spaceMap
+                    if model.spaceMapNode == nil && !model.isScanning {
+                        model.startSpaceMapScan(root: AppPaths.home)
+                    }
+                }
+            }
+            modePill(.external, title: L("External drive"), symbol: "externaldrive") {
+                openExternalPicker()
+            }
+            Spacer()
+            if model.mode == .spaceMap {
+                Button(L("Home")) { model.startSpaceMapScan(root: AppPaths.home) }
+                    .buttonStyle(.bordered).controlSize(.small)
+                Button(L("Downloads")) { model.startSpaceMapScan(root: AppPaths.home.appendingPathComponent("Downloads")) }
+                    .buttonStyle(.bordered).controlSize(.small)
+                Button("Library") { model.startSpaceMapScan(root: AppPaths.library) }
+                    .buttonStyle(.bordered).controlSize(.small)
+            }
+        }
+    }
+
+    private func modePill(_ target: DiskCleanupModel.Mode, title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        let active = model.mode == target
+        return Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold))
+                Text(title).font(.system(size: 11, weight: active ? .semibold : .medium))
+            }
+            .foregroundStyle(active ? Color.white : Color.primary.opacity(0.78))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5.5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(active ? Palette.accent : Palette.card(scheme))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(active ? Color.clear : Palette.stroke(scheme), lineWidth: 1))
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var largeFileFilterBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Picker(L("Minimum size"), selection: Binding(
+                    get: { Int(model.minimumSizeMB) },
+                    set: { model.minimumSizeMB = Int64($0); app.settings.largeFileThresholdMB = $0 }
+                )) {
+                    ForEach([10, 50, 100, 500, 1_000], id: \.self) { value in
+                        Text("\(value) MB+").tag(value)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 96)
+
+                Picker(L("Type"), selection: $model.largeFileType) {
+                    ForEach(LargeFileType.allCases) { kind in Text(kind.title).tag(kind) }
+                }
+                .labelsHidden()
+                .frame(width: 118)
+
+                Picker(L("Age"), selection: $model.largeFileAge) {
+                    ForEach(LargeFileAge.allCases) { age in Text(age.title).tag(age) }
+                }
+                .labelsHidden()
+                .frame(width: 138)
+
+                Picker(L("Sort"), selection: $model.largeFileSort) {
+                    ForEach(LargeFileSort.allCases) { sort in Text(sort.title).tag(sort) }
+                }
+                .labelsHidden()
+                .frame(width: 118)
+
+                Toggle(L("Include ~/Library"), isOn: $model.largeFileIncludeLibrary)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11))
+
+                Spacer()
+                Button(L("Scan Again")) {
+                    if let root = model.largeFileRoot {
+                        model.startLargeFileScan(root: root, minimumMB: model.minimumSizeMB)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.isScanning)
+            }
+        }
+    }
+
     private var header: some View {
-        ModuleHeader(
-            module: .disk,
-            title: model.mode == .largeFiles ? L("Large files") : (model.mode == .external ? L("External drive") : L("Disk Cleanup")),
-            message: model.mode == .largeFiles
-                ? L("Choose a folder to look for large files. Nothing is selected automatically.")
-                : L("Purr looks at caches, logs, crash reports and temporary files for your account. Backups, app resources and personal documents stay out.")
-        ) {
+        let title: String
+        let message: String
+        switch model.mode {
+        case .largeFiles:
+            title = L("Large files")
+            message = L("Find your largest files by size, type and age. Preview with Quick Look, move to Trash, or offload to an external drive.")
+        case .spaceMap:
+            title = L("Disk Space Map")
+            message = L("Interactive visual breakdown of where your storage went. System folders stay view-only.")
+        case .external:
+            title = L("External drive")
+            message = L("Inspect Trash and temporary files on a connected external drive.")
+        case .cleanup:
+            title = L("Disk Cleanup")
+            message = L("Caches, developer & AI tool caches, old installers, logs, crash reports and temporary files for your account.")
+        }
+        return ModuleHeader(module: .disk, title: title, message: message) {
             Button {
                 model.startScan()
             } label: {
-                Label(model.report == nil ? L("Scan") : L("Scan Again"), systemImage: "sparkle.magnifyingglass")
+                Label(model.mode == .spaceMap ? L("Rescan Map") : (model.report == nil ? L("Scan") : L("Scan Again")), systemImage: "sparkle.magnifyingglass")
             }
             .buttonStyle(.borderedProminent)
             .tint(Palette.accent)
@@ -152,14 +317,8 @@ struct DiskCleanupView: View {
                 Button(L("Scan for junk")) { model.switchToCleanup() }
                 Divider()
                 Button(L("Large files…")) { chooseLargeFileFolder() }
-                Button(L("Scan external drive…")) {
-                    model.refreshDrives()
-                    if model.driveChoices.isEmpty {
-                        model.toast(L("No external drive was found."))
-                    } else {
-                        showDrivePicker = true
-                    }
-                }
+                Button(L("Map custom folder…")) { chooseSpaceMapFolder() }
+                Button(L("Scan external drive…")) { openExternalPicker() }
                 if model.mode != .cleanup {
                     Divider()
                     Button(L("Close")) { model.switchToCleanup() }
@@ -169,7 +328,7 @@ struct DiskCleanupView: View {
         .padding(.horizontal, Layout.horizontalPadding)
         .contentColumn()
         .padding(.top, 20)
-        .padding(.bottom, 14)
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder
@@ -204,14 +363,24 @@ struct DiskCleanupView: View {
         let selected = model.selectedItems()
         let trashUnreadable = model.skipped.contains { $0.category == .trash && $0.unreadable == true }
         let trashValue = trashUnreadable ? "—" : Fmt.bytes(model.trashBytes)
+        var facts = [
+            SummaryFact(icon: "trash.circle", label: L("Trash"), value: trashValue, tint: Palette.amber, help: trashUnreadable ? L("Permission denied") : nil),
+            SummaryFact(icon: "minus.circle", label: L("Skipped"), value: "\(model.skipped.count)", tint: Palette.amber, help: L("Skipped with a reason"), action: { showSkipped = true })
+        ]
+        if let volume = app.diskUsage, volume.purgeable >= 100_000_000 {
+            facts.append(SummaryFact(
+                icon: "sparkles.rectangle.stack",
+                label: L("Purgeable"),
+                value: Fmt.bytes(volume.purgeable),
+                tint: Palette.blue,
+                help: L("APFS space macOS reclaims automatically (local snapshots & system caches).")
+            ))
+        }
         return SummaryCard(
             label: L("Estimated removable"),
             value: Fmt.bytes(model.estimatedBytes),
             caption: found == 1 ? L("1 item found") : L("%d items found", found),
-            facts: [
-                SummaryFact(icon: "trash.circle", label: L("Trash"), value: trashValue, tint: Palette.amber, help: trashUnreadable ? L("Permission denied") : nil),
-                SummaryFact(icon: "minus.circle", label: L("Skipped"), value: "\(model.skipped.count)", tint: Palette.amber, help: L("Skipped with a reason"), action: { showSkipped = true })
-            ]
+            facts: facts
         ) {
             SelectionSummary(
                 count: selected.count,
@@ -232,15 +401,13 @@ struct DiskCleanupView: View {
         List(selection: $model.selectedIDs) {
             ForEach(groups) { group in
                 Section {
-                    let locations = Dictionary(grouping: group.items, by: { $0.location })
-                    ForEach(locations.keys.sorted(), id: \.self) { location in
-                        locationRow(location, items: locations[location] ?? [])
-                        ForEach(locations[location] ?? []) { item in
+                    if group.category == .largeFile {
+                        ForEach(group.items) { item in
                             ScanItemRow(
                                 item: item,
                                 selected: model.selectedIDs.contains(item.id),
                                 selectable: model.isSelectable(item),
-                                showLocation: false,
+                                showLocation: true,
                                 onToggle: { model.toggle(item) },
                                 onReveal: { FileSafety.revealInFinder(item.url) },
                                 onInfo: { detailItem = item },
@@ -249,6 +416,26 @@ struct DiskCleanupView: View {
                             .tag(item.id)
                             .selectionDisabled(!model.isSelectable(item))
                             .listRowBackground(Color.clear)
+                        }
+                    } else {
+                        let locations = Dictionary(grouping: group.items, by: { $0.location })
+                        ForEach(locations.keys.sorted(), id: \.self) { location in
+                            locationRow(location, items: locations[location] ?? [])
+                            ForEach(locations[location] ?? []) { item in
+                                ScanItemRow(
+                                    item: item,
+                                    selected: model.selectedIDs.contains(item.id),
+                                    selectable: model.isSelectable(item),
+                                    showLocation: false,
+                                    onToggle: { model.toggle(item) },
+                                    onReveal: { FileSafety.revealInFinder(item.url) },
+                                    onInfo: { detailItem = item },
+                                    onIgnore: { app.ignore(item) }
+                                )
+                                .tag(item.id)
+                                .selectionDisabled(!model.isSelectable(item))
+                                .listRowBackground(Color.clear)
+                            }
                         }
                     }
                 } header: {
@@ -320,20 +507,58 @@ struct DiskCleanupView: View {
                     Rectangle().fill(Palette.stroke(scheme)).frame(height: 1)
                 }
             }
-            SelectionBar(
-                count: selected.count,
-                bytes: selected.reduce(0) { $0 + $1.size },
-                primaryTitle: model.mode == .external ? L("Permanent Delete") : L("Remove"),
-                primaryIcon: "trash",
-                isDestructive: model.mode == .external,
-                isEnabled: !selected.isEmpty && !model.isWorking && !model.isScanning
-            ) {
-                model.requestRemoveSelected()
-            } onClear: {
-                model.deselectAll()
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: selected.isEmpty ? "circle" : "checkmark.circle.fill")
+                        .foregroundStyle(selected.isEmpty ? Color.secondary : Palette.accent)
+                    Text(selected.isEmpty
+                         ? L("Nothing selected")
+                         : "\(Fmt.items(selected.count)) · \(Fmt.bytes(selected.reduce(0) { $0 + $1.size }))")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(selected.isEmpty ? .secondary : .primary)
+                    if !selected.isEmpty {
+                        Button(L("Clear")) { model.deselectAll() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+                Spacer()
+                if model.mode == .largeFiles {
+                    Button {
+                        chooseExternalMoveDestination()
+                    } label: {
+                        Label(L("Move to Drive…"), systemImage: "externaldrive.badge.plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(selected.isEmpty || model.isWorking || model.isScanning)
+                    .help(L("Copy selected large files to another drive or folder, verify, then move the originals to Trash."))
+                }
+                Button {
+                    model.requestRemoveSelected()
+                } label: {
+                    Label(model.mode == .external ? L("Permanent Delete") : L("Remove"), systemImage: "trash")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(model.mode == .external ? Palette.coral : Palette.accent)
+                .controlSize(.large)
+                .disabled(selected.isEmpty || model.isWorking || model.isScanning)
             }
+            .padding(.horizontal, Layout.horizontalPadding)
+            .padding(.vertical, 11)
+            .contentColumn()
+            .bottomBarSurface()
         }
         .background(Palette.barSurface(scheme))
+    }
+
+    private func openExternalPicker() {
+        model.refreshDrives()
+        if model.driveChoices.isEmpty {
+            model.toast(L("No external drive was found."))
+        } else {
+            showDrivePicker = true
+        }
     }
 
     private func chooseLargeFileFolder() {
@@ -347,6 +572,34 @@ struct DiskCleanupView: View {
             let threshold = Int64(app.settings.largeFileThresholdMB)
             model.minimumSizeMB = threshold
             model.startLargeFileScan(root: url, minimumMB: threshold)
+        }
+    }
+
+    private func chooseSpaceMapFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = L("Map Folder")
+        panel.message = L("Choose a folder to visualize its disk usage.")
+        if panel.runModal() == .OK, let url = panel.url {
+            model.startSpaceMapScan(root: url)
+        }
+    }
+
+    private func chooseExternalMoveDestination() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = L("Move Here")
+        panel.message = L("Choose a destination folder (such as an external drive). Purr copies and verifies files before moving originals to the Trash.")
+        if let firstExternal = model.driveChoices.first {
+            panel.directoryURL = firstExternal.url
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            model.requestMoveToExternal(destinationFolder: url)
         }
     }
 }

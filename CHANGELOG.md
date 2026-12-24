@@ -6,6 +6,27 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-24
+
+### Added
+
+- **Developer & AI Clutter + Old Installers in Disk Cleanup**: safe user-space detection of Xcode DerivedData/Archives/DeviceSupport/CoreSimulator, Homebrew, npm/pnpm/yarn, Cargo, Gradle, Maven, pip/uv, CocoaPods, Playwright, Ollama/Hugging Face/LM Studio local models and caches, Claude/Codex CLI caches, and old `.dmg`/`.pkg` installers (> 7 days in Downloads/Desktop), plus friendly app names, icons and regrowth explanations for caches.
+- **Interactive Disk Space Map**: visual Sunburst and Treemap storage explorer inside Disk Cleanup with breadcrumb drill-down, Quick Look preview, Reveal in Finder and guarded Move to Trash.
+- **Large Files overhaul**: sorts before capping at the top 500 matches, adds file-type/age/sort filters, opt-in `~/Library` inclusion (with protected folders guarded), Quick Look previews, and **Move to Drive…** (copy + size verification + Trash original).
+- **APFS purgeable space breakdown**: surfaces truly free vs. macOS purgeable space in Disk Cleanup, Mac Health Disk and Optimize.
+- **Uninstaller overhaul, App Reset & Sentinel Trash Watcher**: one-level subfolder app discovery, concurrent sizing without serial `du`, pure Swift Mach-O architecture detection (Apple Silicon / Universal / Intel Rosetta), last-used date, Homebrew Caskroom detection, sort/filter toolbar, drag-and-drop `.app` inspection, **App Reset** (Trash support files while keeping `.app`), optional corroborated plain-name associations (unchecked by default), and opt-in **Sentinel** monitoring of `~/.Trash` for newly trashed apps with leftover support files.
+- **Multi-channel App Updater & Skip Version**: adds Homebrew Casks (`brew outdated --cask --greedy --json=v2` + confirmed `brew upgrade --cask` without sudo), Electron (`app-update.yml` / `latest-mac.yml`) and GitHub Releases alongside Sparkle, App Store and Software Update, plus channel filtering and per-version **Skip This Version** / Unskip.
+- **Expanded Browsers & TCC Permissions**: adds Brave, Arc, Vivaldi, Chrome Beta/Canary, Firefox Developer Edition, Zen Browser and Orion to Privacy and Extensions, plus a **macOS Privacy Permissions (TCC)** quick-links card in Privacy.
+- **Deeper Security Check-up**: adds Lock Screen password-after-sleep, Lockdown Mode, user LaunchAgent code-signature audit, cross-scan new LaunchAgent persistence detection, process app icons, and opt-in cached reverse-DNS hostname lookup in Connections.
+- **Customizable Menu Bar, Interactive Charts, JSONL Activity History & CSV Export**: choose and reorder live Menu Bar indicators (CPU, RAM, GPU, Disk free, Network, Battery), macOS 26+ Menu Bar visibility guidance, hover scrubbing tooltips on Mac Health charts, append-only `health-history.jsonl` with automatic migration, and CSV export for Activity and Cleanup history.
+- **Unified Permissions Readiness, Xcode String Catalog & Homebrew Cask**: new Settings → Permissions readiness tab, migration of all 2,100+ English/Dutch strings into `Purr/Resources/Localizable.xcstrings`, and `Casks/purr.rb` + automatic `dist/purr.rb` generation in `scripts/release.sh`.
+
+### Fixed
+
+- **Root/system process visibility in Mac Health & Optimize**: `HealthSampler` now reads non-user system processes (`WindowServer`, `mds_stores`, `backupd`, `kernel_task`) read-only (`canManage = false`), fixing Optimize's Spotlight/Time Machine indexer detection and making Top CPU/Memory truthful.
+- **Global Scan duplicate I/O**: `Optimize` now reuses Disk Cleanup, Maintenance and Login Items results during Global Scan instead of rescanning caches, logs and LaunchAgents from scratch.
+- **Maintenance & Optimize coverage**: deepened broken-alias traversal (depth 6, skipping heavy build/VCS folders), added explicit 2,000-file log cap messaging in Disk Cleanup, and added non-admin user Launch Services (`lsregister`) and user font cache (`atsutil`) refresh tasks in Optimize.
+
 ## [1.8.0] - 2026-12-24
 
 ### Added
@@ -236,6 +257,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.9.0]: https://github.com/Stijnus/purr/releases/tag/v1.9.0
 [1.8.0]: https://github.com/Stijnus/purr/releases/tag/v1.8.0
 [1.7.0]: https://github.com/Stijnus/purr/releases/tag/v1.7.0
 [1.6.9]: https://github.com/Stijnus/purr/releases/tag/v1.6.9

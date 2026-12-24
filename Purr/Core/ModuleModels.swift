@@ -38,7 +38,7 @@ class BaseScanModel: ObservableObject {
     var defaultActionScope: ActionScope = .none
     var actionTitleKey = "Move to Trash"
     var scanTask: Task<Void, Never>?
-    private(set) var cancelFlag = CancelFlag()
+    var cancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
 
     init(module: ModuleID, settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
@@ -249,13 +249,23 @@ class BaseScanModel: ObservableObject {
 // MARK: - Disk cleanup
 
 final class DiskCleanupModel: BaseScanModel {
-    enum Mode: String { case cleanup, largeFiles, external }
+    enum Mode: String { case cleanup, largeFiles, spaceMap, external }
 
     @Published var mode: Mode = .cleanup
     @Published var externalVolume: VolumeInfo?
     @Published var largeFileRoot: URL?
     @Published var minimumSizeMB: Int64 = 100
+    @Published var largeFileIncludeLibrary = false
+    @Published var largeFileType: LargeFileType = .all
+    @Published var largeFileAge: LargeFileAge = .any
+    @Published var largeFileSort: LargeFileSort = .largest
     @Published var driveChoices: [VolumeInfo] = []
+
+    // Space Map state
+    @Published var spaceMapRoot: URL = AppPaths.home
+    @Published var spaceMapNode: DiskMapNode?
+    @Published var spaceMapTruncated = false
+    @Published var spaceMapSkipped: [SkippedItem] = []
 
     override init(module: ModuleID = .disk, settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
         super.init(module: module, settings: settings, ignoreList: ignoreList, history: history)
@@ -270,6 +280,12 @@ final class DiskCleanupModel: BaseScanModel {
         let volume = externalVolume?.url
         let root = largeFileRoot
         let threshold = max(1, minimumSizeMB) * 1_000_000
+        let lfOptions = DiskCleanupScanner.LargeFileOptions(
+            includeLibrary: largeFileIncludeLibrary,
+            fileType: largeFileType,
+            ageFilter: largeFileAge,
+            sort: largeFileSort
+        )
         return { ignore, progress, cancelled in
             switch mode {
             case .cleanup:
@@ -279,12 +295,18 @@ final class DiskCleanupModel: BaseScanModel {
                 return DiskCleanupScanner.scan(options: DiskCleanupScanner.Options(includeTrash: true, externalVolume: volume), ignoreList: ignore, progress: progress, cancelled: cancelled)
             case .largeFiles:
                 guard let root else { return ScanReport.empty() }
-                return DiskCleanupScanner.scanLargeFiles(root: root, minimumSize: threshold, ignoreList: ignore, progress: progress, cancelled: cancelled)
+                return DiskCleanupScanner.scanLargeFiles(root: root, minimumSize: threshold, ignoreList: ignore, options: lfOptions, progress: progress, cancelled: cancelled)
+            case .spaceMap:
+                return ScanReport.empty()
             }
         }
     }
 
     override func runScan() async {
+        if mode == .spaceMap {
+            await runSpaceMapScan()
+            return
+        }
         if mode == .external, let volume = externalVolume {
             extraRoots = [volume.url]
         } else if mode == .largeFiles, let root = largeFileRoot {
@@ -293,6 +315,91 @@ final class DiskCleanupModel: BaseScanModel {
             extraRoots = []
         }
         await super.runScan()
+    }
+
+    func startSpaceMapScan(root: URL? = nil) {
+        if let root { spaceMapRoot = root }
+        mode = .spaceMap
+        extraRoots = [spaceMapRoot]
+        startScan()
+    }
+
+    private func runSpaceMapScan() async {
+        cancelFlag.cancel()
+        let flag = CancelFlag()
+        cancelFlag = flag
+        isScanning = true
+        progress = 0.04
+        phase = L("Mapping %@…", spaceMapRoot.lastPathComponent)
+        let root = spaceMapRoot
+        let ignore = ignoreList.paths
+        let relay = ScanProgressRelay { update in
+            Task { @MainActor in
+                guard !flag.isCancelled else { return }
+                self.progress = max(0.02, min(0.99, update.fraction))
+                self.phase = update.message
+            }
+        }
+        let output = await Task.detached(priority: .userInitiated) {
+            DiskMapScanner.scan(root: root, ignoreList: ignore, progress: { relay.send($0) }, cancelled: { flag.isCancelled })
+        }.value
+        guard flag === cancelFlag else { return }
+        guard !flag.isCancelled else {
+            isScanning = false
+            phase = L("Scan cancelled")
+            progress = 0
+            toast(L("Scan cancelled"))
+            return
+        }
+        spaceMapNode = output?.root
+        spaceMapTruncated = output?.truncated ?? false
+        spaceMapSkipped = output?.skipped ?? []
+        isScanning = false
+        progress = 1
+        phase = L("Map ready")
+    }
+
+    func requestTrashMapNode(_ node: DiskMapNode) {
+        guard !node.isProtected, !node.isSyntheticGroup else {
+            toast(L("This location is protected"))
+            return
+        }
+        guard let fp = FileSafety.fingerprint(of: node.url) else {
+            toast(L("Already gone"))
+            return
+        }
+        let item = ScanItem.make(
+            url: node.url,
+            category: .largeFile,
+            size: node.size,
+            fingerprint: fp,
+            location: PathDisplay.short(node.url.deletingLastPathComponent().path),
+            detail: L("Selected from Disk Space Map"),
+            scope: .diskCleanup
+        )
+        extraRoots = [spaceMapRoot]
+        presentTrashConfirmation(items: [item], title: L("Move %@ to the Trash?", node.name))
+    }
+
+    func requestMoveToExternal(destinationFolder: URL) {
+        let chosen = selectedItems()
+        guard !chosen.isEmpty else {
+            toast(L("Select at least one item first."))
+            return
+        }
+        let bytes = chosen.reduce(0) { $0 + $1.size }
+        confirmation = ConfirmationRequest(
+            title: chosen.count == 1
+                ? L("Move 1 item to %@?", destinationFolder.lastPathComponent)
+                : L("Move %d items to %@?", chosen.count, destinationFolder.lastPathComponent),
+            message: L("Purr copies each selected file to %@, verifies its size, and then moves the original to the Trash so nothing is lost.", PathDisplay.short(destinationFolder.path)),
+            actionLabelKey: "Move to Drive",
+            isPermanent: false,
+            itemCount: chosen.count,
+            byteCount: bytes,
+            items: chosen,
+            action: .moveToExternal(destinationFolder)
+        )
     }
 
     func startExternalScan(_ volume: VolumeInfo) {
@@ -359,6 +466,21 @@ final class DiskCleanupModel: BaseScanModel {
 
     override func performConfirmed(_ request: ConfirmationRequest) {
         guard !isWorking else { return }
+        if case .moveToExternal(let destination) = request.action {
+            confirmation = nil
+            isWorking = true
+            let ignore = ignoreList.paths
+            let roots = extraRoots
+            let items = request.items
+            Task {
+                let outcome = await Task.detached(priority: .userInitiated) {
+                    FileSafety.moveToExternalFolder(items, destinationFolder: destination, extraRoots: roots, ignoreList: ignore)
+                }.value
+                self.isWorking = false
+                self.apply(outcome, actionKey: "Move to Drive", movedToTrash: true)
+            }
+            return
+        }
         if case .deleteExternalTrash = request.action {
             confirmation = nil
             let items = request.items.filter { $0.isExternal }
@@ -389,6 +511,15 @@ final class DiskCleanupModel: BaseScanModel {
             return
         }
         super.performConfirmed(request)
+    }
+
+    override func apply(_ outcome: OperationOutcome, actionKey: String, movedToTrash: Bool = true) {
+        super.apply(outcome, actionKey: actionKey, movedToTrash: movedToTrash)
+        if mode == .spaceMap {
+            for result in outcome.results where result.success {
+                spaceMapNode = spaceMapNode?.removing(path: result.path)
+            }
+        }
     }
 
     func requestEmptyTrash() {

@@ -13,12 +13,15 @@ final class UpdaterModel: ObservableObject {
     @Published var notes: [String] = []
     @Published var isScanning = false
     @Published var isOpening = false
+    @Published var isUpgrading = false
     @Published var progress: Double = 0
     @Published var phase: String = ""
+    @Published var sourceFilter: AppUpdateSource? = nil
     @Published var selectedIDs: Set<String> = []
     @Published var showReview = false
     @Published var reviewRecords: [AppUpdateRecord] = []
     @Published var reviewIDs: Set<String> = []
+    @Published var pendingBrewUpgrade: [AppUpdateRecord]? = nil
     @Published var outcome: OperationOutcome?
     @Published var toast: String?
     @Published var lastScan: Date?
@@ -36,8 +39,17 @@ final class UpdaterModel: ObservableObject {
 
     // MARK: Counts and filters
 
+    func isSkippedVersion(_ record: AppUpdateRecord) -> Bool {
+        guard record.status == .available, let latest = record.latestVersion, !latest.isEmpty else { return false }
+        return settings.skippedAppVersions[record.bundleID] == latest
+    }
+
     var availableRecords: [AppUpdateRecord] {
-        records.filter { $0.status == .available }
+        records.filter { $0.status == .available && !isSkippedVersion($0) }
+    }
+
+    var skippedVersionRecords: [AppUpdateRecord] {
+        records.filter { isSkippedVersion($0) }
     }
 
     var appStoreRecords: [AppUpdateRecord] {
@@ -66,6 +78,32 @@ final class UpdaterModel: ObservableObject {
 
     func isActionable(_ record: AppUpdateRecord) -> Bool {
         record.status.isActionable
+    }
+
+    // MARK: Skip version
+
+    func skipVersion(_ record: AppUpdateRecord) {
+        guard let latest = record.latestVersion, !latest.isEmpty else { return }
+        var map = settings.skippedAppVersions
+        map[record.bundleID] = latest
+        settings.skippedAppVersions = map
+        selectedIDs.remove(record.id)
+        reviewRecords.removeAll { $0.id == record.id }
+        reviewIDs.remove(record.id)
+        if reviewRecords.isEmpty { showReview = false }
+        toast(L("Skipped %@ %@", record.appName, latest))
+    }
+
+    func unskipVersion(_ record: AppUpdateRecord) {
+        var map = settings.skippedAppVersions
+        map.removeValue(forKey: record.bundleID)
+        settings.skippedAppVersions = map
+        toast(L("Restored %@ update", record.appName))
+    }
+
+    func clearSkippedVersions() {
+        settings.skippedAppVersions = [:]
+        toast(L("Cleared skipped versions"))
     }
 
     // MARK: Scan
@@ -152,6 +190,80 @@ final class UpdaterModel: ObservableObject {
         await runScan()
     }
 
+    // MARK: Homebrew Cask upgrade
+
+    func requestHomebrewUpgrade(_ targets: [AppUpdateRecord]) {
+        let eligible = targets.filter { $0.canUpgradeWithHomebrew }
+        guard !eligible.isEmpty else {
+            toast(L("Homebrew is not available for the selected apps."))
+            return
+        }
+        pendingBrewUpgrade = eligible
+    }
+
+    func performHomebrewUpgrade(_ targets: [AppUpdateRecord]) {
+        guard !isUpgrading, let brew = FsTool.brewPath else { return }
+        pendingBrewUpgrade = nil
+        isUpgrading = true
+        let eligible = targets.filter { $0.homebrewCaskToken != nil }
+        Task {
+            let started = Date()
+            let results = await Task.detached(priority: .userInitiated) { () -> [ItemResult] in
+                var out: [ItemResult] = []
+                for record in eligible {
+                    guard let token = record.homebrewCaskToken else { continue }
+                    let run = Shell.run(brew, ["upgrade", "--cask", token], timeout: 180)
+                    let msg: String
+                    if run.succeeded {
+                        msg = L("Upgraded via `brew upgrade --cask %@`.", token)
+                    } else {
+                        let detail = run.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                        msg = detail.isEmpty ? L("Homebrew upgrade exited with code %d.", run.status) : String(detail.prefix(240))
+                    }
+                    out.append(ItemResult(
+                        path: record.bundleURL.path,
+                        name: record.appName,
+                        category: .app,
+                        success: run.succeeded,
+                        skipped: false,
+                        message: msg,
+                        bytes: 0
+                    ))
+                }
+                return out
+            }.value
+
+            isUpgrading = false
+            let succeededPaths = Set(results.filter { $0.success }.map(\.path))
+            for idx in records.indices where succeededPaths.contains(records[idx].bundleURL.path) {
+                if let info = FileSafety.appBundleInfo(at: records[idx].bundleURL) {
+                    records[idx].currentVersion = info.version
+                } else if let latest = records[idx].latestVersion {
+                    records[idx].currentVersion = latest
+                }
+                records[idx].status = .upToDate
+                records[idx].errorMessage = L("Upgraded via Homebrew.")
+                selectedIDs.remove(records[idx].id)
+            }
+            let failures = results.filter { !$0.success }.count
+            let op = OperationOutcome(
+                title: failures == 0 ? L("Homebrew upgrade complete") : L("Homebrew upgrade finished with issues"),
+                message: failures == 0
+                    ? L("Selected Homebrew Casks were upgraded without requiring an administrator password.")
+                    : L("Some Homebrew Casks could not be upgraded. Review the details below."),
+                results: results,
+                bytes: 0,
+                startedAt: started,
+                finishedAt: Date()
+            )
+            outcome = op
+            history.record(module: .updater, actionKey: "Open app updates", outcome: op, movedToTrash: false)
+            if failures == 0 {
+                SoundPlayer.playSuccess(enabled: settings.soundEnabled, name: settings.soundName)
+            }
+        }
+    }
+
     // MARK: Selection
 
     func toggle(_ record: AppUpdateRecord) {
@@ -169,7 +281,9 @@ final class UpdaterModel: ObservableObject {
     }
 
     func matchingAvailableRecords(query: String) -> [AppUpdateRecord] {
-        availableRecords.filter { $0.matchesSearch(query) }
+        availableRecords.filter {
+            (sourceFilter == nil || $0.source == sourceFilter) && $0.matchesSearch(query)
+        }
     }
 
     func selectAll(query: String) {
@@ -278,7 +392,9 @@ final class UpdaterModel: ObservableObject {
                     name: record.appName,
                     category: .app,
                     success: true,
-                    message: record.source == .sparkle ? L("Opened the vendor's update page.") : L("Opened the supported system page."),
+                    message: [.appStore, .appleSoftwareUpdate].contains(record.source)
+                        ? L("Opened the supported system page.")
+                        : L("Opened the vendor's update page."),
                     bytes: 0
                 ))
             } else {
@@ -296,7 +412,7 @@ final class UpdaterModel: ObservableObject {
         let failure = results.filter { !$0.success }.count
         let message: String
         if failure == 0 {
-            message = L("Your browser or the supported system page is now open. Purr does not install updates itself; the vendor, the App Store or Software Update finishes the job.")
+            message = L("Your browser or the supported system page is now open. Finish the update there.")
         } else if succeeded == 0 {
             message = L("No update page could be opened. Nothing was changed.")
         } else {

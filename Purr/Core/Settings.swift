@@ -33,6 +33,34 @@ enum AppearanceMode: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
+enum MenuBarMetric: String, CaseIterable, Identifiable, Codable, Sendable {
+    case cpu, memory, gpu, disk, network, battery
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .cpu: return L("CPU")
+        case .memory: return L("Memory")
+        case .gpu: return L("GPU")
+        case .disk: return L("Disk free")
+        case .network: return L("Network")
+        case .battery: return L("Battery")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .cpu: return "cpu"
+        case .memory: return "memorychip"
+        case .gpu: return "square.3.layers.3d"
+        case .disk: return "internaldrive"
+        case .network: return "network"
+        case .battery: return "battery.75"
+        }
+    }
+}
+
 /// Small, observable preferences store. Values are kept in UserDefaults and never
 /// sent anywhere. The ignore list and history live in separate JSON files.
 @MainActor
@@ -100,6 +128,10 @@ final class AppSettings: ObservableObject {
             userDefaults != nil ? userDefaults?.stringArray(forKey: key) : (memory[key] as? [String])
         }
 
+        func stringDictionary(forKey key: String) -> [String: String]? {
+            userDefaults != nil ? (userDefaults?.dictionary(forKey: key) as? [String: String]) : (memory[key] as? [String: String])
+        }
+
         func set(_ value: Any?, forKey key: String) {
             if let userDefaults {
                 userDefaults.set(value, forKey: key)
@@ -146,7 +178,25 @@ final class AppSettings: ObservableObject {
     @Published var sampleIntervalSeconds: Int { didSet { defaults.set(sampleIntervalSeconds, forKey: Keys.sampleIntervalSeconds) } }
     @Published var activityHistoryEnabled: Bool { didSet { defaults.set(activityHistoryEnabled, forKey: Keys.activityHistoryEnabled) } }
     @Published var menuBarEnabled: Bool { didSet { defaults.set(menuBarEnabled, forKey: Keys.menuBarEnabled) } }
-    @Published var menuBarShowsCPU: Bool { didSet { defaults.set(menuBarShowsCPU, forKey: Keys.menuBarShowsCPU) } }
+    @Published var menuBarShowsCPU: Bool {
+        didSet {
+            defaults.set(menuBarShowsCPU, forKey: Keys.menuBarShowsCPU)
+            if menuBarShowsCPU && !menuBarMetrics.contains(.cpu) {
+                menuBarMetrics.insert(.cpu, at: 0)
+            } else if !menuBarShowsCPU && menuBarMetrics.contains(.cpu) {
+                menuBarMetrics.removeAll { $0 == .cpu }
+            }
+        }
+    }
+    @Published var menuBarMetrics: [MenuBarMetric] {
+        didSet {
+            defaults.set(menuBarMetrics.map(\.rawValue), forKey: Keys.menuBarMetrics)
+            let hasCPU = menuBarMetrics.contains(.cpu)
+            if menuBarShowsCPU != hasCPU {
+                menuBarShowsCPU = hasCPU
+            }
+        }
+    }
     @Published var backgroundMode: Bool { didSet { defaults.set(backgroundMode, forKey: Keys.backgroundMode) } }
     @Published var openAtLogin: Bool { didSet { defaults.set(openAtLogin, forKey: Keys.openAtLogin) } }
     @Published var memoryPressureAlert: Bool { didSet { defaults.set(memoryPressureAlert, forKey: Keys.memoryPressureAlert) } }
@@ -154,6 +204,11 @@ final class AppSettings: ObservableObject {
     @Published var highCPUThreshold: Int { didSet { defaults.set(highCPUThreshold, forKey: Keys.highCPUThreshold) } }
     @Published var driveHealthAlert: Bool { didSet { defaults.set(driveHealthAlert, forKey: Keys.driveHealthAlert) } }
     @Published var externalDriveAlert: Bool { didSet { defaults.set(externalDriveAlert, forKey: Keys.externalDriveAlert) } }
+
+    // Trash watcher, updater skipped versions and security preferences
+    @Published var trashWatcherEnabled: Bool { didSet { defaults.set(trashWatcherEnabled, forKey: Keys.trashWatcherEnabled) } }
+    @Published var skippedAppVersions: [String: String] { didSet { defaults.set(skippedAppVersions, forKey: Keys.skippedAppVersions) } }
+    @Published var securityResolveHostnames: Bool { didSet { defaults.set(securityResolveHostnames, forKey: Keys.securityResolveHostnames) } }
 
     private enum Keys {
         static let language = "purr.language"
@@ -184,6 +239,7 @@ final class AppSettings: ObservableObject {
         static let activityHistoryEnabled = "purr.activityHistoryEnabled"
         static let menuBarEnabled = "purr.menuBarEnabled"
         static let menuBarShowsCPU = "purr.menuBarShowsCPU"
+        static let menuBarMetrics = "purr.menuBarMetrics"
         static let backgroundMode = "purr.backgroundMode"
         static let openAtLogin = "purr.openAtLogin"
         static let memoryPressureAlert = "purr.memoryPressureAlert"
@@ -191,6 +247,9 @@ final class AppSettings: ObservableObject {
         static let highCPUThreshold = "purr.highCPUThreshold"
         static let driveHealthAlert = "purr.driveHealthAlert"
         static let externalDriveAlert = "purr.externalDriveAlert"
+        static let trashWatcherEnabled = "purr.trashWatcherEnabled"
+        static let skippedAppVersions = "purr.skippedAppVersions"
+        static let securityResolveHostnames = "purr.securityResolveHostnames"
     }
 
     func reset() {
@@ -222,6 +281,7 @@ final class AppSettings: ObservableObject {
         activityHistoryEnabled = true
         menuBarEnabled = true
         menuBarShowsCPU = true
+        menuBarMetrics = [.cpu]
         backgroundMode = false
         openAtLogin = false
         memoryPressureAlert = true
@@ -229,6 +289,9 @@ final class AppSettings: ObservableObject {
         highCPUThreshold = 85
         driveHealthAlert = true
         externalDriveAlert = false
+        trashWatcherEnabled = false
+        skippedAppVersions = [:]
+        securityResolveHostnames = false
     }
 
     init(memoryDefaults: [String: Any]? = nil) {
@@ -264,7 +327,16 @@ final class AppSettings: ObservableObject {
         sampleIntervalSeconds = defaults.object(forKey: Keys.sampleIntervalSeconds) as? Int ?? 3
         activityHistoryEnabled = defaults.object(forKey: Keys.activityHistoryEnabled) as? Bool ?? true
         menuBarEnabled = defaults.object(forKey: Keys.menuBarEnabled) as? Bool ?? true
-        menuBarShowsCPU = defaults.object(forKey: Keys.menuBarShowsCPU) as? Bool ?? true
+        let savedShowsCPU = defaults.object(forKey: Keys.menuBarShowsCPU) as? Bool ?? true
+        let parsedMetrics: [MenuBarMetric]
+        if let rawMetrics = defaults.stringArray(forKey: Keys.menuBarMetrics) {
+            var seen = Set<MenuBarMetric>()
+            parsedMetrics = rawMetrics.compactMap(MenuBarMetric.init(rawValue:)).filter { seen.insert($0).inserted }
+        } else {
+            parsedMetrics = savedShowsCPU ? [.cpu] : []
+        }
+        menuBarMetrics = parsedMetrics
+        menuBarShowsCPU = parsedMetrics.contains(.cpu)
         backgroundMode = defaults.object(forKey: Keys.backgroundMode) as? Bool ?? false
         openAtLogin = defaults.object(forKey: Keys.openAtLogin) as? Bool ?? false
         memoryPressureAlert = defaults.object(forKey: Keys.memoryPressureAlert) as? Bool ?? true
@@ -272,6 +344,9 @@ final class AppSettings: ObservableObject {
         highCPUThreshold = defaults.object(forKey: Keys.highCPUThreshold) as? Int ?? 85
         driveHealthAlert = defaults.object(forKey: Keys.driveHealthAlert) as? Bool ?? true
         externalDriveAlert = defaults.object(forKey: Keys.externalDriveAlert) as? Bool ?? false
+        trashWatcherEnabled = defaults.object(forKey: Keys.trashWatcherEnabled) as? Bool ?? false
+        skippedAppVersions = defaults.stringDictionary(forKey: Keys.skippedAppVersions) ?? [:]
+        securityResolveHostnames = defaults.object(forKey: Keys.securityResolveHostnames) as? Bool ?? false
         // Migrate values stored by earlier Purr builds so the pickers
         // always have a matching tag.
         if !Rules.trashAlertThresholdBytes.contains(Int64(trashThresholdMB) * 1_000_000) {
@@ -284,10 +359,24 @@ final class AppSettings: ObservableObject {
     }
 }
 
+private final class PathSnapshotBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+    func set(_ value: [String]) { lock.lock(); storage = value; lock.unlock() }
+    func get() -> [String] { lock.lock(); defer { lock.unlock() }; return storage }
+}
+
 @MainActor
 final class IgnoreListStore: ObservableObject {
-    @Published private(set) var paths: [String] = []
+    @Published private(set) var paths: [String] = [] {
+        didSet { snapshotBox.set(paths) }
+    }
+    private let snapshotBox = PathSnapshotBox()
     private let fileURL: URL
+
+    nonisolated var pathsSnapshot: [String] {
+        snapshotBox.get()
+    }
 
     init(fileURL: URL = AppPaths.ignoreListFile) {
         self.fileURL = fileURL
@@ -395,6 +484,27 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
+    func exportCSV() -> String {
+        let iso = ISO8601DateFormatter()
+        var lines = ["timestamp,module,action,items,bytes,outcome,detail"]
+        for event in events {
+            func esc(_ s: String) -> String {
+                let cleaned = s.replacingOccurrences(of: "\"", with: "\"\"")
+                return cleaned.contains(",") || cleaned.contains("\n") ? "\"\(cleaned)\"" : cleaned
+            }
+            lines.append([
+                iso.string(from: event.date),
+                esc(event.module.rawValue),
+                esc(event.displayAction),
+                String(event.itemCount),
+                String(event.bytes),
+                esc(event.displayOutcome),
+                esc(event.detail ?? "")
+            ].joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     private func save() {
         try? AppPaths.ensureSupportDirectory()
         let encoder = JSONEncoder()
@@ -444,6 +554,8 @@ enum AppPaths {
     static var ignoreListFile: URL { appSupport.appendingPathComponent("ignore-list.json") }
     static var historyFile: URL { appSupport.appendingPathComponent("history.json") }
     static var healthHistoryFile: URL { appSupport.appendingPathComponent("health-history.json") }
+    static var healthHistoryJSONLFile: URL { appSupport.appendingPathComponent("health-history.jsonl") }
+    static var knownLaunchAgentsFile: URL { appSupport.appendingPathComponent("known-launch-agents.json") }
     static var exportsDirectory: URL { appSupport.appendingPathComponent("Exports", isDirectory: true) }
 
     static var library: URL { home.appendingPathComponent("Library", isDirectory: true) }

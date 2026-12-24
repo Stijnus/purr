@@ -35,6 +35,10 @@ struct RootView: View {
             DrivePromptView(volume: volume)
                 .environmentObject(app)
         }
+        .sheet(item: $app.trashedAppPrompt) { alert in
+            TrashedAppPromptSheet(alert: alert)
+                .environmentObject(app)
+        }
         .overlay(alignment: .bottom) {
             if let toast = app.toast {
                 ToastView(text: toast.text)
@@ -582,5 +586,103 @@ struct DrivePromptView: View {
         .padding(24)
         .frame(width: 480)
         .onAppear { askAlways = app.settings.externalDrivePrompt }
+    }
+}
+
+struct TrashedAppPromptSheet: View {
+    var alert: TrashedAppAlert
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var selectedIDs: Set<String> = []
+    @State private var isWorking = false
+
+    private var selectedItems: [ScanItem] {
+        alert.associations.filter { selectedIDs.contains($0.id) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                IconTile(symbol: "trash.slash.fill", tint: Palette.coral, size: 42)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("%@ was moved to the Trash", alert.appName))
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                    Text(L("Purr found %d associated support files (%@). Select any you want to move to the Trash too.", alert.associations.count, Fmt.bytes(alert.totalBytes)))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+            .padding(20)
+            Divider()
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(alert.associations.enumerated()), id: \.element.id) { index, item in
+                        HStack(spacing: 9) {
+                            Button {
+                                if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
+                            } label: {
+                                CheckCircle(selected: selectedIDs.contains(item.id))
+                            }
+                            .buttonStyle(.plain)
+                            IconTile(symbol: item.category.symbol, tint: Palette.tint(for: item.category), size: 24)
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 5) {
+                                    Text(item.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                                    if item.isAppData { Pill(text: L("App data"), tint: Palette.coral) }
+                                    if item.isDeepScanCandidate { Pill(text: L("Name match"), tint: Palette.amber) }
+                                }
+                                Text(item.displayPath)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(Fmt.bytes(item.size))
+                                .font(.system(size: 10.5).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 6)
+                        if index < alert.associations.count - 1 {
+                            Divider().opacity(0.3)
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            Divider()
+            HStack(spacing: 10) {
+                Button(L("Keep Files")) { dismiss() }
+                    .buttonStyle(.bordered)
+                Spacer()
+                Text(Fmt.bytes(selectedItems.reduce(0) { $0 + $1.size }))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Button(L("Move Selected to Trash")) {
+                    guard !isWorking, !selectedItems.isEmpty else { return }
+                    isWorking = true
+                    let chosen = selectedItems
+                    Task {
+                        let outcome = await app.uninstaller.trashSentinelItems(chosen)
+                        isWorking = false
+                        app.uninstaller.outcome = outcome
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.coral)
+                .disabled(selectedItems.isEmpty || isWorking)
+            }
+            .padding(16)
+        }
+        .background(Palette.background(scheme))
+        .frame(width: 620, height: 460)
+        .onAppear {
+            selectedIDs = Set(alert.associations.filter { !$0.isAppData && !$0.isDeepScanCandidate }.map(\.id))
+        }
     }
 }
