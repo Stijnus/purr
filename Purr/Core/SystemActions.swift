@@ -649,6 +649,16 @@ enum UpdateChecker {
         return isConfigured(feedURL: feedURL, publicKeyBase64: publicKeyBase64)
     }
 
+    static func cacheBustedURL(from url: URL, timestamp: Int = Int(Date().timeIntervalSince1970)) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        var items = (components.queryItems ?? []).filter { $0.name != "_ts" }
+        items.append(URLQueryItem(name: "_ts", value: String(timestamp)))
+        components.queryItems = items
+        return components.url ?? url
+    }
+
     static func check(feedURL: String, publicKeyBase64: String, session: URLSession = .shared) async -> UpdateCheckResult {
         let trimmed = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isConfigured(feedURL: trimmed, publicKeyBase64: publicKeyBase64),
@@ -657,9 +667,10 @@ enum UpdateChecker {
         }
         let keyString = publicKeyBase64.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: cacheBustedURL(from: url))
             request.timeoutInterval = 15
             request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 return .unreachable(L("HTTP error"))

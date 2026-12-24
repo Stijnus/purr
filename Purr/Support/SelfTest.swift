@@ -850,7 +850,11 @@ enum SelfTest {
             } else {
                 throw TestFailure.failed("invalid signature was accepted: \(bad)")
             }
-            return "signed accepted, tampered rejected"
+            let bare = UpdateChecker.cacheBustedURL(from: URL(string: "https://github.com/Stijnus/purr/releases/latest/download/feed.json")!, timestamp: 1_700_000_000)
+            try expect(bare.absoluteString == "https://github.com/Stijnus/purr/releases/latest/download/feed.json?_ts=1700000000", "bare cache-bust URL wrong: \(bare)")
+            let withQuery = UpdateChecker.cacheBustedURL(from: URL(string: "https://example.test/feed.json?channel=stable&_ts=1")!, timestamp: 42)
+            try expect(withQuery.absoluteString == "https://example.test/feed.json?channel=stable&_ts=42", "query cache-bust URL wrong: \(withQuery)")
+            return "signed accepted, tampered rejected, cache-busting verified"
         }
 
         runner.test("startup update checks default on and run once per launch") {
