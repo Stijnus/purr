@@ -116,7 +116,7 @@ struct MenuBarPopoverView: View {
             HStack {
                 Text(L("Needs attention")).font(.system(size: 10, weight: .semibold)).tracking(0.4).textCase(.uppercase).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(health.activeAlerts.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.coral)
+                Text("\(health.activeAlerts.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(tint)
             }
             ForEach(health.activeAlerts.prefix(3)) { alert in
                 Button {
@@ -149,7 +149,7 @@ struct MenuBarPopoverView: View {
             Divider().opacity(0.3)
             statusRow(icon: "internaldrive", label: L("Drive"), value: driveText, tint: driveColor)
             Divider().opacity(0.3)
-            statusRow(icon: "cpu", label: L("Busiest process"), value: busiestText, tint: Palette.blue)
+            busiestProcessRow
         }
         .card(padding: 10, radius: 12)
     }
@@ -157,9 +157,44 @@ struct MenuBarPopoverView: View {
     private func statusRow(icon: String, label: String, value: String, tint: Color) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).font(.system(size: 11)).foregroundStyle(tint).frame(width: 15)
-            Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary)
-            Spacer()
-            Text(value).font(.system(size: 10.5, weight: .semibold).monospacedDigit()).lineLimit(1)
+            Text(label)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 6)
+            Text(value)
+                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private var busiestProcessRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "cpu").font(.system(size: 11)).foregroundStyle(Palette.blue).frame(width: 15)
+            Text(L("Busiest process"))
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 6)
+            if let process = health.snapshot?.topCPU.first {
+                HStack(spacing: 3) {
+                    Text(process.displayName)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text("· \(process.cpuText)")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .fixedSize()
+                }
+            } else {
+                Text(L("Collecting…"))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -200,7 +235,10 @@ struct MenuBarPopoverView: View {
             Toggle(isOn: Binding(get: { app.settings.backgroundMode }, set: { app.setBackgroundMode($0) })) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L("Keep running in the menu bar")).font(.system(size: 11, weight: .medium))
-                    Text(L("Closing the window leaves Purr available here.")).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    Text(L("Closing the window leaves Purr available here."))
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -212,7 +250,11 @@ struct MenuBarPopoverView: View {
             Toggle(isOn: Binding(get: { app.settings.openAtLogin }, set: { app.setOpenAtLogin($0) })) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L("Open at login")).font(.system(size: 11, weight: .medium))
-                    Text(app.loginItemStatus).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(app.loginItemStatus)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -220,6 +262,13 @@ struct MenuBarPopoverView: View {
             .controlSize(.small)
             .tint(Palette.accent)
             .frame(maxWidth: .infinity)
+            if let error = app.loginItemError {
+                Text(error)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Palette.coral)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .card(padding: 10, radius: 12)
     }
@@ -281,8 +330,8 @@ private struct MenuBarQuickButton: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 50)
             .background(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))

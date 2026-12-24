@@ -33,7 +33,7 @@ struct LoginItemsView: View {
                 Button {
                     model.startScan()
                 } label: {
-                    Label(model.records.isEmpty ? L("Scan") : L("Scan Again"), systemImage: "person.badge.key")
+                    Label(model.lastScan == nil ? L("Scan") : L("Scan Again"), systemImage: "person.badge.key")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)
@@ -60,20 +60,30 @@ struct LoginItemsView: View {
                     .padding(.bottom, 10)
             }
 
-            if model.records.isEmpty && !model.isScanning && model.readableBackgroundItems {
-                EmptyStateView(icon: "person.badge.key", title: L("No login items were found."), message: L("Only user LaunchAgents can be switched here. System daemons are never touched."), actionTitle: L("Scan login items"), action: { model.startScan() })
+            if model.lastScan == nil && model.records.isEmpty && !model.isScanning {
+                EmptyStateView(icon: "person.badge.key", title: L("Scan login items"), message: L("Only user LaunchAgents can be switched here. System daemons are never touched."), actionTitle: L("Scan login items"), action: { model.startScan() })
+            } else if model.lastScan != nil && model.records.isEmpty && !model.isScanning && model.readableBackgroundItems && !model.backgroundItemsTimedOut {
+                EmptyStateView(icon: "person.badge.key", title: L("No login items were found."), message: L("Only user LaunchAgents can be switched here. System daemons are never touched."), actionTitle: L("Scan Again"), action: { model.startScan() })
             } else {
+                let agentsPending = model.isScanning && model.manageable.isEmpty && model.lastScan == nil
+                let backgroundPendingOrUnreadable = (model.isScanning && model.background.isEmpty)
+                    || (model.lastScan != nil && !model.isScanning && (!model.readableBackgroundItems || model.backgroundItemsTimedOut))
+                let isSearching = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         SummaryCard(
                             label: L("User LaunchAgents"),
-                            value: model.isScanning && model.records.isEmpty ? "—" : "\(model.manageable.count)",
+                            value: agentsPending ? "—" : "\(model.manageable.count)",
                             caption: L("Manageable"),
                             facts: [
-                                SummaryFact(icon: "gearshape.2", label: L("Background items"), value: model.isScanning && model.records.isEmpty ? "—" : "\(model.background.count)", tint: Palette.violet, help: L("Managed by macOS")),
-                                SummaryFact(icon: "power", label: L("Loaded"), value: model.isScanning && model.records.isEmpty ? "—" : "\(model.records.filter { $0.isLoaded }.count)", tint: Palette.green, help: L("Startup status is read from launchd."))
+                                SummaryFact(icon: "gearshape.2", label: L("Background items"), value: backgroundPendingOrUnreadable ? "—" : "\(model.background.count)", tint: Palette.violet, help: L("Managed by macOS")),
+                                SummaryFact(icon: "power", label: L("Loaded"), value: agentsPending ? "—" : "\(model.records.filter { $0.isLoaded }.count)", tint: Palette.green, help: L("Startup status is read from launchd."))
                             ]
                         )
+                        if isSearching && visibleManageable.isEmpty && visibleBackground.isEmpty {
+                            EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different search."))
+                                .frame(height: 220)
+                        }
                         if !model.isScanning && model.backgroundItemsTimedOut {
                             BannerView(
                                 icon: "clock",
@@ -161,7 +171,7 @@ struct LoginItemsView: View {
             if !model.isScanning { model.startScan() }
         }
         .task {
-            if model.records.isEmpty && !model.isScanning { model.startScan() }
+            if model.lastScan == nil && model.records.isEmpty && !model.isScanning { model.startScan() }
         }
     }
 }

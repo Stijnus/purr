@@ -196,23 +196,28 @@ struct DiskCleanupView: View {
     }
 
     private func stats(_ report: ScanReport) -> some View {
-        let found = visibleItems.filter { $0.category != .trash && !$0.isInformational }.count
+        let found = model.items.filter {
+            ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate
+        }.count
         let selectableIDs = Set(visibleItems.filter { model.isSelectable($0) }.map(\.id))
         let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedIDs)
+        let selected = model.selectedItems()
+        let trashUnreadable = model.skipped.contains { $0.category == .trash && $0.unreadable == true }
+        let trashValue = trashUnreadable ? "—" : Fmt.bytes(model.trashBytes)
         return SummaryCard(
             label: L("Estimated removable"),
             value: Fmt.bytes(model.estimatedBytes),
-            caption: "\(found) " + L("items found"),
+            caption: found == 1 ? L("1 item found") : L("%d items found", found),
             facts: [
-                SummaryFact(icon: "trash.circle", label: L("Trash"), value: Fmt.bytes(model.trashBytes), tint: Palette.amber),
+                SummaryFact(icon: "trash.circle", label: L("Trash"), value: trashValue, tint: Palette.amber, help: trashUnreadable ? L("Permission denied") : nil),
                 SummaryFact(icon: "minus.circle", label: L("Skipped"), value: "\(model.skipped.count)", tint: Palette.amber, help: L("Skipped with a reason"), action: { showSkipped = true })
             ]
         ) {
             SelectionSummary(
-                count: model.selectedIDs.count,
-                bytes: model.selectedItems().reduce(0) { $0 + $1.size },
+                count: selected.count,
+                bytes: selected.reduce(0) { $0 + $1.size },
                 allSelected: allSelected,
-                isEnabled: !selectableIDs.isEmpty
+                isEnabled: !selectableIDs.isEmpty && !model.isScanning
             ) {
                 if allSelected {
                     model.deselectVisible(query: app.searchText)
@@ -295,9 +300,15 @@ struct DiskCleanupView: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 0) {
-            if model.mode == .cleanup && !model.trashItems.filter({ !$0.isExternal }).isEmpty {
-                DeleteTrashBar(count: model.trashItems.filter { !$0.isExternal }.count, bytes: model.trashBytes) {
+        let localTrash = model.trashItems.filter { !$0.isExternal }
+        let selected = model.selectedItems()
+        return VStack(spacing: 0) {
+            if model.mode == .cleanup && !localTrash.isEmpty {
+                DeleteTrashBar(
+                    count: localTrash.count,
+                    bytes: localTrash.reduce(0) { $0 + $1.size },
+                    isEnabled: !model.isScanning && !model.isWorking
+                ) {
                     model.requestEmptyTrash()
                 }
                 .padding(.horizontal, Layout.horizontalPadding)
@@ -310,12 +321,12 @@ struct DiskCleanupView: View {
                 }
             }
             SelectionBar(
-                count: model.selectedItems().count,
-                bytes: model.selectedItems().reduce(0) { $0 + $1.size },
+                count: selected.count,
+                bytes: selected.reduce(0) { $0 + $1.size },
                 primaryTitle: model.mode == .external ? L("Permanent Delete") : L("Remove"),
                 primaryIcon: "trash",
                 isDestructive: model.mode == .external,
-                isEnabled: !model.selectedItems().isEmpty && !model.isWorking
+                isEnabled: !selected.isEmpty && !model.isWorking && !model.isScanning
             ) {
                 model.requestRemoveSelected()
             } onClear: {

@@ -212,8 +212,20 @@ final class UninstallerModel: ObservableObject {
         if !running.isEmpty {
             message += "\n\n" + L("Running apps will be asked to quit first. If an app does not quit, it and its files will be skipped.")
         }
+        let confirmTitle: String
+        if assocItems.isEmpty {
+            confirmTitle = appItems.count == 1 ? L("Remove 1 app?") : L("Remove %d apps?", appItems.count)
+        } else if appItems.count == 1 && assocItems.count == 1 {
+            confirmTitle = L("Remove 1 app and 1 associated item?")
+        } else if appItems.count == 1 {
+            confirmTitle = L("Remove 1 app and %d associated items?", assocItems.count)
+        } else if assocItems.count == 1 {
+            confirmTitle = L("Remove %d apps and 1 associated item?", appItems.count)
+        } else {
+            confirmTitle = L("Remove %d apps and %d associated items?", appItems.count, assocItems.count)
+        }
         confirmation = ConfirmationRequest(
-            title: L("Remove %d apps and %d associated items?", appItems.count, assocItems.count),
+            title: confirmTitle,
             message: message,
             actionLabelKey: "Remove",
             isPermanent: false,
@@ -243,7 +255,7 @@ final class UninstallerModel: ObservableObject {
     }
 
     func performConfirmed(_ request: ConfirmationRequest) {
-        guard case .removeApps = request.action else { return }
+        guard !isWorking, case .removeApps = request.action else { return }
         confirmation = nil
         let roots = UninstallerScanner.roots(extraFolders: appFolders) + reviewApps.map { $0.bundleURL.deletingLastPathComponent() }
         let ignore = ignoreList.paths
@@ -354,11 +366,35 @@ final class UninstallerModel: ObservableObject {
         }
     }
 
+    func removeAssociation(_ item: ScanItem) {
+        let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+        var removedIDs = Set<String>()
+        for index in apps.indices {
+            let matched = apps[index].associations.filter { candidate in
+                candidate.id == item.id || FileSafety.isInsideCaseInsensitive(
+                    FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path),
+                    root: root
+                )
+            }
+            removedIDs.formUnion(matched.map(\.id))
+            apps[index].associations.removeAll { removedIDs.contains($0.id) }
+        }
+        let reviewMatched = reviewAssociations.filter { candidate in
+            candidate.id == item.id || FileSafety.isInsideCaseInsensitive(
+                FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path),
+                root: root
+            )
+        }
+        removedIDs.formUnion(reviewMatched.map(\.id))
+        reviewAssociations.removeAll { removedIDs.contains($0.id) }
+        reviewAssociationIDs.subtract(removedIDs)
+    }
+
     func removeFromLeftovers(_ item: ScanItem) {
         guard var current = leftoverReport else { return }
         let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
         let removedIDs = Set(current.items.filter { candidate in
-            candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
+            candidate.id == item.id || FileSafety.isInsideCaseInsensitive(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
         }.map(\.id))
         current.items.removeAll { removedIDs.contains($0.id) }
         leftoverReport = current
@@ -481,7 +517,7 @@ final class UninstallerModel: ObservableObject {
             ? L("Selected items, including Deep scan candidates, will be moved to the Trash so you can put them back if an app still needs them.")
             : L("These items will be moved to the Trash. You can restore them from the Trash until you empty it.")
         confirmation = ConfirmationRequest(
-            title: L("Move %d items to the Trash?", chosen.count),
+            title: chosen.count == 1 ? L("Move 1 item to the Trash?") : L("Move %d items to the Trash?", chosen.count),
             message: message,
             actionLabelKey: "Move to Trash",
             isPermanent: false,
@@ -493,6 +529,7 @@ final class UninstallerModel: ObservableObject {
     }
 
     func performLeftoverRemoval(_ request: ConfirmationRequest) {
+        guard !isWorking else { return }
         confirmation = nil
         isWorking = true
         let ignore = ignoreList.paths

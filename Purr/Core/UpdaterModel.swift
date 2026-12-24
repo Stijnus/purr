@@ -130,7 +130,9 @@ final class UpdaterModel: ObservableObject {
         } else if availableRecords.isEmpty && !records.isEmpty {
             toast(L("No app updates were reported."))
         } else if !availableRecords.isEmpty {
-            toast(L("%d app updates are ready to review.", availableRecords.count))
+            toast(availableRecords.count == 1
+                ? L("1 app update is ready to review.")
+                : L("%d app updates are ready to review.", availableRecords.count))
         }
     }
 
@@ -145,7 +147,7 @@ final class UpdaterModel: ObservableObject {
     }
 
     func autoCheckIfNeeded() async {
-        guard settings.autoCheckAppUpdates else { return }
+        guard settings.autoCheckAppUpdates, !isScanning else { return }
         if let last = settings.lastAppUpdateCheck, Date().timeIntervalSince(last) < 86_400 { return }
         await runScan()
     }
@@ -325,6 +327,7 @@ final class UpdaterModel: ObservableObject {
         selectedIDs.remove(record.id)
         reviewRecords.removeAll { $0.id == record.id }
         reviewIDs.remove(record.id)
+        if reviewRecords.isEmpty { showReview = false }
         toast(L("Added to the ignore list") + ": " + record.appName)
     }
 

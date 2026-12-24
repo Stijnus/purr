@@ -102,6 +102,7 @@ struct SettingsView: View {
             }
         }
         .background(Palette.background(scheme))
+        .preferredColorScheme(settings.appearance.colorScheme)
         .task(id: tab) { if tab == .notifications { await refreshNotificationPermission() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             app.refreshLoginItemStatus()
@@ -116,10 +117,15 @@ struct SettingsView: View {
         .alert(L("Reset all settings?"), isPresented: $showReset) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Reset"), role: .destructive) {
-                if settings.openAtLogin || LoginItemManager.isEnabled {
+                let disableLoginItem = settings.openAtLogin || LoginItemManager.isEnabled
+                settings.reset()
+                if disableLoginItem {
                     app.setOpenAtLogin(false)
                 }
-                settings.reset()
+                app.loginItemError = nil
+                app.cancelUpdateDownload()
+                app.updateState = .idle
+                app.isUpdateBannerDismissed = false
                 app.ignoreList.clear()
                 app.history.clear()
                 app.health.clearActivity()
@@ -180,6 +186,9 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
+                        .onChange(of: settings.largeFileThresholdMB) { _, value in
+                            app.disk.minimumSizeMB = Int64(value)
+                        }
                     }
                 }
             }
@@ -202,6 +211,8 @@ struct SettingsView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                    .disabled(!settings.healthMonitoring)
+                    .opacity(settings.healthMonitoring ? 1 : 0.5)
                     Divider().opacity(0.45)
                     settingsToggle(
                         title: L("Keep activity history"),
@@ -271,12 +282,16 @@ struct SettingsView: View {
                         subtitle: L("Adds the current CPU reading next to the menu bar icon."),
                         isOn: $settings.menuBarShowsCPU
                     )
+                    .disabled(!settings.menuBarEnabled)
+                    .opacity(settings.menuBarEnabled ? 1 : 0.5)
                     Divider().opacity(0.45)
                     settingsToggle(
                         title: L("Keep running when the window closes"),
                         subtitle: L("Purr stays in the menu bar instead of quitting. The Dock icon remains available."),
                         isOn: Binding(get: { settings.backgroundMode }, set: { app.setBackgroundMode($0) })
                     )
+                    .disabled(!settings.menuBarEnabled)
+                    .opacity(settings.menuBarEnabled ? 1 : 0.5)
                     settingsToggle(
                         title: L("Open at login"),
                         subtitle: app.loginItemStatus,
@@ -285,12 +300,16 @@ struct SettingsView: View {
                     if let error = app.loginItemError {
                         Text(error).font(.system(size: 10)).foregroundStyle(Palette.coral).fixedSize(horizontal: false, vertical: true)
                     }
-                    HStack {
+                    HStack(spacing: 12) {
                         Button(L("Open Login Items Settings")) { app.openLoginItemsSettings() }
                             .buttonStyle(.bordered)
+                            .fixedSize()
                         Spacer()
                         Text(L("Login items are managed by macOS. Purr uses the supported login-item API."))
-                            .font(.system(size: 10)).foregroundStyle(.tertiary)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -331,8 +350,9 @@ struct SettingsView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(ignoreListStore.paths.enumerated()), id: \.element) { index, path in
+                        let isDir = FileSafety.isDirectory(URL(fileURLWithPath: path))
                         HStack(spacing: 8) {
-                            Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(Palette.accent)
+                            Image(systemName: isDir ? "folder" : "doc").font(.system(size: 11)).foregroundStyle(Palette.accent)
                             Text(PathDisplay.short(path)).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                             Spacer()
                             ActionIconButton(symbol: "xmark.circle.fill", help: L("Remove"), size: 12) {
@@ -385,6 +405,8 @@ struct SettingsView: View {
                         .fixedSize()
                         .onChange(of: settings.reminderIntervalDays) { _, _ in reschedule() }
                     }
+                    .disabled(!settings.cleanupReminders)
+                    .opacity(settings.cleanupReminders ? 1 : 0.5)
                     Divider().opacity(0.45)
                     settingsToggle(
                         title: L("Trash reminder"),
@@ -403,6 +425,8 @@ struct SettingsView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                    .disabled(!settings.trashReminder)
+                    .opacity(settings.trashReminder ? 1 : 0.5)
                     Divider().opacity(0.45)
                     settingsToggle(
                         title: L("Low disk space alert"),
@@ -474,8 +498,8 @@ struct SettingsView: View {
                                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button(notificationDenied ? L("Open Notification Settings") : L("Allow Notifications…")) {
-                            if notificationDenied {
+                        Button((notificationDenied || settings.notificationsEnabled) ? L("Open Notification Settings") : L("Allow Notifications…")) {
+                            if notificationDenied || settings.notificationsEnabled {
                                 SystemActions.openSettings(.notifications)
                             } else {
                                 Task {
@@ -506,6 +530,8 @@ struct SettingsView: View {
                             SoundPlayer.playSuccess(enabled: true, name: settings.soundName)
                         }
                     }
+                    .disabled(!settings.soundEnabled)
+                    .opacity(settings.soundEnabled ? 1 : 0.5)
                     Divider().opacity(0.45)
                     settingsToggle(
                         title: L("Prompt to scan a connected drive"),
@@ -537,6 +563,7 @@ struct SettingsView: View {
                             Label(L("Open App Updater"), systemImage: "arrow.triangle.2.circlepath")
                         }
                         .buttonStyle(.bordered)
+                        .fixedSize()
                     }
                     settingsToggle(
                         title: L("Check app updates automatically"),
@@ -571,10 +598,20 @@ struct SettingsView: View {
                         subtitle: L("Check Purr's signed release feed each time the app launches."),
                         isOn: $settings.autoCheckUpdates
                     )
-                    TextField(L("Release feed URL"), text: $settings.feedURL)
-                        .textFieldStyle(.roundedBorder)
-                    TextField(L("Public signing key"), text: $settings.publicKey)
-                        .textFieldStyle(.roundedBorder)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("Release feed URL"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        TextField(L("Release feed URL"), text: $settings.feedURL)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("Public signing key"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        TextField(L("Public signing key"), text: $settings.publicKey)
+                            .textFieldStyle(.roundedBorder)
+                    }
                     Text(L("Updates are verified with an Ed25519 signature and SHA-256 checksum before installing."))
                         .font(.system(size: 9.5)).foregroundStyle(.secondary)
                     HStack {
@@ -583,6 +620,10 @@ struct SettingsView: View {
                         Text(settings.lastUpdateCheck.map { Fmt.dateTime($0) } ?? L("Never checked"))
                             .font(.system(size: 10)).foregroundStyle(.tertiary)
                     }
+                    let updateFailed: Bool = {
+                        if case .failed = app.updateState { return true }
+                        return false
+                    }()
                     HStack(spacing: 10) {
                         Button {
                             Task { await app.checkForUpdates(manual: true) }
@@ -595,7 +636,7 @@ struct SettingsView: View {
                         Spacer()
                         Text(app.updateState.message)
                             .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(updateFailed ? Palette.coral : Color.secondary)
                             .multilineTextAlignment(.trailing)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -604,8 +645,13 @@ struct SettingsView: View {
             if let feed = app.updateState.feed {
                 updateAvailableCard(feed)
             }
-            if settings.feedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || settings.publicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let isNotConfiguredState: Bool = {
+                if case .notConfigured = app.updateState { return true }
+                return false
+            }()
+            if !isNotConfiguredState,
+               (settings.feedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || settings.publicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 Text(L("No signed release feed is configured. Add a feed URL and its Ed25519 public key to enable update checks."))
                     .font(.system(size: 9.5)).foregroundStyle(.tertiary)
             }

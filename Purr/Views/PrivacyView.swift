@@ -143,13 +143,14 @@ struct PrivacyView: View {
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.report != nil {
+                let selected = model.selectedItems()
                 SelectionBar(
-                    count: model.selectedItems().count,
-                    bytes: model.selectedItems().reduce(0) { $0 + $1.size },
+                    count: selected.count,
+                    bytes: selected.reduce(0) { $0 + $1.size },
                     primaryTitle: L("Clear"),
                     primaryIcon: "eraser",
                     isDestructive: true,
-                    isEnabled: !model.selectedItems().isEmpty && !model.isWorking
+                    isEnabled: !selected.isEmpty && !model.isWorking && !model.isScanning
                 ) {
                     model.requestClear()
                 } onClear: {
@@ -180,15 +181,28 @@ struct PrivacyView: View {
         let cache = bytes(for: .browserCache)
         let cookies = bytes(for: .cookies) + bytes(for: .websiteData)
         let history = bytes(for: .browsingHistory)
+        let downloads = bytes(for: .downloadHistory)
+        let activeProfiles = model.profiles.filter(\.hasProfile)
+        let caption: String = {
+            if let first = activeProfiles.first {
+                let firstLabel = first.profileName == first.browser.displayName
+                    ? first.browser.displayName
+                    : "\(first.browser.displayName) — \(first.profileName)"
+                return activeProfiles.count == 1
+                    ? firstLabel
+                    : L("%@ (+%d more)", firstLabel, activeProfiles.count - 1)
+            }
+            return L("No supported browser profile was found.")
+        }()
         return SummaryCard(
             label: L("Browser data"),
-            value: Fmt.bytes(cache + cookies + history),
-            caption: model.profiles.first?.profileName ?? L("No supported browser profile was found."),
+            value: Fmt.bytes(cache + cookies + history + downloads),
+            caption: caption,
             facts: [
                 SummaryFact(icon: "shippingbox", label: L("Cache"), value: Fmt.bytes(cache), tint: Palette.blue, help: L("Clearing cache does not sign you out.")),
                 SummaryFact(icon: "cylinder.split.1x2.fill", label: L("Cookies & site data"), value: Fmt.bytes(cookies), tint: Palette.amber, help: L("Cookies will sign you out")),
                 SummaryFact(icon: "clock.arrow.circlepath", label: L("Browsing history"), value: Fmt.bytes(history), tint: Palette.violet, help: L("Local history only")),
-                SummaryFact(icon: "globe", label: L("Profiles"), value: "\(model.profiles.count)", tint: Palette.accent)
+                SummaryFact(icon: "globe", label: L("Profiles"), value: "\(activeProfiles.count)", tint: Palette.accent)
             ]
         )
     }
@@ -213,7 +227,7 @@ struct PrivacyView: View {
                                 .lineLimit(1)
                             Text(profile.isRunning ? L("Running") : L("Available"))
                                 .font(.system(size: 10))
-                                .foregroundStyle(profile.isRunning ? Palette.amber : .secondary)
+                                .foregroundStyle(profile.isRunning ? Palette.amberText(scheme) : .secondary)
                         }
                         if profile.isRunning {
                             Button(L("Quit")) {
@@ -302,7 +316,9 @@ struct PrivacyView: View {
                         Text("\(location.1.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                             .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.primary.opacity(0.06)))
                         Spacer()
-                        Text(Fmt.bytes(location.1.reduce(0) { $0 + $1.size }))
+                        let clearableBytes = location.1.filter { !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }
+                        let totalBytes = location.1.reduce(0) { $0 + $1.size }
+                        Text(Fmt.bytes(clearableBytes > 0 ? clearableBytes : totalBytes))
                             .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -315,7 +331,7 @@ struct PrivacyView: View {
         .scrollContentBackground(.hidden)
         .overlay {
             if visible.isEmpty {
-                let isSearching = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let isSearching = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.categoryFilter != nil
                 EmptyStateView(
                     icon: isSearching ? "magnifyingglass" : "checkmark.seal",
                     title: isSearching ? L("No results") : L("All clean"),
@@ -332,7 +348,7 @@ struct PrivacyView: View {
             Text("\(items.count)").font(.system(size: 9)).foregroundStyle(.secondary)
             Spacer()
             if category == .cookies || category == .websiteData {
-                Text(L("Cookies will sign you out")).font(.system(size: 9)).foregroundStyle(Palette.amber)
+                Text(L("Cookies will sign you out")).font(.system(size: 9)).foregroundStyle(Palette.amberText(scheme))
             } else if category == .downloadHistory {
                 Text(L("Downloads stay on disk")).font(.system(size: 9)).foregroundStyle(Palette.green)
             }

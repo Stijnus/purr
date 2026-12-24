@@ -7,17 +7,30 @@ struct UpdateBannerView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
 
+    private var isFailed: Bool {
+        if case .failed = app.updateState { return true }
+        return false
+    }
+
+    private var bannerTint: Color {
+        isFailed ? Palette.coral : Palette.accent
+    }
+
     var body: some View {
         if let feed = app.updateState.feed, app.shouldShowUpdateBanner {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 11) {
-                    IconTile(symbol: "arrow.down.circle.fill", tint: Palette.accent, size: 32)
+                    IconTile(symbol: isFailed ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill", tint: bannerTint, size: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 7) {
                             Text(headline(for: feed))
                                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                                 .lineLimit(1)
-                            Pill(text: L("Signed release"), icon: "checkmark.seal.fill", tint: Palette.accent)
+                            Pill(
+                                text: isFailed ? L("Update failed") : L("Signed release"),
+                                icon: isFailed ? "exclamationmark.circle.fill" : "checkmark.seal.fill",
+                                tint: bannerTint
+                            )
                         }
                         Text(detail(for: feed))
                             .font(.system(size: 10.5))
@@ -39,7 +52,7 @@ struct UpdateBannerView: View {
             .background(background)
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Palette.accent.opacity(scheme == .dark ? 0.30 : 0.20), lineWidth: 1)
+                    .strokeBorder(bannerTint.opacity(scheme == .dark ? 0.32 : 0.22), lineWidth: 1)
             )
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.16 : 0.045), radius: 10, y: 3)
             .padding(.horizontal, Layout.horizontalPadding)
@@ -109,6 +122,34 @@ struct UpdateBannerView: View {
         case .installing:
             ProgressView()
                 .controlSize(.small)
+        case .failed:
+            HStack(spacing: 6) {
+                if SelfUpdater.canInstallInPlace().allowed, SelfUpdater.canDownloadInApp(feed) {
+                    Button {
+                        app.startUpdateDownload(feed, installWhenReady: true)
+                    } label: {
+                        Label(L("Retry"), systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.coral)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+                if let url = URL(string: feed.url) {
+                    Button(L("Open Download Page")) {
+                        SystemActions.open(url)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+                Button(L("Later")) {
+                    app.dismissUpdateBanner()
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .fixedSize()
+            }
         default:
             EmptyView()
         }
@@ -120,6 +161,8 @@ struct UpdateBannerView: View {
             return L("Purr %@ is ready to install", feed.version)
         case .installing:
             return L("Installing Purr %@…", feed.version)
+        case .failed:
+            return L("Update to Purr %@ failed", feed.version)
         default:
             return L("Purr %@ is available", feed.version)
         }
@@ -142,6 +185,8 @@ struct UpdateBannerView: View {
             return L("Signature and checksum verified. Purr will quit, replace the app and reopen.")
         case .installing:
             return L("Purr will reopen automatically.")
+        case .failed(let message, _):
+            return message
         default:
             return ""
         }
@@ -154,7 +199,7 @@ struct UpdateBannerView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Palette.accent.opacity(scheme == .dark ? 0.14 : 0.08), .clear],
+                        colors: [bannerTint.opacity(scheme == .dark ? 0.14 : 0.08), .clear],
                         startPoint: .leading,
                         endPoint: .trailing
                     )

@@ -6,7 +6,7 @@ import UserNotifications
 enum SystemSettingsPane: String {
     case loginItems = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
     case battery = "x-apple.systempreferences:com.apple.Battery-Settings.extension"
-    case energySaver = "x-apple.systempreferences:com.apple.EnergySaver-Settings.extension"
+    case energySaver = "x-apple.systempreferences:com.apple.preferences.EnergySaverPrefPane"
     case privacy = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
     case desktopDock = "x-apple.systempreferences:com.apple.Desktop-Settings.extension"
     case notifications = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
@@ -68,15 +68,25 @@ enum SystemActions {
 
     /// Launches a browser with one of its internal URLs. If LaunchServices refuses
     /// the scheme, the app opens and the URL is copied so the person can paste it.
-    static func openBrowserSettings(bundleID: String, urlString: String) -> Bool {
+    static func openBrowserSettings(
+        bundleID: String,
+        urlString: String,
+        onCopiedFallback: (@Sendable () -> Void)? = nil
+    ) -> Bool {
         guard let appURL = appURL(for: bundleID) else { return false }
         if let target = URL(string: urlString) {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
             NSWorkspace.shared.open([target], withApplicationAt: appURL, configuration: configuration) { _, error in
                 if error != nil {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(urlString, forType: .string)
+                    DispatchQueue.main.async {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(urlString, forType: .string)
+                        let fallbackConfig = NSWorkspace.OpenConfiguration()
+                        fallbackConfig.activates = true
+                        NSWorkspace.shared.openApplication(at: appURL, configuration: fallbackConfig)
+                        onCopiedFallback?()
+                    }
                 }
             }
             return true
@@ -234,6 +244,7 @@ enum SelfUpdater {
         expectedBundleID: String = Bundle.main.bundleIdentifier ?? "com.fettle.app",
         allowLocalFile: Bool = false,
         verifyCodeSign: Bool = true,
+        cancelled: (@Sendable () -> Bool)? = nil,
         progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> StagedUpdate {
         guard let rawExpected = feed.sha256?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -351,7 +362,7 @@ enum SelfUpdater {
             actualHash = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         }
 
-        if Task.isCancelled { throw SelfUpdateError.cancelled }
+        if Task.isCancelled || cancelled?() == true { throw SelfUpdateError.cancelled }
 
         progress(0.80, L("Verifying SHA-256 checksum…"))
         guard actualHash == rawExpected else {
@@ -361,7 +372,9 @@ enum SelfUpdater {
         progress(0.86, L("Unpacking update…"))
         let extractDir = stageRoot.appendingPathComponent("extract", isDirectory: true)
         try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
-        let unpack = Shell.run("/usr/bin/ditto", ["-x", "-k", zipURL.path, extractDir.path], timeout: 60)
+        let isCancelled: @Sendable () -> Bool = { cancelled?() == true }
+        let unpack = Shell.run("/usr/bin/ditto", ["-x", "-k", zipURL.path, extractDir.path], timeout: 60, cancelled: isCancelled)
+        if Task.isCancelled || cancelled?() == true { throw SelfUpdateError.cancelled }
         guard unpack.succeeded else {
             throw SelfUpdateError.extractionFailed(unpack.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -392,8 +405,10 @@ enum SelfUpdater {
         }
 
         if verifyCodeSign {
+            if Task.isCancelled || cancelled?() == true { throw SelfUpdateError.cancelled }
             progress(0.96, L("Verifying code signature…"))
-            let verify = Shell.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", extractedApp.path], timeout: 25)
+            let verify = Shell.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", extractedApp.path], timeout: 25, cancelled: isCancelled)
+            if Task.isCancelled || cancelled?() == true { throw SelfUpdateError.cancelled }
             guard verify.succeeded else {
                 throw SelfUpdateError.signatureInvalid(verify.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
             }
@@ -460,10 +475,14 @@ enum SelfUpdater {
         relaunch="$6"
 
         i=0
-        while [ "$pid" -gt 0 ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 150 ]; do
-          sleep 0.1
+        while [ "$pid" -gt 0 ] && /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 150 ]; do
+          /bin/sleep 0.1
           i=$((i + 1))
         done
+
+        if [ "$pid" -gt 0 ] && /bin/kill -0 "$pid" 2>/dev/null; then
+          exit 1
+        fi
 
         if ! /bin/mv "$target" "$backup"; then
           exit 1
@@ -479,7 +498,15 @@ enum SelfUpdater {
 
         /bin/rm -rf "$backup" "$stage_root" 2>/dev/null || true
         if [ "$relaunch" = "1" ]; then
-          /usr/bin/open "$target"
+          i=0
+          while [ "$i" -lt 20 ]; do
+            if /usr/bin/open -n "$target" 2>/dev/null; then
+              exit 0
+            fi
+            i=$((i + 1))
+            /bin/sleep 0.5
+          done
+          exit 1
         fi
         """
 
@@ -635,7 +662,7 @@ enum UpdateChecker {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return .unreachable("HTTP error")
+                return .unreachable(L("HTTP error"))
             }
             let feed = try JSONDecoder().decode(UpdateFeed.self, from: data)
             let payload = "\(feed.version)|\(feed.build ?? "")|\(feed.url)|\(feed.sha256 ?? "")"

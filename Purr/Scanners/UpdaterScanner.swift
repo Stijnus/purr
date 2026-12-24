@@ -163,26 +163,16 @@ enum UpdaterScanner {
         record.feedURL = feedURL
         do {
             let data = try await loadFeed(feedURL)
-            let entries = try parseAppcast(data)
+            let entries = try parseAppcast(data, baseURL: feedURL)
             let compatible = entries.filter { entry in
                 guard let minimum = entry.minimumSystemVersion else { return true }
                 return MacOSVersion.isAtLeast(minimum)
             }
-            guard let latest = compatible.max(by: { lhs, rhs in
-                if let ls = lhs.shortVersion, let rs = rhs.shortVersion, !ls.isEmpty, !rs.isEmpty, ls != rs {
-                    return VersionOrder.compare(ls, rs) == .orderedAscending
-                }
-                if let lb = lhs.buildVersion, let rb = rhs.buildVersion, !lb.isEmpty, !rb.isEmpty, lb != rb {
-                    return VersionOrder.compare(lb, rb) == .orderedAscending
-                }
-                let left = lhs.shortVersion ?? lhs.buildVersion ?? ""
-                let right = rhs.shortVersion ?? rhs.buildVersion ?? ""
-                return VersionOrder.compare(left, right) == .orderedAscending
-            }) else {
-                if let first = entries.first, let minimum = first.minimumSystemVersion, !MacOSVersion.isAtLeast(minimum) {
+            guard let latest = compatible.max(by: Self.isOlder) else {
+                if let newest = entries.max(by: Self.isOlder), let minimum = newest.minimumSystemVersion, !MacOSVersion.isAtLeast(minimum) {
                     record.status = .incompatible
                     record.minimumSystemVersion = minimum
-                    record.latestVersion = first.shortVersion ?? first.buildVersion
+                    record.latestVersion = newest.shortVersion ?? newest.buildVersion
                     record.errorMessage = L("This update requires macOS %@ or later.", minimum)
                 } else {
                     record.status = .noChannel
@@ -274,9 +264,9 @@ enum UpdaterScanner {
 
     // MARK: Appcast parsing
 
-    static func parseAppcast(_ data: Data) throws -> [AppcastEntry] {
+    static func parseAppcast(_ data: Data, baseURL: URL? = nil) throws -> [AppcastEntry] {
         let parser = XMLParser(data: data)
-        let delegate = AppcastDelegate()
+        let delegate = AppcastDelegate(baseURL: baseURL)
         parser.delegate = delegate
         parser.shouldProcessNamespaces = false
         parser.shouldResolveExternalEntities = false
@@ -286,6 +276,20 @@ enum UpdaterScanner {
         }
         guard !delegate.items.isEmpty else { throw AppcastError.empty }
         return delegate.items.filter { ($0.shortVersion ?? $0.buildVersion) != nil }
+    }
+
+    private static func isOlder(_ lhs: AppcastEntry, _ rhs: AppcastEntry) -> Bool {
+        if let ls = lhs.shortVersion, let rs = rhs.shortVersion, !ls.isEmpty, !rs.isEmpty {
+            let cmp = VersionOrder.compare(ls, rs)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+        }
+        if let lb = lhs.buildVersion, let rb = rhs.buildVersion, !lb.isEmpty, !rb.isEmpty {
+            let cmp = VersionOrder.compare(lb, rb)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+        }
+        let left = lhs.shortVersion ?? lhs.buildVersion ?? ""
+        let right = rhs.shortVersion ?? rhs.buildVersion ?? ""
+        return VersionOrder.compare(left, right) == .orderedAscending
     }
 
     // MARK: Helpers
@@ -448,10 +452,15 @@ private struct RawAppcastItem {
 
 private final class AppcastDelegate: NSObject, XMLParserDelegate {
     var items: [AppcastEntry] = []
+    private let baseURL: URL?
     private var current: RawAppcastItem?
     private var text = ""
     private var inItem = false
     private var inDeltas = false
+
+    init(baseURL: URL? = nil) {
+        self.baseURL = baseURL
+    }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
         let name = (qName ?? elementName).lowercased()
@@ -468,7 +477,7 @@ private final class AppcastDelegate: NSObject, XMLParserDelegate {
             return
         }
         if name == "enclosure", !inDeltas, attribute(attributeDict, "sparkle:deltaFrom") == nil {
-            if let os = attribute(attributeDict, "sparkle:os")?.lowercased(), !os.isEmpty, os != "macos" {
+            if let os = attribute(attributeDict, "sparkle:os")?.lowercased(), !os.isEmpty, os != "macos", os != "osx" {
                 if current?.enclosureURL == nil { current?.excludedByOS = true }
             } else {
                 current?.excludedByOS = false
@@ -507,8 +516,8 @@ private final class AppcastDelegate: NSObject, XMLParserDelegate {
                     shortVersion: current.shortVersion ?? current.enclosureShortVersion,
                     buildVersion: current.buildVersion ?? current.enclosureBuildVersion,
                     title: current.title,
-                    link: current.link.flatMap(URL.init(string:)),
-                    downloadURL: current.enclosureURL.flatMap(URL.init(string:)),
+                    link: current.link.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL },
+                    downloadURL: current.enclosureURL.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL },
                     releaseNotes: notes,
                     releaseDate: current.releaseDate,
                     updateSize: current.enclosureLength.flatMap { Int64($0) },
@@ -552,7 +561,14 @@ private final class AppcastDelegate: NSObject, XMLParserDelegate {
     private func attribute(_ attributes: [String: String], _ name: String) -> String? {
         if let exact = attributes[name] { return exact }
         let target = name.lowercased()
-        return attributes.first { $0.key.lowercased() == target || $0.key.lowercased().hasSuffix(target) }?.value
+        if let ci = attributes.first(where: { $0.key.lowercased() == target }) {
+            return ci.value
+        }
+        let localName = target.split(separator: ":").last.map(String.init) ?? target
+        return attributes.first { key, _ in
+            let lower = key.lowercased()
+            return lower == localName || lower.hasSuffix(":" + localName)
+        }?.value
     }
 
     private static func parseDate(_ value: String) -> Date? {

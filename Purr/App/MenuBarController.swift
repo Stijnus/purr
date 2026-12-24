@@ -23,7 +23,7 @@ enum LoginItemManager {
             if status == .enabled { return }
             try SMAppService.mainApp.register()
         } else {
-            if status == .notRegistered { return }
+            if status == .notRegistered || status == .notFound { return }
             try SMAppService.mainApp.unregister()
         }
     }
@@ -140,6 +140,10 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            app?.refreshLoginItemStatus()
+            if app?.health.snapshot == nil {
+                Task { await app?.health.refreshNow(rescanDisks: true) }
+            }
             popover.contentSize = NSSize(width: 368, height: popoverHeight)
             if popover.contentViewController == nil {
                 popover.contentViewController = makePopoverContentController()
@@ -159,6 +163,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     func showPopover() {
         guard let button = statusItem?.button, let popover else { return }
         if !popover.isShown {
+            app?.refreshLoginItemStatus()
             popover.contentSize = NSSize(width: 368, height: popoverHeight)
             if popover.contentViewController == nil {
                 popover.contentViewController = makePopoverContentController()
@@ -176,7 +181,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     func openSettings() {
         popover?.performClose(nil)
-        app?.showMainWindow()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
         if let item = settingsMenuItem(), let action = item.action {
             if NSApp.sendAction(action, to: item.target, from: item) { return }
         }
@@ -225,9 +231,18 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     private func confirmEjectAll() {
         guard let app else { return }
-        let targets = app.health.snapshot?.ejectableVolumes ?? []
+        let snapshotTargets = app.health.snapshot?.ejectableVolumes ?? []
+        let targetNames: [String]
+        if !snapshotTargets.isEmpty {
+            targetNames = snapshotTargets.map(\.name)
+        } else if app.health.snapshot == nil {
+            targetNames = FileSafety.volumes().filter { $0.isExternal || $0.isRemovable }.map(\.name)
+        } else {
+            targetNames = []
+        }
         popover?.performClose(nil)
-        guard !targets.isEmpty else {
+        NSApp.activate(ignoringOtherApps: true)
+        guard !targetNames.isEmpty else {
             let info = NSAlert()
             info.messageText = L("Eject All")
             info.informativeText = L("No ejectable drives are connected.")
@@ -238,12 +253,19 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         }
         let alert = NSAlert()
         alert.messageText = L("Eject all connected drives?")
-        alert.informativeText = "\(targets.map(\.name).joined(separator: ", "))\n\n" + L("Purr asks macOS to eject these volumes. Unsaved files should be saved first.")
+        alert.informativeText = "\(targetNames.joined(separator: ", "))\n\n" + L("Purr asks macOS to eject these volumes. Unsaved files should be saved first.")
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Eject All"))
         alert.addButton(withTitle: L("Cancel"))
         if alert.runModal() == .alertFirstButtonReturn {
-            app.health.ejectAll()
+            if app.health.snapshot == nil {
+                Task {
+                    await app.health.refreshNow(rescanDisks: true)
+                    app.health.ejectAll()
+                }
+            } else {
+                app.health.ejectAll()
+            }
         }
     }
 }

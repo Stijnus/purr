@@ -32,6 +32,15 @@ struct PowerView: View {
                     .padding(.horizontal, 4)
                 }
                 if let snapshot = model.snapshot {
+                    let hasBatterySettings = snapshot.settings.contains { $0.batteryValue != nil }
+                    let adapterValue: String = {
+                        if snapshot.settings.isEmpty { return L("Unavailable") }
+                        if !hasBatterySettings { return L("Power adapter only") }
+                        if snapshot.differences.isEmpty { return L("Same as battery") }
+                        return snapshot.differences.count == 1
+                            ? L("1 difference")
+                            : L("%d differences", snapshot.differences.count)
+                    }()
                     HStack(spacing: 10) {
                         IconTile(symbol: "waveform.path.ecg", tint: Palette.accent, size: 30)
                         VStack(alignment: .leading, spacing: 2) {
@@ -51,11 +60,23 @@ struct PowerView: View {
                         caption: snapshot.batteryDescription,
                         facts: [
                             SummaryFact(icon: "clock", label: L("Battery details"), value: snapshot.batteryTimeRemaining ?? "—", tint: Palette.blue, help: L("Battery health is in System Settings.")),
-                            SummaryFact(icon: "powerplug", label: L("Power adapter"), value: snapshot.differences.isEmpty ? L("Same as battery") : L("%d differences", snapshot.differences.count), tint: Palette.amber, help: L("Battery mode vs. power adapter"))
+                            SummaryFact(icon: "powerplug", label: L("Power adapter"), value: adapterValue, tint: Palette.amber, help: L("Battery mode vs. power adapter"))
                         ]
                     )
-                    differencesCard(snapshot)
-                    allSettingsCard(snapshot)
+                    if snapshot.settings.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L("No power settings were reported."))
+                                .font(.system(size: 12, weight: .semibold))
+                            ForEach(snapshot.notes.filter { $0 != L("Read from pmset") && $0 != L("Read-only, no changes") && $0 != L("These files support safe sleep. They are outside cleanup and cannot be removed here.") }, id: \.self) { note in
+                                Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card(padding: 16, radius: 14)
+                    } else {
+                        differencesCard(snapshot, hasBatterySettings: hasBatterySettings)
+                        allSettingsCard(snapshot)
+                    }
                     filesCard(snapshot)
                     HStack {
                         Button(L("Open Battery Settings")) { model.openBatterySettings() }
@@ -63,8 +84,6 @@ struct PowerView: View {
                         Button(L("Open Energy Saver")) { model.openEnergySaver() }
                             .buttonStyle(.bordered)
                         Spacer()
-                        Text(L("These files support safe sleep. They are outside cleanup and cannot be removed here."))
-                            .font(.system(size: 10)).foregroundStyle(.tertiary).frame(maxWidth: 360, alignment: .trailing)
                     }
                 } else if !model.isReading {
                     EmptyStateView(icon: "bolt.batteryblock", title: L("Power settings could not be read."), message: L("Read-only, no changes"), actionTitle: L("Refresh power settings"), action: { Task { await model.refresh() } })
@@ -82,10 +101,14 @@ struct PowerView: View {
         }
     }
 
-    private func differencesCard(_ snapshot: PowerSnapshot) -> some View {
+    private func differencesCard(_ snapshot: PowerSnapshot, hasBatterySettings: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: L("Differences"), subtitle: L("Only differences between battery and plugged-in mode are shown here. Settings that match are left out."))
-            if snapshot.differences.isEmpty {
+            if !hasBatterySettings {
+                Text(L("This Mac has no battery settings to compare; only power adapter settings are reported."))
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            } else if snapshot.differences.isEmpty {
                 Text(L("Battery and power adapter use the same settings."))
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .padding(.vertical, 8)

@@ -8,6 +8,38 @@ struct HealthView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var showAllProcesses = false
 
+    private enum HealthSheet: Identifiable {
+        case allProcesses
+        case freeMemory
+        case accessibility(UUID)
+
+        var id: String {
+            switch self {
+            case .allProcesses: return "allProcesses"
+            case .freeMemory: return "freeMemory"
+            case .accessibility(let uuid): return "accessibility-\(uuid.uuidString)"
+            }
+        }
+    }
+
+    private var activeSheetBinding: Binding<HealthSheet?> {
+        Binding(
+            get: {
+                if let prompt = model.accessibilityPrompt { return .accessibility(prompt.id) }
+                if model.showFreeMemory { return .freeMemory }
+                if showAllProcesses { return .allProcesses }
+                return nil
+            },
+            set: { newValue in
+                if newValue == nil {
+                    showAllProcesses = false
+                    model.showFreeMemory = false
+                    model.accessibilityPrompt = nil
+                }
+            }
+        )
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -34,14 +66,18 @@ struct HealthView: View {
             .contentColumn()
         }
         .background(Palette.background(scheme))
-        .sheet(isPresented: $showAllProcesses) {
-            AllProcessesSheet(model: model)
-        }
-        .sheet(isPresented: $model.showFreeMemory) {
-            FreeMemorySheet(model: model)
-        }
-        .sheet(item: $model.accessibilityPrompt) { _ in
-            AccessibilitySheet(model: model)
+        .sheet(item: activeSheetBinding) { sheet in
+            Group {
+                switch sheet {
+                case .allProcesses:
+                    AllProcessesSheet(model: model)
+                case .freeMemory:
+                    FreeMemorySheet(model: model)
+                case .accessibility:
+                    AccessibilitySheet(model: model)
+                }
+            }
+            .preferredColorScheme(app.settings.appearance.colorScheme)
         }
         .alert(item: $model.processConfirmation) { request in
             Alert(
@@ -834,25 +870,32 @@ struct HealthView: View {
             if let snapshot = model.snapshot {
                 VStack(alignment: .leading, spacing: 14) {
                     if snapshot.battery.isPresent {
+                        let timeCaption: String = {
+                            if snapshot.battery.isCharging { return L("Until full") }
+                            if snapshot.battery.isPluggedIn { return L("On power") }
+                            return L("Remaining")
+                        }()
                         HStack(alignment: .top, spacing: 14) {
                             batteryGauge(snapshot.battery)
                                 .frame(width: 266)
                             VStack(spacing: 10) {
                                 HStack(spacing: 10) {
                                     MetricTile(icon: "battery.75", label: L("Charge"), value: snapshot.battery.percent.map { "\($0)%" } ?? "—", caption: snapshot.battery.isCharging ? L("Charging") : (snapshot.battery.isPluggedIn ? L("Plugged in") : L("On battery")), tint: Palette.green)
-                                    MetricTile(icon: "clock", label: L("Time"), value: snapshot.battery.timeRemainingText, caption: snapshot.battery.isCharging ? L("Until full") : L("Remaining"), tint: Palette.blue)
-                                    MetricTile(icon: "heart.text.square", label: L("Health"), value: snapshot.battery.healthPercent.map { "\($0)%" } ?? "—", caption: snapshot.battery.conditionText ?? L("Not reported"), tint: Palette.violet)
-                                    MetricTile(icon: "arrow.triangle.2.circlepath", label: L("Cycles"), value: snapshot.battery.cycleCount.map(String.init) ?? "—", caption: snapshot.battery.conditionText ?? "—", tint: Palette.amber)
+                                    MetricTile(icon: "clock", label: L("Time"), value: snapshot.battery.timeRemainingText, caption: timeCaption, tint: Palette.blue)
                                 }
                                 HStack(spacing: 10) {
-                                    MetricTile(icon: "thermometer.medium", label: L("Temperature"), value: HealthFormat.temperature(snapshot.battery.temperatureCelsius), caption: L("Battery"), tint: Palette.coral)
-                                    MetricTile(icon: "bolt.fill", label: L("Voltage"), value: snapshot.battery.voltageMillivolts.map { "\($0) mV" } ?? "—", caption: L("Battery"), tint: Palette.amber)
-                                    MetricTile(icon: "powerplug.fill", label: L("Adapter"), value: snapshot.battery.adapterWatts.map { "\($0) W" } ?? (snapshot.battery.isPluggedIn ? L("Connected") : L("Not connected")), caption: snapshot.battery.isPluggedIn ? L("Connected") : L("On battery"), tint: Palette.green)
-                                    MetricTile(icon: "leaf.fill", label: L("Low power"), value: snapshot.battery.lowPowerMode ? L("On") : L("Off"), caption: L("macOS setting"), tint: Palette.accent)
+                                    MetricTile(icon: "heart.text.square", label: L("Health"), value: snapshot.battery.healthPercent.map { "\($0)%" } ?? "—", caption: snapshot.battery.conditionText ?? L("Not reported"), tint: Palette.violet)
+                                    MetricTile(icon: "arrow.triangle.2.circlepath", label: L("Cycles"), value: snapshot.battery.cycleCount.map(String.init) ?? "—", caption: snapshot.battery.conditionText ?? "—", tint: Palette.amber)
                                 }
                             }
                         }
                         .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            MetricTile(icon: "thermometer.medium", label: L("Temperature"), value: HealthFormat.temperature(snapshot.battery.temperatureCelsius), caption: L("Battery"), tint: Palette.coral)
+                            MetricTile(icon: "bolt.fill", label: L("Voltage"), value: snapshot.battery.voltageMillivolts.map { "\($0) mV" } ?? "—", caption: L("Battery"), tint: Palette.amber)
+                            MetricTile(icon: "powerplug.fill", label: L("Adapter"), value: snapshot.battery.adapterWatts.map { "\($0) W" } ?? (snapshot.battery.isPluggedIn ? L("Connected") : L("Not connected")), caption: snapshot.battery.isPluggedIn ? L("Connected") : L("On battery"), tint: Palette.green)
+                            MetricTile(icon: "leaf.fill", label: L("Low power"), value: snapshot.battery.lowPowerMode ? L("On") : L("Off"), caption: L("macOS setting"), tint: Palette.accent)
+                        }
                         ChartCard(title: L("Battery charge"), subtitle: L("Live percentage while Purr is open."), samples: model.liveSamples, metric: .battery, tint: Palette.green, height: 140)
                         HStack {
                             Button(L("Open Battery Settings")) { SystemActions.openSettings(.battery) }.buttonStyle(.bordered)
@@ -863,7 +906,7 @@ struct HealthView: View {
                     } else {
                         EmptyStateView(icon: "battery.0", title: L("No battery on this Mac"), message: L("The power adapter and sleep settings are still available in Sleep & Power."), actionTitle: L("Open Sleep & Power"), action: { app.select(.power) })
                             .frame(height: 300)
-                        Button(L("Open Battery Settings")) { SystemActions.openSettings(.battery) }.buttonStyle(.bordered)
+                        Button(L("Open Energy Saver")) { SystemActions.openSettings(.energySaver) }.buttonStyle(.bordered)
                     }
                 }
             } else {
@@ -942,9 +985,9 @@ struct HealthView: View {
                 HStack(spacing: 8) {
                     Text(L("Interface")).frame(maxWidth: .infinity, alignment: .leading)
                     Text(L("Address")).frame(width: 150, alignment: .leading)
-                    Text(L("Received")).frame(width: 86, alignment: .trailing)
-                    Text(L("Sent")).frame(width: 86, alignment: .trailing)
-                    Text(L("Now")).frame(width: 118, alignment: .trailing)
+                    Text(L("Received")).frame(width: 82, alignment: .trailing)
+                    Text(L("Sent")).frame(width: 82, alignment: .trailing)
+                    Text(L("Now")).frame(width: 152, alignment: .trailing)
                 }
                 .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
                 .padding(.bottom, 3)
@@ -961,10 +1004,10 @@ struct HealthView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Text(interface.address ?? "—").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).frame(width: 150, alignment: .leading).lineLimit(1).truncationMode(.middle)
                             .textSelection(.enabled)
-                        Text(Fmt.bytes(Int64(interface.receivedBytes))).font(.system(size: 10).monospacedDigit()).frame(width: 86, alignment: .trailing)
-                        Text(Fmt.bytes(Int64(interface.sentBytes))).font(.system(size: 10).monospacedDigit()).frame(width: 86, alignment: .trailing)
+                        Text(Fmt.bytes(Int64(interface.receivedBytes))).font(.system(size: 10).monospacedDigit()).frame(width: 82, alignment: .trailing)
+                        Text(Fmt.bytes(Int64(interface.sentBytes))).font(.system(size: 10).monospacedDigit()).frame(width: 82, alignment: .trailing)
                         Text("\(HealthFormat.rate(interface.receiveRate)) ↓ \(HealthFormat.rate(interface.sendRate)) ↑")
-                            .font(.system(size: 9.5).monospacedDigit()).foregroundStyle(.secondary).frame(width: 118, alignment: .trailing)
+                            .font(.system(size: 9.5).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).frame(width: 152, alignment: .trailing)
                     }
                     .padding(.vertical, 5)
                     if index < snapshot.network.interfaces.count - 1 {
@@ -1023,10 +1066,10 @@ struct HealthView: View {
                     SectionTitle(title: L("Reading history"), subtitle: L("Newest first. This is not a cleanup log."))
                     HStack(spacing: 8) {
                         Text(L("Time")).frame(width: 130, alignment: .leading)
-                        Text("CPU").frame(width: 54, alignment: .trailing)
-                        Text(L("Memory")).frame(width: 88, alignment: .trailing)
+                        Text(L("CPU")).lineLimit(1).frame(width: 74, alignment: .trailing)
+                        Text(L("Memory")).frame(width: 84, alignment: .trailing)
                         Text(L("Disk free")).frame(width: 88, alignment: .trailing)
-                        Text(L("Network")).frame(width: 88, alignment: .trailing)
+                        Text(L("Network")).frame(width: 84, alignment: .trailing)
                         Text(L("Battery")).frame(width: 62, alignment: .trailing)
                         Text(L("Pressure")).frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -1037,10 +1080,10 @@ struct HealthView: View {
                     ForEach(Array(latestSamples.enumerated()), id: \.element.id) { index, sample in
                         HStack(spacing: 8) {
                             Text(Fmt.dateTime(sample.date)).font(.system(size: 10.5)).foregroundStyle(.secondary).frame(width: 130, alignment: .leading)
-                            Text(String(format: "%.0f%%", sample.cpuPercent)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).frame(width: 54, alignment: .trailing)
-                            Text(Fmt.bytes(Int64(sample.memoryUsedBytes))).font(.system(size: 10.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
+                            Text(String(format: "%.0f%%", sample.cpuPercent)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).frame(width: 74, alignment: .trailing)
+                            Text(Fmt.bytes(Int64(sample.memoryUsedBytes))).font(.system(size: 10.5).monospacedDigit()).frame(width: 84, alignment: .trailing)
                             Text(Fmt.bytes(sample.diskFreeBytes)).font(.system(size: 10.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
-                            Text(HealthFormat.rate(sample.networkInBytesPerSecond + sample.networkOutBytesPerSecond)).font(.system(size: 10.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
+                            Text(HealthFormat.rate(sample.networkInBytesPerSecond + sample.networkOutBytesPerSecond)).font(.system(size: 10.5).monospacedDigit()).frame(width: 84, alignment: .trailing)
                             Text(sample.batteryPercent.map { "\($0)%" } ?? "—").font(.system(size: 10.5).monospacedDigit()).frame(width: 62, alignment: .trailing)
                             Text(sample.memoryPressure.title).font(.system(size: 10, weight: .medium)).foregroundStyle(color(for: sample.memoryPressure.severity)).frame(maxWidth: .infinity, alignment: .trailing)
                         }
@@ -1256,13 +1299,22 @@ struct HealthTrendChart: View {
     var height: CGFloat
 
     private var points: [TrendPoint] {
+        let filtered = metric == .battery ? samples.filter { $0.batteryPercent != nil } : samples
         var previous: Date?
         var segment = 0
-        return samples.map { sample in
+        return filtered.map { sample in
             if let previous, sample.date.timeIntervalSince(previous) > 90 { segment += 1 }
             previous = sample.date
             return TrendPoint(date: sample.date, value: metric.value(sample), segment: segment)
         }
+    }
+
+    private func formattedAxisValue(_ number: Double) -> String {
+        let raw = (metric == .network && upper < 10)
+            ? String(format: "%.1f", number)
+            : String(format: "%.0f", number)
+        let localized = L10n.languageCode == "nl" ? raw.replacingOccurrences(of: ".", with: ",") : raw
+        return metric.unit == "%" ? "\(localized)%" : "\(localized) \(metric.unit)"
     }
 
     private var upper: Double {
@@ -1296,8 +1348,9 @@ struct HealthTrendChart: View {
                     AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
                     AxisValueLabel {
                         if let number = value.as(Double.self) {
-                            Text(metric == .network && upper < 10 ? String(format: "%.1f", number) : String(format: "%.0f", number))
+                            Text(formattedAxisValue(number))
                                 .font(.system(size: 8))
+                                .monospacedDigit()
                         }
                     }
                 }
@@ -1331,9 +1384,42 @@ struct ChartCard: View {
 struct NetworkChartCard: View {
     var samples: [HealthHistorySample]
 
+    private struct SegmentedPoint: Identifiable {
+        var id = UUID()
+        var date: Date
+        var value: Double
+        var series: String
+    }
+
+    private var downloadPoints: [SegmentedPoint] {
+        var previous: Date?
+        var segment = 0
+        return samples.map { sample in
+            if let previous, sample.date.timeIntervalSince(previous) > 90 { segment += 1 }
+            previous = sample.date
+            return SegmentedPoint(date: sample.date, value: sample.networkInBytesPerSecond / 1_000_000, series: "Down-\(segment)")
+        }
+    }
+
+    private var uploadPoints: [SegmentedPoint] {
+        var previous: Date?
+        var segment = 0
+        return samples.map { sample in
+            if let previous, sample.date.timeIntervalSince(previous) > 90 { segment += 1 }
+            previous = sample.date
+            return SegmentedPoint(date: sample.date, value: sample.networkOutBytesPerSecond / 1_000_000, series: "Up-\(segment)")
+        }
+    }
+
     private var upper: Double {
         let maximum = samples.map { max($0.networkInBytesPerSecond, $0.networkOutBytesPerSecond) / 1_000_000 }.max() ?? 1
         return max(0.5, maximum * 1.2)
+    }
+
+    private func formattedRate(_ number: Double) -> String {
+        let raw = upper < 10 ? String(format: "%.1f", number) : String(format: "%.0f", number)
+        let localized = L10n.languageCode == "nl" ? raw.replacingOccurrences(of: ".", with: ",") : raw
+        return "\(localized) \(L("MB/s"))"
     }
 
     var body: some View {
@@ -1341,21 +1427,21 @@ struct NetworkChartCard: View {
             SectionTitle(title: L("Network traffic"), subtitle: L("MB per second over the last few minutes."))
             if samples.count > 1 {
                 Chart {
-                    ForEach(samples) { sample in
+                    ForEach(downloadPoints) { point in
                         LineMark(
-                            x: .value("Time", sample.date),
-                            y: .value("MB/s", sample.networkInBytesPerSecond / 1_000_000),
-                            series: .value("Direction", "Download")
+                            x: .value("Time", point.date),
+                            y: .value("MB/s", point.value),
+                            series: .value("Direction", point.series)
                         )
                         .foregroundStyle(Palette.blue)
                         .lineStyle(StrokeStyle(lineWidth: 1.6))
                         .interpolationMethod(.catmullRom)
                     }
-                    ForEach(samples) { sample in
+                    ForEach(uploadPoints) { point in
                         LineMark(
-                            x: .value("Time", sample.date),
-                            y: .value("MB/s", sample.networkOutBytesPerSecond / 1_000_000),
-                            series: .value("Direction", "Upload")
+                            x: .value("Time", point.date),
+                            y: .value("MB/s", point.value),
+                            series: .value("Direction", point.series)
                         )
                         .foregroundStyle(Palette.violet)
                         .lineStyle(StrokeStyle(lineWidth: 1.6))
@@ -1370,9 +1456,15 @@ struct NetworkChartCard: View {
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisMarks(values: .automatic(desiredCount: 4)) { value in
                         AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
-                        AxisValueLabel().font(.system(size: 8))
+                        AxisValueLabel {
+                            if let number = value.as(Double.self) {
+                                Text(formattedRate(number))
+                                    .font(.system(size: 8))
+                                    .monospacedDigit()
+                            }
+                        }
                     }
                 }
                 .frame(height: 160)
@@ -1618,7 +1710,10 @@ struct FreeMemorySheet: View {
             Text(L("macOS manages memory itself, and a system-wide purge needs administrator rights that Purr does not request. Quitting apps you are not using is the safe way to release their memory. Unsaved work may be lost, so save first."))
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Text(L("%d apps · %@ selected", activeSelected.count, Fmt.bytes(Int64(selectedBytes)))).font(.system(size: 10.5, weight: .medium))
+                Text(activeSelected.count == 1
+                    ? L("1 app · %@ selected", Fmt.bytes(Int64(selectedBytes)))
+                    : L("%d apps · %@ selected", activeSelected.count, Fmt.bytes(Int64(selectedBytes))))
+                    .font(.system(size: 10.5, weight: .medium))
                 Spacer()
                 Button(model.allFreeMemoryCandidatesSelected ? L("Deselect All") : L("Select All")) {
                     model.toggleAllFreeMemoryCandidates()
@@ -1676,8 +1771,8 @@ struct FreeMemorySheet: View {
             }
         }
         .padding(20)
-        .background(Palette.background(scheme))
         .frame(width: 560, height: 500)
+        .background(Palette.background(scheme))
         .onChange(of: candidates.map(\.pid)) { _, _ in
             model.pruneFreeMemorySelection()
         }

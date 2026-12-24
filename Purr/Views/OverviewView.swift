@@ -46,7 +46,7 @@ struct OverviewView: View {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Clear"), role: .destructive) { app.history.clear() }
         } message: {
-            Text(L("Completed cleanups and removals appear here."))
+            Text(L("The cleanup history list will be cleared. Your files and activity history are not affected."))
         }
         .task {
             if app.security.needsRefresh() {
@@ -122,7 +122,7 @@ struct OverviewView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ProgressView(value: app.globalProgress)
                             .tint(Palette.accent)
-                            .frame(width: 290)
+                            .frame(maxWidth: 260)
                         Text(app.globalPhase)
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
@@ -149,7 +149,10 @@ struct OverviewView: View {
                     label: L("Trash"),
                     value: app.trashBytesLive.map(Fmt.bytes) ?? "—",
                     tint: Palette.amber,
-                    action: { app.select(.disk) }
+                    action: {
+                        if app.disk.mode != .cleanup { app.disk.switchToCleanup() }
+                        app.select(.disk)
+                    }
                 ))
                 Divider().opacity(0.35).padding(.horizontal, 6)
                 SummaryFactRow(fact: SummaryFact(
@@ -160,7 +163,7 @@ struct OverviewView: View {
                     help: app.lastScanDate.map { Fmt.dateTime($0) } ?? ""
                 ), reserveChevronSpace: true)
             }
-            .frame(minWidth: 230, idealWidth: 265, maxWidth: 280)
+            .frame(minWidth: 245, idealWidth: 270, maxWidth: 290)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 22, radius: 20)
@@ -222,12 +225,18 @@ struct OverviewView: View {
         HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 6, height: 6)
             VStack(alignment: .leading, spacing: 1) {
-                Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
-                Text(value).font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit()).lineLimit(1)
+                Text(label)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(value)
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(minWidth: 94, alignment: .leading)
+        .padding(.horizontal, 10)
+        .frame(minWidth: 84, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var resultsByModule: some View {
@@ -292,7 +301,9 @@ struct OverviewView: View {
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 1.5) {
-                                    Text(Fmt.bytes(event.bytes)).font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    if event.bytes > 0 {
+                                        Text(Fmt.bytes(event.bytes)).font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    }
                                     Text(event.displayOutcome).font(.system(size: 10)).foregroundStyle(.secondary)
                                 }
                             }
@@ -378,12 +389,15 @@ struct OverviewView: View {
                     tint: Palette.amber,
                     title: L("Review Trash"),
                     detail: app.trashBytesLive.map(Fmt.bytes) ?? L("Not scanned yet")
-                ) { app.select(.disk) }
+                ) {
+                    if app.disk.mode != .cleanup { app.disk.switchToCleanup() }
+                    app.select(.disk)
+                }
                 QuickActionRow(
                     icon: "person.badge.key.fill",
                     tint: ModuleID.loginItems.tint,
                     title: L("Check login items"),
-                    detail: app.loginItems.lastScan == nil ? L("Not scanned yet") : L("%d items", app.loginItems.records.count)
+                    detail: app.loginItems.lastScan == nil ? L("Not scanned yet") : Fmt.items(app.loginItems.records.count)
                 ) { app.select(.loginItems) }
                 QuickActionRow(
                     icon: "xmark.bin.fill",
@@ -630,13 +644,14 @@ struct ModuleStatusCard: View {
                     Text(module.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.primary).lineLimit(1)
                     if let note = summary.note {
                         Text(note).font(.system(size: 10.5)).foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else if module == .power {
                         Text(L("Read-only, no changes")).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                     } else if summary.bytes > 0 {
                         Text(Fmt.bytes(summary.bytes)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
                     } else {
-                        Text(L("%d items", summary.itemCount)).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text(Fmt.items(summary.itemCount)).font(.system(size: 10.5)).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 4)
@@ -713,6 +728,15 @@ struct GlobalSearchResults: View {
         for check in app.optimize.snapshot?.checks ?? [] where check.title.localizedCaseInsensitiveContains(q) || check.detail.localizedCaseInsensitiveContains(q) || check.value.localizedCaseInsensitiveContains(q) {
             results.append(Hit(id: "optcheck|\(check.id)", module: .optimize, item: nil, name: check.title, detail: "\(check.value) · \(check.detail)", size: nil))
         }
+        for check in app.security.snapshot?.checks ?? [] where check.title.localizedCaseInsensitiveContains(q) || check.detail.localizedCaseInsensitiveContains(q) || check.value.localizedCaseInsensitiveContains(q) {
+            results.append(Hit(id: "seccheck|\(check.id)", module: .security, item: nil, name: check.title, detail: "\(check.value) · \(check.detail)", size: nil))
+        }
+        for socket in app.security.snapshot?.listeners ?? [] where socket.matches(q) {
+            results.append(Hit(id: "seclist|\(socket.id)", module: .security, item: nil, name: socket.processName, detail: "\(socket.boundTo):\(socket.localPort) · \(socket.exposure.title)", size: nil))
+        }
+        for socket in app.security.snapshot?.connections ?? [] where socket.matches(q) {
+            results.append(Hit(id: "secconn|\(socket.id)", module: .security, item: nil, name: socket.processName, detail: "\(socket.remoteAddress):\(socket.remotePort)", size: nil))
+        }
         return results
     }
 
@@ -725,7 +749,7 @@ struct GlobalSearchResults: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("Search all results")).font(.system(size: 25, weight: .bold, design: .rounded))
-                    Text("\(hits.count) " + L("items")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text(Fmt.items(hits.count)).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(L("Clear")) { app.searchText = "" }.buttonStyle(.borderless)
@@ -738,7 +762,11 @@ struct GlobalSearchResults: View {
                 VStack(spacing: 0) {
                     ForEach(Array(shownHits.enumerated()), id: \.element.id) { index, hit in
                         Button {
+                            let savedQuery = app.searchText
                             app.select(hit.module)
+                            if ![ModuleID.health, .power, .permanentDelete].contains(hit.module) {
+                                app.searchText = savedQuery
+                            }
                         } label: {
                             HStack(spacing: 10) {
                                 IconTile(symbol: hit.module.symbol, tint: hit.module.tint, size: 28)

@@ -1422,7 +1422,7 @@ enum SelfTest {
             L10n.languageCode = "en"
             let entry = SkippedItem(path: "~/.Trash", reason: L("Permission denied"), category: .trash, unreadable: true)
             let english = PermissionGuidance.partialScanMessage(for: entry)
-            try expect(english.hasPrefix("~/.Trash · Permission denied"), "permission context was lost")
+            try expect(english.hasPrefix("~/.Trash · Permission denied. "), "permission context punctuation was lost: \(english)")
             try expect(english.contains("remove Purr from the list") && english.contains("add this copy again with +"), "repair steps missing")
             let diskError = SkippedItem(path: "~/Library/Logs", reason: "Input/output error", category: .logs, unreadable: true)
             try expect(!PermissionGuidance.partialScanMessage(for: diskError).contains("remove Purr"), "unrelated I/O errors got privacy steps")
@@ -2237,6 +2237,161 @@ enum SelfTest {
             ])
             try expect(preserved["purr.appearance"] as? String == "dark", "existing Purr value was overwritten")
             return "support folder moved without overwrite; defaults copied once"
+        }
+
+        runner.test("file safety guards are case-insensitive on APFS and block ignored parent folders") {
+            let fm = FileManager.default
+            // Case-variant forbidden and protected paths must still be rejected.
+            let uppercaseBlocked = [
+                URL(fileURLWithPath: "/system/Library"),
+                URL(fileURLWithPath: "/LIBRARY/Preferences"),
+                URL(fileURLWithPath: "/applications"),
+                paths.home.appendingPathComponent("DOCUMENTS", isDirectory: true),
+                paths.home.appendingPathComponent("library/Application Support/purr", isDirectory: true),
+            ]
+            for url in uppercaseBlocked {
+                try expect(!FileSafety.isPathAllowed(url, scope: .permanentDelete), "case variant was wrongly allowed: \(url.path)")
+            }
+            // Deleting a parent directory containing an ignored child must be refused.
+            let parent = AppPaths.caches.appendingPathComponent("com.parent.ignoretest", isDirectory: true)
+            let child = parent.appendingPathComponent("keep.dat")
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+            try Data("keep".utf8).write(to: child)
+            defer { try? fm.removeItem(at: parent) }
+            guard let fp = FileSafety.fingerprint(of: parent) else {
+                throw TestFailure.failed("could not fingerprint parent dir")
+            }
+            let parentItem = ScanItem.make(url: parent, category: .cache, size: fp.size, fingerprint: fp, location: "~/Library/Caches", scope: .diskCleanup)
+            let err = FileSafety.validate(parentItem, scope: .diskCleanup, ignoreList: [child.path])
+            try expect(err == .ignored, "parent containing ignored child was not refused: \(String(describing: err))")
+            try expect(DiskCleanupScanner.blocksIgnored(parent, [child.path]), "blocksIgnored missed ignored child")
+            let permOutcome = FileSafety.permanentlyDelete([parentItem], ignoreList: [child.path])
+            try expect(permOutcome.successCount == 0 && permOutcome.skippedCount == 1, "permanentlyDelete did not skip ignored parent")
+            return "case-insensitive path guards and parent-of-ignored blocking verified"
+        }
+
+        runner.test("launch agent scanner accepts BundleProgram and skips dangling symlinks") {
+            let fm = FileManager.default
+            let bundleProgURL = AppPaths.launchAgents.appendingPathComponent("com.test.bundleprogram.plist")
+            let symlinkURL = AppPaths.launchAgents.appendingPathComponent("com.test.dangling.plist")
+            let plist: [String: Any] = [
+                "Label": "com.test.bundleprogram",
+                "BundleProgram": "Contents/MacOS/Helper"
+            ]
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try data.write(to: bundleProgURL)
+            try? fm.removeItem(at: symlinkURL)
+            try fm.createSymbolicLink(atPath: symlinkURL.path, withDestinationPath: "/nonexistent/target.plist")
+            defer {
+                try? fm.removeItem(at: bundleProgURL)
+                try? fm.removeItem(at: symlinkURL)
+            }
+            var skipped: [SkippedItem] = []
+            let items = MaintenanceScanner.scanLaunchAgents(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(!items.contains { $0.url.lastPathComponent == "com.test.bundleprogram.plist" }, "BundleProgram LaunchAgent was falsely flagged as invalid")
+            try expect(skipped.contains { $0.path.contains("com.test.dangling.plist") && $0.unreadable != true }, "dangling symlink plist should be skipped as symlink, not unreadable")
+            return "BundleProgram accepted and dangling symlink skipped cleanly"
+        }
+
+        runner.test("safari pluginkit parser and chromium Secure Preferences work accurately") {
+            let output = "+    com.vendor.MyApp.SafariExt(2.4.1)\t00000000-0000-0000-0000-000000000000\t2026-01-01\t/Applications/MyApp.app/Contents/PlugIns/SafariExt.appex\n"
+            let parsed = ExtensionsScanner.parsePluginkitOutput(output)
+            try expect(parsed.count == 1, "expected 1 Safari extension, got \(parsed.count)")
+            try expect(parsed[0].id == "safari|com.vendor.MyApp.SafariExt", "wrong id: \(parsed[0].id)")
+            try expect(parsed[0].name == "SafariExt", "version leaked into name: \(parsed[0].name)")
+            try expect(parsed[0].version == "2.4.1", "wrong version: \(parsed[0].version)")
+            try expect(parsed[0].enabled == true, "wrong enabled state")
+
+            let prefsDir = FileManager.default.temporaryDirectory.appendingPathComponent("purr-ext-prefs-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: prefsDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: prefsDir) }
+            let securePrefs: [String: Any] = ["extensions": ["settings": ["extbitmask": ["state": 1, "disable_reasons": 2], "extok": ["state": 1]]]]
+            try JSONSerialization.data(withJSONObject: securePrefs).write(to: prefsDir.appendingPathComponent("Secure Preferences"))
+            let merged = ExtensionsScanner.readPreferences(profile: prefsDir)
+            try expect(ExtensionsScanner.chromiumEnabledState(prefs: merged, extensionID: "extbitmask") == false, "integer disable_reasons bitmask not treated as disabled")
+            try expect(ExtensionsScanner.chromiumEnabledState(prefs: merged, extensionID: "extok") == true, "Secure Preferences enabled state not read")
+            return "pluginkit parsing, Secure Preferences, and bitmask disable_reasons verified"
+        }
+
+        runner.test("power reader handles desktop AC-only, charging 0:00 and singulars") {
+            let desktopCustom = """
+            AC Power:
+             sleep                1
+             displaysleep         60
+             Sleep On Power Button 1
+            """
+            let battCharging = """
+            Now drawing from 'AC Power'
+             -InternalBattery-0 (id=1)	85%; charging; 0:00 remaining present: true
+            """
+            let snap = PowerReader.parse(customOutput: desktopCustom, battOutput: battCharging)
+            try expect(snap.differences.isEmpty, "desktop AC-only should have 0 differences, got \(snap.differences.count)")
+            try expect(snap.batteryTimeRemaining == L("Charging"), "0:00 remaining should display Charging, got \(String(describing: snap.batteryTimeRemaining))")
+            try expect(snap.settings.first { $0.key == "sleep" }?.acValue == L("1 minute"), "expected singular 1 minute")
+            try expect(snap.settings.first { $0.key == "displaysleep" }?.acValue == L("1 hour"), "expected singular 1 hour")
+            try expect(snap.settings.first { $0.key == "Sleep On Power Button" }?.acValue == L("On"), "Sleep On Power Button toggle failed")
+            return "desktop AC-only, charging estimate and singular units verified"
+        }
+
+        runner.test("security reader handles firewall-off stealth, unreadable commerce and IPv4-mapped loopback") {
+            let stealth = SecurityReader.stealthCheck(true, firewallOn: false)
+            try expect(stealth.status == .info && stealth.value == L("Off"), "stealth with firewall off should be Off/info, got \(stealth.status)/\(stealth.value)")
+            let signedUnknown = SecurityReader.signedCheck((nil, nil))
+            try expect(signedUnknown.status == .unknown, "nil/nil allow-signed should be unknown")
+            let updates = SecurityReader.updateChecks(softwareUpdate: [:], commerce: nil, softwareUpdateUnreadable: false, commerceUnreadable: true)
+            let store = updates.first { $0.id == "appstore-updates" }
+            try expect(store?.status == .unknown, "unreadable commerce plist should be unknown")
+            try expect(SecurityReader.exposure(of: "::ffff:127.0.0.1") == .thisMac, "IPv4-mapped loopback not classified as thisMac")
+            let localOnly = NetworkSocket(proto: "tcp4", localAddress: "127.0.0.1", localPort: "5900", remoteAddress: "*", remotePort: "*", state: "LISTEN", processName: "ssh", pid: 42)
+            let sharing = SecurityReader.sharingCheck([localOnly], openPorts: ["5900"])
+            try expect(sharing.status == .good, "loopback-only listener on 5900 falsely reported as network sharing")
+            return "stealth-off, unreadable commerce, IPv4-mapped loopback and sharing exclusion verified"
+        }
+
+        runner.test("battery plugged-in non-charging text, worstDrive ranking and deduplicateRemovableItems") {
+            var battery = BatteryReading(isPresent: true, percent: 100, isCharging: false, isPluggedIn: true, timeRemainingMinutes: nil)
+            try expect(battery.timeRemainingText == L("Fully charged"), "100% plugged-in should be Fully charged, got \(battery.timeRemainingText)")
+            battery.percent = 80
+            try expect(battery.timeRemainingText == L("Plugged in"), "80% plugged-in non-charging should be Plugged in, got \(battery.timeRemainingText)")
+
+            let verified = DriveHealth(id: "disk0", model: "Internal SSD", sizeBytes: 1_000, isInternal: true, isSolidState: true, smartStatus: "Verified", busProtocol: "NVMe", volumeIDs: [])
+            let unavail = DriveHealth(id: "disk2", model: "USB Disk", sizeBytes: 1_000, isInternal: false, isSolidState: false, smartStatus: "Not Supported", busProtocol: "USB", volumeIDs: [])
+            let snap = HealthSnapshot(drives: [verified, unavail])
+            try expect(snap.worstDrive?.id == "disk0", "Verified drive should outrank Health unavailable in worstDrive")
+
+            let url = AppPaths.caches.appendingPathComponent("com.dup.test/file.bin")
+            let fp = FileFingerprint(size: 4096, modified: nil, isDirectory: false)
+            let a = ScanItem.make(url: url, category: .cache, size: 4096, fingerprint: fp, location: "~/Library/Caches", scope: .diskCleanup)
+            let b = ScanItem.make(url: url, category: .leftover, size: 4096, fingerprint: fp, location: "~/Library/Caches", scope: .maintenance)
+            let deduped = AppModel.deduplicateRemovableItems([a, b])
+            try expect(deduped.count == 1 && deduped[0].size == 4096, "duplicate removable items were double-counted")
+            return "battery text, worstDrive priority and removable deduplication verified"
+        }
+
+        runner.test("empty Trash files are scanned and appcast accepts osx and relative URLs") {
+            let emptyTrashFile = AppPaths.trash.appendingPathComponent("zero-byte.tmp")
+            try Data().write(to: emptyTrashFile)
+            defer { try? FileManager.default.removeItem(at: emptyTrashFile) }
+            var skipped: [SkippedItem] = []
+            let trashItems = DiskCleanupScanner.scanTrash(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(trashItems.contains { $0.url.lastPathComponent == "zero-byte.tmp" }, "0-byte Trash file was omitted")
+
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel>
+                <item>
+                  <title>2.0</title>
+                  <enclosure url="downloads/App-2.0.zip" sparkle:os="osx" sparkle:shortVersionString="2.0" sparkle:version="200" length="1234" />
+                </item>
+              </channel>
+            </rss>
+            """
+            let base = URL(string: "https://example.test/releases/appcast.xml")!
+            let entries = try UpdaterScanner.parseAppcast(Data(xml.utf8), baseURL: base)
+            try expect(entries.count == 1, "sparkle:os=osx item was dropped")
+            try expect(entries[0].downloadURL?.absoluteString == "https://example.test/releases/downloads/App-2.0.zip", "relative URL not resolved: \(String(describing: entries[0].downloadURL))")
+            return "0-byte Trash scanning and osx/relative appcast verified"
         }
     }
 

@@ -59,9 +59,25 @@ enum LoginItemsScanner {
         var records: [LoginRecord] = []
         for url in FileSafety.children(of: AppPaths.launchAgents) where url.pathExtension.lowercased() == "plist" {
             if cancelled() { break }
-            guard let data = try? Data(contentsOf: url),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
-                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Could not read this profile"), category: .loginItem))
+            let data: Data
+            do {
+                data = try Data(contentsOf: url)
+            } catch {
+                let isPerm = FileSafety.isPermissionError(error)
+                skipped.append(SkippedItem(
+                    path: PathDisplay.short(url.path),
+                    reason: DiskCleanupScanner.permissionReason(error),
+                    category: .loginItem,
+                    unreadable: isPerm
+                ))
+                continue
+            }
+            guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+                skipped.append(SkippedItem(
+                    path: PathDisplay.short(url.path),
+                    reason: L("The definition could not be read, so Purr leaves it informational."),
+                    category: .loginItem
+                ))
                 continue
             }
             guard let label = (plist["Label"] as? String), !label.isEmpty else { continue }
@@ -95,9 +111,6 @@ enum LoginItemsScanner {
                 enabled: enabled,
                 isLoaded: loaded
             ))
-        }
-        if records.isEmpty {
-            notes.append(L("No login items were found."))
         }
         return records
     }
@@ -145,7 +158,10 @@ enum LoginItemsScanner {
         let domain = "gui/\(getuid())"
         let target = "\(domain)/\(record.identifier)"
         if enabled {
-            _ = Shell.run(FsTool.launchctlPath, ["enable", target], timeout: 8)
+            let enable = Shell.run(FsTool.launchctlPath, ["enable", target], timeout: 8)
+            guard enable.succeeded else {
+                return (false, enable.stderr.isEmpty ? L("The action could not be completed.") : enable.stderr)
+            }
             let bootstrap = Shell.run(FsTool.launchctlPath, ["bootstrap", domain, path], timeout: 10)
             let lowerErr = bootstrap.stderr.lowercased()
             if bootstrap.succeeded

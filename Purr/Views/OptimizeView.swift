@@ -134,7 +134,7 @@ struct OptimizeView: View {
                           systemImage: allSelected ? "xmark.circle" : "checkmark.circle")
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.large)
+                .controlSize(.regular)
                 .disabled(model.isScanning || model.isWorking)
                 .help(L("Selects every matching safe cache, old log and broken startup file for the Trash. Each section also has its own Select All."))
             }
@@ -202,6 +202,7 @@ struct OptimizeView: View {
 
     private func checkRow(_ check: OptimizeCheck) -> some View {
         let color = tint(check.status)
+        let textColor = check.status == .attention ? Palette.amberText(scheme) : color
         let emphasized = check.status == .attention || check.status == .critical
         return HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol(check.status))
@@ -216,7 +217,7 @@ struct OptimizeView: View {
                     Spacer(minLength: 6)
                     Text(check.value)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(emphasized ? color : .secondary)
+                        .foregroundStyle(emphasized ? textColor : .secondary)
                         .lineLimit(2)
                         .multilineTextAlignment(.trailing)
                 }
@@ -226,7 +227,7 @@ struct OptimizeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if let route = check.route {
-                    InlineNavLink(title: route.title, external: true) {
+                    InlineNavLink(title: route.title, external: route.isExternal) {
                         model.open(route, app: app)
                     }
                 }
@@ -435,7 +436,9 @@ struct OptimizeView: View {
             if snapshot.trashBytes > 0 {
                 HStack(spacing: 10) {
                     IconTile(symbol: "trash.fill", tint: Palette.amber, size: 26)
-                    Text(L("Trash holds %@ (%d items). Emptying the Trash stays a separate confirmed action in Disk Cleanup.", Fmt.bytes(snapshot.trashBytes), snapshot.trashCount))
+                    Text(snapshot.trashCount == 1
+                        ? L("Trash holds %@ (1 item). Emptying the Trash stays a separate confirmed action in Disk Cleanup.", Fmt.bytes(snapshot.trashBytes))
+                        : L("Trash holds %@ (%d items). Emptying the Trash stays a separate confirmed action in Disk Cleanup.", Fmt.bytes(snapshot.trashBytes), snapshot.trashCount))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -552,7 +555,9 @@ struct OptimizeView: View {
             details.append(L("%@ cleanup", Fmt.bytes(model.selectedCleanupBytes)))
         }
         if details.isEmpty {
-            return L("%d optimizations selected", model.selectedCount)
+            return model.selectedCount == 1
+                ? L("1 optimization selected")
+                : L("%d optimizations selected", model.selectedCount)
         }
         return L("%d selected · %@", model.selectedCount, details.joined(separator: " · "))
     }
@@ -641,7 +646,7 @@ private struct OptimizeAppRow: View {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(process.cpuText)
                             .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(process.cpuPercent >= OptimizeScanner.heavyAppCPUThreshold ? Palette.amber : .secondary)
+                            .foregroundStyle(process.cpuPercent >= OptimizeScanner.heavyAppCPUThreshold ? Palette.amberText(scheme) : .secondary)
                         Text(L("CPU"))
                             .font(.system(size: 9.5))
                             .foregroundStyle(.tertiary)
@@ -786,7 +791,7 @@ struct OptimizeConfirmationSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 IconTile(symbol: "speedometer", tint: Palette.accent, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L("Apply %d optimizations?", plan.totalActions))
+                    Text(plan.totalActions == 1 ? L("Apply 1 optimization?") : L("Apply %d optimizations?", plan.totalActions))
                         .font(.system(size: 19, weight: .bold, design: .rounded))
                     Text(L("Review what will change below. Every path and process identity is rechecked immediately before acting."))
                         .font(.system(size: 12))
@@ -816,7 +821,9 @@ struct OptimizeConfirmationSheet: View {
                     planRow(
                         icon: "trash",
                         tint: Palette.accent,
-                        title: L("Move %d items to the Trash (%@)", plan.cleanupItems.count, Fmt.bytes(plan.estimatedCleanupBytes)),
+                        title: plan.cleanupItems.count == 1
+                            ? L("Move 1 item to the Trash (%@)", Fmt.bytes(plan.estimatedCleanupBytes))
+                            : L("Move %d items to the Trash (%@)", plan.cleanupItems.count, Fmt.bytes(plan.estimatedCleanupBytes)),
                         detail: L("Safe caches, old logs and broken startup files move to the Trash so you can put them back.")
                     )
                 }

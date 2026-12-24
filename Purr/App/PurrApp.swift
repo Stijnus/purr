@@ -45,7 +45,7 @@ struct PurrApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.appearance = nil
+        AppModel.current?.applyAppearance()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         AppModel.current?.menuBar.sync()
@@ -66,5 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.current?.health.stopMonitoring()
+        if case .readyToInstall(let staged) = AppModel.current?.updateState {
+            SelfUpdater.cleanupStage(staged)
+        }
     }
 }

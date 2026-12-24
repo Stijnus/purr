@@ -44,7 +44,13 @@ struct PermanentDeleteView: View {
                     }
                     if !model.refusals.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(L("This location is protected")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.coral)
+                            HStack {
+                                Text(L("This location is protected")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.coral)
+                                Spacer()
+                                Button(L("Clear")) { model.refusals.removeAll() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
                             ForEach(Array(model.refusals.enumerated()), id: \.offset) { _, line in
                                 Text(line).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
                             }
@@ -74,7 +80,11 @@ struct PermanentDeleteView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 7) {
                     Image(systemName: "xmark.bin.fill").foregroundStyle(model.items.isEmpty ? Color.secondary : Palette.coral)
-                    Text(model.items.isEmpty ? L("No files were chosen.") : L("%d items selected · %@", model.items.count, Fmt.bytes(model.totalBytes)))
+                    Text(model.items.isEmpty
+                         ? L("No files were chosen.")
+                         : (model.items.count == 1
+                            ? L("1 item selected · %@", Fmt.bytes(model.totalBytes))
+                            : L("%d items selected · %@", model.items.count, Fmt.bytes(model.totalBytes))))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(model.items.isEmpty ? .secondary : .primary)
                         .monospacedDigit()
@@ -86,7 +96,7 @@ struct PermanentDeleteView: View {
                         Text(L("Calculating…")).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }
-                if !model.items.isEmpty {
+                if !model.items.isEmpty || !model.refusals.isEmpty {
                     Button(L("Clear List")) { model.clear() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -165,12 +175,15 @@ struct PermanentDeleteView: View {
             }
             .padding(.bottom, 8)
             ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                let isSymlink = FileSafety.isSymbolicLink(item.url)
                 HStack(spacing: 10) {
-                    IconTile(symbol: item.fingerprint.isDirectory ? "folder.fill" : "doc.fill", tint: Palette.coral, size: 28)
+                    IconTile(symbol: isSymlink ? "link" : (item.fingerprint.isDirectory ? "folder.fill" : "doc.fill"), tint: Palette.coral, size: 28)
                     VStack(alignment: .leading, spacing: 1.5) {
                         Text(item.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                         Text(item.path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                        if item.fingerprint.isDirectory {
+                        if let detail = item.detail, !detail.isEmpty {
+                            Text(detail).font(.system(size: 10)).foregroundStyle(.tertiary)
+                        } else if item.fingerprint.isDirectory {
                             Text(L("Folders are removed with their contents.")).font(.system(size: 10)).foregroundStyle(.tertiary)
                         }
                     }

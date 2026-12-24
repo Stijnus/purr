@@ -145,12 +145,13 @@ struct MaintenanceView: View {
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.report != nil {
+                let selected = model.selectedItems()
                 SelectionBar(
-                    count: model.selectedIDs.count,
-                    bytes: model.selectedItems().reduce(0) { $0 + $1.size },
+                    count: selected.count,
+                    bytes: selected.reduce(0) { $0 + $1.size },
                     primaryTitle: L("Repair"),
                     primaryIcon: "wrench.adjustable",
-                    isEnabled: !model.selectedItems().isEmpty && !model.isWorking
+                    isEnabled: !selected.isEmpty && !model.isWorking && !model.isScanning
                 ) {
                     model.repairSelected()
                 } onClear: {
@@ -180,10 +181,17 @@ struct MaintenanceView: View {
             facts.append(SummaryFact(icon: "doc.text.magnifyingglass", label: L("Deep scan"), value: "\(model.deepCandidates.count)", tint: Palette.amber, help: L("Review manually")))
         }
         facts.append(SummaryFact(icon: "info.circle", label: L("Uncertain items"), value: "\(model.uncertain.count)", tint: .secondary, help: L("Kept informational")))
+        let deepBytes = model.deepCandidates.reduce(0) { $0 + $1.size }
+        let captionText: String
+        if model.deepScan && !model.deepCandidates.isEmpty {
+            captionText = Fmt.bytes(model.estimatedBytes) + " · " + L("+%d deep scan (%@)", model.deepCandidates.count, Fmt.bytes(deepBytes))
+        } else {
+            captionText = Fmt.bytes(model.estimatedBytes)
+        }
         return SummaryCard(
             label: L("Findings"),
             value: "\(model.findingCount)",
-            caption: Fmt.bytes(model.estimatedBytes),
+            caption: captionText,
             facts: facts
         )
     }
@@ -230,7 +238,12 @@ struct MaintenanceView: View {
         .scrollContentBackground(.hidden)
         .overlay {
             if visible.isEmpty {
-                EmptyStateView(icon: "checkmark.seal", title: L("No problems found."), message: L("Your personal startup definitions look valid."))
+                let isSearching = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                EmptyStateView(
+                    icon: isSearching ? "magnifyingglass" : "checkmark.seal",
+                    title: isSearching ? L("No results") : L("No problems found."),
+                    message: isSearching ? L("Try a different search.") : L("Your personal startup definitions look valid.")
+                )
             }
         }
     }
@@ -247,6 +260,7 @@ struct MaintenanceView: View {
         )
         .tag(item.id)
         .selectionDisabled(!model.isSelectable(item))
+        .listRowBackground(Color.clear)
     }
 
     private func listHeader(_ title: String, icon: String, count: Int, size: Int64, tint: Color) -> some View {

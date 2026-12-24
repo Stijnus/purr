@@ -51,6 +51,8 @@ struct BrowserProfileSummary: Identifiable, Hashable, Sendable {
     var profileName: String
     var root: URL
     var isRunning: Bool
+
+    var hasProfile: Bool { !id.hasSuffix("|no-profile") }
 }
 
 struct RecentItemSummary: Identifiable, Hashable, Sendable {
@@ -349,7 +351,7 @@ enum PrivacyScanner {
             skipped.append(SkippedItem(path: PathDisplay.short(file.path), reason: L("Symbolic links"), category: category))
             return []
         }
-        if DiskCleanupScanner.isIgnored(file, ignoreList) {
+        if DiskCleanupScanner.blocksIgnored(file, ignoreList) {
             skipped.append(SkippedItem(path: PathDisplay.short(file.path), reason: L("This folder is on the ignore list."), category: category))
             return []
         }

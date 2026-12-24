@@ -12,7 +12,7 @@ enum UpdateUIState: Equatable {
     case readyToInstall(StagedUpdate)
     case installing(UpdateFeed)
     case notConfigured
-    case failed(String)
+    case failed(String, feed: UpdateFeed? = nil)
 
     var feed: UpdateFeed? {
         switch self {
@@ -20,6 +20,8 @@ enum UpdateUIState: Equatable {
             return feed
         case .readyToInstall(let staged):
             return staged.feed
+        case .failed(_, let feed):
+            return feed
         default:
             return nil
         }
@@ -42,7 +44,7 @@ enum UpdateUIState: Equatable {
         case .readyToInstall(let staged): return L("Purr %@ is verified and ready to install.", staged.feed.version)
         case .installing(let feed): return L("Installing Purr %@ and relaunching…", feed.version)
         case .notConfigured: return L("No signed release feed is configured. Add a feed URL and its Ed25519 public key to enable update checks.")
-        case .failed(let reason): return reason
+        case .failed(let reason, _): return reason
         }
     }
 }
@@ -92,6 +94,8 @@ final class AppModel: ObservableObject {
 
     private var globalTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
+    private var updateToken = UUID()
+    private var updateCancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
     private var latestTrashRequest = UUID()
     private var trashTask: Task<Void, Never>?
@@ -118,17 +122,20 @@ final class AppModel: ObservableObject {
         self.extensions = ExtensionsModel(settings: settings, ignoreList: ignore)
         self.loginItems = LoginItemsModel(settings: settings, history: history)
         self.privacy = PrivacyModel(settings: settings, ignoreList: ignore, history: history)
-        self.permanentDelete = PermanentDeleteModel(settings: settings, history: history)
+        self.permanentDelete = PermanentDeleteModel(settings: settings, ignoreList: ignore, history: history)
         self.health = HealthModel(settings: settings, cleanupHistory: history, activity: HealthHistoryStore())
         self.optimize = OptimizeModel(settings: settings, ignoreList: ignore, history: history, health: self.health)
         self.menuBar = MenuBarController()
         self.diskUsage = FileSafety.rootVolume()
         AppModel.current = self
         self.loginItemStatus = LoginItemManager.statusText
+        applyAppearance()
         settings.objectWillChange
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
                 DispatchQueue.main.async {
+                    self?.applyAppearance()
+                    self?.loginItemStatus = LoginItemManager.statusText
                     self?.menuBar.sync()
                     self?.health.applySettings()
                 }
@@ -165,6 +172,18 @@ final class AppModel: ObservableObject {
 
         health.$activeAlerts
             .map(\.count)
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        health.$snapshot
+            .compactMap { $0?.rootVolume }
+            .map { "\($0.totalBytes)|\($0.availableBytes)" }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.refreshDiskUsage() }
+            .store(in: &cancellables)
+
+        power.$isReading
             .removeDuplicates()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -213,7 +232,18 @@ final class AppModel: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                await self?.health.refreshNow(rescanDisks: true)
+                guard let self else { return }
+                self.disk.refreshDrives()
+                if self.disk.mode == .external,
+                   let volume = self.disk.externalVolume,
+                   !FileManager.default.fileExists(atPath: volume.url.path) {
+                    self.disk.mode = .cleanup
+                    self.disk.externalVolume = nil
+                    self.disk.extraRoots = []
+                    self.disk.report = nil
+                    self.disk.selectedIDs = []
+                }
+                await self.health.refreshNow(rescanDisks: true)
             }
         }
 
@@ -240,8 +270,22 @@ final class AppModel: ObservableObject {
 
     // MARK: Navigation
 
+    func applyAppearance() {
+        guard let nsApp = NSApp else { return }
+        switch settings.appearance {
+        case .system: nsApp.appearance = nil
+        case .light: nsApp.appearance = NSAppearance(named: .aqua)
+        case .dark: nsApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
     func select(_ module: ModuleID) {
-        if module != .uninstaller { uninstaller.showLeftovers = false }
+        if module != .uninstaller {
+            uninstaller.showLeftovers = false
+            uninstaller.showReview = false
+        }
+        if module != .updater { updater.showReview = false }
+        if module != .health { health.showFreeMemory = false }
         selectedModule = module
         searchText = ""
         if module == .health, health.snapshot == nil {
@@ -301,7 +345,7 @@ final class AppModel: ObservableObject {
         case .privacy: privacy.startScan()
         case .extensions: extensions.startScan()
         case .loginItems: loginItems.startScan()
-        case .health: Task { await health.refreshNow() }
+        case .health: Task { await health.refreshNow(rescanDisks: true) }
         case .power: Task { await power.refresh() }
         case .security: Task { await security.refresh() }
         case .permanentDelete: permanentDelete.toast(L("Permanent Delete has no scan. Add files to review them."))
@@ -311,21 +355,37 @@ final class AppModel: ObservableObject {
 
     func cancelCurrentScan() {
         if isGlobalScanning { cancelGlobalScan(); return }
+        var cancelledSelected = false
         switch selectedModule {
-        case .disk: disk.cancel()
-        case .optimize: optimize.cancel()
-        case .maintenance: maintenance.cancel()
-        case .uninstaller: uninstaller.cancel()
-        case .updater: updater.cancel()
-        case .privacy: privacy.cancel()
-        case .extensions: extensions.cancel()
-        case .loginItems: loginItems.cancel()
-        case .security: security.cancelRefresh()
+        case .disk: if disk.isScanning { disk.cancel(); cancelledSelected = true }
+        case .optimize: if optimize.isScanning { optimize.cancel(); cancelledSelected = true }
+        case .maintenance: if maintenance.isScanning { maintenance.cancel(); cancelledSelected = true }
+        case .uninstaller:
+            if uninstaller.isScanning { uninstaller.cancel(); cancelledSelected = true }
+            if uninstaller.isScanningLeftovers { uninstaller.cancelLeftoverScan(); cancelledSelected = true }
+        case .updater: if updater.isScanning { updater.cancel(); cancelledSelected = true }
+        case .privacy: if privacy.isScanning { privacy.cancel(); cancelledSelected = true }
+        case .extensions: if extensions.isScanning { extensions.cancel(); cancelledSelected = true }
+        case .loginItems: if loginItems.isScanning { loginItems.cancel(); cancelledSelected = true }
+        case .security: if security.isReading { security.cancelRefresh(); cancelledSelected = true }
         default: break
         }
         // The Security check-up can also be started from Overview's automatic
         // status read, so Stop Scan should never leave it running.
-        if security.isReading { security.cancelRefresh() }
+        if security.isReading { security.cancelRefresh(); cancelledSelected = true }
+        // If another non-selected module is scanning, cancel all active scans
+        // so Stop Scan (⌘.) is never a silent no-op while enabled.
+        if !cancelledSelected && isAnyModuleScanning {
+            if disk.isScanning { disk.cancel() }
+            if optimize.isScanning { optimize.cancel() }
+            if maintenance.isScanning { maintenance.cancel() }
+            if uninstaller.isScanning { uninstaller.cancel() }
+            if uninstaller.isScanningLeftovers { uninstaller.cancelLeftoverScan() }
+            if updater.isScanning { updater.cancel() }
+            if privacy.isScanning { privacy.cancel() }
+            if extensions.isScanning { extensions.cancel() }
+            if loginItems.isScanning { loginItems.cancel() }
+        }
     }
 
     // MARK: Global scan
@@ -339,11 +399,12 @@ final class AppModel: ObservableObject {
         isGlobalScanning = true
         globalProgress = 0
         globalPhase = L("Getting things ready…")
-        disk.startScan()
+        disk.switchToCleanup()
         optimize.startScan()
         maintenance.startScan()
         uninstaller.startScan()
-        if settings.appUpdatesInGlobalScan { updater.startScan() }
+        let includeUpdater = settings.appUpdatesInGlobalScan
+        if includeUpdater { updater.startScan() }
         privacy.startScan()
         extensions.startScan()
         loginItems.startScan()
@@ -355,7 +416,10 @@ final class AppModel: ObservableObject {
             while isAnyModuleScanning {
                 if Task.isCancelled { break }
                 let phases = [disk.isScanning ? disk.phase : "", optimize.isScanning ? optimize.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : "", security.isReading ? security.phase : ""].filter { !$0.isEmpty }
-                let values: [Double] = [disk.isScanning ? disk.progress : 1, optimize.isScanning ? optimize.progress : 1, maintenance.isScanning ? maintenance.progress : 1, uninstaller.isScanning ? uninstaller.progress : 1, updater.isScanning ? updater.progress : 1, privacy.isScanning ? privacy.progress : 1, extensions.isScanning ? extensions.progress : 1, loginItems.isScanning ? loginItems.progress : 1, security.isReading ? security.progress : 1]
+                var values: [Double] = [disk.isScanning ? disk.progress : 1, optimize.isScanning ? optimize.progress : 1, maintenance.isScanning ? maintenance.progress : 1, uninstaller.isScanning ? uninstaller.progress : 1, privacy.isScanning ? privacy.progress : 1, extensions.isScanning ? extensions.progress : 1, loginItems.isScanning ? loginItems.progress : 1, security.isReading ? security.progress : 1]
+                if includeUpdater || updater.isScanning {
+                    values.append(updater.isScanning ? updater.progress : 1)
+                }
                 globalProgress = values.reduce(0, +) / Double(max(1, values.count))
                 if let current = phases.first { globalPhase = current }
                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -399,14 +463,35 @@ final class AppModel: ObservableObject {
 
     // MARK: Overview metrics
 
+    nonisolated static func deduplicateRemovableItems(_ items: [ScanItem]) -> [ScanItem] {
+        var kept: [(canonical: String, item: ScanItem)] = []
+        let ordered = items
+            .map { (canonical: FileSafety.canonicalPathPreservingLastComponent($0.url.standardizedFileURL.path), item: $0) }
+            .sorted { $0.canonical.count < $1.canonical.count }
+        for entry in ordered {
+            if kept.contains(where: { FileSafety.isInsideCaseInsensitive(entry.canonical, root: $0.canonical) }) {
+                continue
+            }
+            kept.append(entry)
+        }
+        return kept.map(\.item)
+    }
+
+    private var deduplicatedRemovableItems: [ScanItem] {
+        let diskItems = disk.mode == .cleanup
+            ? disk.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .trash }
+            : []
+        let maintItems = maintenance.items.filter { !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }
+        let privacyItems = privacy.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .recentItems }
+        return Self.deduplicateRemovableItems(diskItems + maintItems + privacyItems)
+    }
+
     var estimatedRemovableBytes: Int64 {
-        disk.estimatedBytes + maintenance.estimatedBytes + privacy.items.filter { !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }
+        deduplicatedRemovableItems.reduce(0) { $0 + $1.size }
     }
 
     var estimatedRemovableCount: Int {
-        disk.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .trash }.count
-            + maintenance.items.filter { !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }.count
-            + privacy.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .recentItems }.count
+        deduplicatedRemovableItems.count
     }
 
     var bytesMovedToTrash: Int64 {
@@ -422,15 +507,15 @@ final class AppModel: ObservableObject {
 
     var summaries: [ModuleSummary] {
         [
-            ModuleSummary(id: .disk, bytes: disk.estimatedBytes, itemCount: disk.items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }.count, lastScan: disk.lastScan, note: disk.report == nil ? L("No scan results yet.") : disk.report?.coverageNote),
+            ModuleSummary(id: .disk, bytes: disk.estimatedBytes, itemCount: disk.items.filter { ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected }.count, lastScan: disk.lastScan, note: disk.report == nil ? L("No scan results yet.") : disk.report?.coverageNote),
             ModuleSummary(id: .optimize, bytes: optimize.snapshot?.reclaimableBytes ?? 0, itemCount: optimize.snapshot?.attentionCount ?? 0, lastScan: optimize.lastScan, note: optimize.snapshot.map { $0.attentionCount == 0 ? L("All clear") : ($0.attentionCount == 1 ? L("1 check needs attention") : L("%d checks need attention", $0.attentionCount)) } ?? L("No scan results yet.")),
             ModuleSummary(id: .maintenance, bytes: maintenance.estimatedBytes, itemCount: maintenance.findingCount, lastScan: maintenance.lastScan, note: maintenance.report == nil ? L("No scan results yet.") : maintenance.report?.coverageNote),
-            ModuleSummary(id: .uninstaller, bytes: uninstaller.apps.reduce(0) { $0 + $1.size }, itemCount: uninstaller.apps.count, lastScan: uninstaller.lastScan, note: uninstaller.apps.isEmpty ? L("No scan results yet.") : nil),
+            ModuleSummary(id: .uninstaller, bytes: uninstaller.apps.reduce(0) { $0 + $1.size }, itemCount: uninstaller.apps.count, lastScan: uninstaller.lastScan, note: uninstaller.lastScan == nil ? L("No scan results yet.") : (uninstaller.apps.isEmpty ? L("No apps were found") : nil)),
             ModuleSummary(id: .updater, bytes: 0, itemCount: updater.availableRecords.count, lastScan: updater.lastScan, note: updater.lastScan == nil ? L("No scan results yet.") : Fmt.availableUpdates(updater.availableRecords.count)),
-            ModuleSummary(id: .privacy, bytes: privacy.items.filter { !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }, itemCount: privacy.items.filter { $0.category != .recentItems && !$0.isInformational }.count, lastScan: privacy.lastScan, note: privacy.report == nil ? L("No scan results yet.") : privacy.report?.coverageNote),
+            ModuleSummary(id: .privacy, bytes: privacy.items.filter { !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }, itemCount: privacy.items.filter { $0.category != .recentItems && !$0.isInformational && !$0.isProtected }.count, lastScan: privacy.lastScan, note: privacy.report == nil ? L("No scan results yet.") : privacy.report?.coverageNote),
             ModuleSummary(id: .health, bytes: 0, itemCount: health.activeAlerts.count, lastScan: health.snapshot?.readAt, note: health.snapshot == nil ? L("Reading this Mac…") : (health.activeAlerts.isEmpty ? L("All clear") : health.statusHeadline)),
             ModuleSummary(id: .extensions, bytes: 0, itemCount: extensions.records.count, lastScan: extensions.lastScan, note: extensions.lastScan == nil ? L("No scan results yet.") : nil),
-            ModuleSummary(id: .loginItems, bytes: 0, itemCount: loginItems.records.count, lastScan: loginItems.lastScan, note: loginItems.lastScan == nil ? L("No scan results yet.") : (loginItems.readableBackgroundItems ? nil : L("Partial scan"))),
+            ModuleSummary(id: .loginItems, bytes: 0, itemCount: loginItems.records.count, lastScan: loginItems.lastScan, note: loginItems.isScanning ? L("Scanning…") : (loginItems.lastScan == nil ? L("No scan results yet.") : (loginItems.readableBackgroundItems ? nil : L("Partial scan")))),
             ModuleSummary(id: .security, bytes: 0, itemCount: security.snapshot?.attentionCount ?? 0, lastScan: security.snapshot?.readAt, note: security.isReading ? L("Checking…") : (security.snapshot?.checkupSummary ?? L("Not checked yet"))),
             ModuleSummary(id: .power, bytes: 0, itemCount: power.snapshot?.settings.count ?? 0, lastScan: power.snapshot?.readAt, note: power.snapshot == nil ? L("Read-only") : nil),
             ModuleSummary(id: .permanentDelete, bytes: permanentDelete.totalBytes, itemCount: permanentDelete.items.count, lastScan: nil, note: permanentDelete.items.isEmpty ? L("A separate, deliberate erase.") : nil),
@@ -479,27 +564,28 @@ final class AppModel: ObservableObject {
         do {
             try LoginItemManager.setEnabled(enabled)
             settings.openAtLogin = enabled
-            refreshLoginItemStatus()
-            toast(enabled ? L("Purr will open at login.") : L("Purr will no longer open at login."))
+            refreshLoginItemStatus(clearError: true)
+            toast(LoginItemManager.statusText)
         } catch {
             settings.openAtLogin = LoginItemManager.isEnabled
             loginItemError = error.localizedDescription
-            refreshLoginItemStatus()
+            refreshLoginItemStatus(clearError: false)
             toast(L("The login item could not be changed. %@", error.localizedDescription))
         }
     }
 
-    func refreshLoginItemStatus() {
+    func refreshLoginItemStatus(clearError: Bool = true) {
         let status = LoginItemManager.status
         switch status {
         case .enabled:
             settings.openAtLogin = true
-            loginItemError = nil
+            if clearError { loginItemError = nil }
         case .notRegistered, .notFound:
             settings.openAtLogin = false
-            loginItemError = nil
+            if clearError { loginItemError = nil }
         case .requiresApproval:
             settings.openAtLogin = true
+            if clearError { loginItemError = nil }
         @unknown default:
             break
         }
@@ -537,6 +623,8 @@ final class AppModel: ObservableObject {
         switch updateState {
         case .available, .downloading, .readyToInstall, .installing:
             return true
+        case .failed(_, let feed):
+            return feed != nil
         default:
             return false
         }
@@ -567,24 +655,31 @@ final class AppModel: ObservableObject {
         }
         updateState = .checking
         let result = await UpdateChecker.check(feedURL: settings.feedURL, publicKeyBase64: settings.publicKey)
-        settings.lastUpdateCheck = Date()
         switch result {
         case .notConfigured:
             updateState = .notConfigured
             if manual { toast(L("No signed release feed is configured. Add a feed URL and its Ed25519 public key to enable update checks.")) }
         case .upToDate(let version):
+            settings.lastUpdateCheck = Date()
             updateState = .upToDate(version)
             if manual { toast(L("You are up to date.")) }
         case .available(let feed):
+            settings.lastUpdateCheck = Date()
             updateState = .available(feed)
             isUpdateBannerDismissed = false
             toast(L("A newer version is available.") + " \(feed.version)")
         case .invalidSignature:
-            updateState = .failed(L("The update feed could not be verified."))
+            let message = L("The update feed could not be verified.")
+            updateState = .failed(message)
+            if manual { toast(message) }
         case .unreachable(let reason):
-            updateState = .failed(L("The update feed could not be reached.") + " " + reason)
+            let message = L("The update feed could not be reached.") + " " + reason
+            updateState = .failed(message)
+            if manual { toast(message) }
         case .invalidFeed:
-            updateState = .failed(L("The update feed could not be verified."))
+            let message = L("The update feed could not be verified.")
+            updateState = .failed(message)
+            if manual { toast(message) }
         }
     }
 
@@ -602,17 +697,22 @@ final class AppModel: ObservableObject {
         if case .readyToInstall(let previous) = updateState {
             SelfUpdater.cleanupStage(previous)
         }
+        let token = UUID()
+        updateToken = token
+        let flag = CancelFlag()
+        updateCancelFlag = flag
+        isUpdateBannerDismissed = false
         updateState = .downloading(feed, progress: 0.02, status: L("Downloading Purr %@…", feed.version))
         let progress: @Sendable (Double, String) -> Void = { [weak self] fraction, status in
             Task { @MainActor in
-                guard let self, case .downloading = self.updateState else { return }
+                guard let self, self.updateToken == token, case .downloading = self.updateState else { return }
                 self.updateState = .downloading(feed, progress: fraction, status: status)
             }
         }
         updateTask = Task { [weak self] in
             do {
-                let staged = try await SelfUpdater.stageUpdate(feed: feed, progress: progress)
-                guard let self, !Task.isCancelled else {
+                let staged = try await SelfUpdater.stageUpdate(feed: feed, cancelled: { flag.isCancelled }, progress: progress)
+                guard let self, self.updateToken == token, !Task.isCancelled, !flag.isCancelled else {
                     SelfUpdater.cleanupStage(staged)
                     return
                 }
@@ -621,20 +721,20 @@ final class AppModel: ObservableObject {
                     self.installStagedUpdate(staged)
                 }
             } catch let error as SelfUpdateError {
-                guard let self else { return }
-                if error == .cancelled {
+                guard let self, self.updateToken == token else { return }
+                if error == .cancelled || flag.isCancelled {
                     self.updateState = .available(feed)
                 } else {
-                    self.updateState = .failed(error.localizedDescription)
+                    self.updateState = .failed(error.localizedDescription, feed: feed)
                     self.toast(error.localizedDescription)
                 }
             } catch {
-                guard let self else { return }
-                if Task.isCancelled {
+                guard let self, self.updateToken == token else { return }
+                if Task.isCancelled || flag.isCancelled {
                     self.updateState = .available(feed)
                 } else {
                     let message = L("The update could not be downloaded.") + " " + error.localizedDescription
-                    self.updateState = .failed(message)
+                    self.updateState = .failed(message, feed: feed)
                     self.toast(message)
                 }
             }
@@ -647,6 +747,8 @@ final class AppModel: ObservableObject {
 
     func cancelUpdateDownload(cleanupState: Bool = true) {
         let currentFeed = updateState.feed
+        updateToken = UUID()
+        updateCancelFlag.cancel()
         updateTask?.cancel()
         updateTask = nil
         if cleanupState {
@@ -668,12 +770,12 @@ final class AppModel: ObservableObject {
             NSApp.terminate(nil)
         } catch let error as SelfUpdateError {
             SelfUpdater.cleanupStage(staged)
-            updateState = .failed(error.localizedDescription)
+            updateState = .failed(error.localizedDescription, feed: staged.feed)
             toast(error.localizedDescription)
         } catch {
             SelfUpdater.cleanupStage(staged)
             let message = L("Could not start the update helper.") + " " + error.localizedDescription
-            updateState = .failed(message)
+            updateState = .failed(message, feed: staged.feed)
             toast(message)
         }
     }
@@ -687,6 +789,7 @@ final class AppModel: ObservableObject {
         maintenance.removeFromReport(item)
         privacy.removeFromReport(item)
         uninstaller.removeFromLeftovers(item)
+        uninstaller.removeAssociation(item)
         toast(L("Add to Ignore List") + ": " + item.name)
     }
 

@@ -56,7 +56,7 @@ class BaseScanModel: ObservableObject {
     var skipped: [SkippedItem] { report?.skipped ?? [] }
 
     var estimatedBytes: Int64 {
-        items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }
+        items.filter { ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }
             .reduce(0) { $0 + $1.size }
     }
 
@@ -176,8 +176,11 @@ class BaseScanModel: ObservableObject {
 
     func presentTrashConfirmation(items chosen: [ScanItem], title: String? = nil, message: String? = nil, label: String? = nil) {
         let bytes = chosen.reduce(0) { $0 + $1.size }
+        let defaultTitle = chosen.count == 1
+            ? L("Move 1 item to the Trash?")
+            : L("Move %d items to the Trash?", chosen.count)
         confirmation = ConfirmationRequest(
-            title: title ?? L("Move %d items to the Trash?", chosen.count),
+            title: title ?? defaultTitle,
             message: message ?? L("These items will be moved to the Trash. You can restore them from the Trash until you empty it."),
             actionLabelKey: label ?? "Move to Trash",
             isPermanent: false,
@@ -189,6 +192,7 @@ class BaseScanModel: ObservableObject {
     }
 
     func performConfirmed(_ request: ConfirmationRequest) {
+        guard !isWorking else { return }
         confirmation = nil
         guard case .moveSelectedToTrash = request.action else { return }
         isWorking = true
@@ -214,15 +218,12 @@ class BaseScanModel: ObservableObject {
     func apply(_ outcome: OperationOutcome, actionKey: String, movedToTrash: Bool = true) {
         self.outcome = outcome
         let succeededPaths = Set(outcome.results.filter { $0.success }.map { $0.path })
-        let remainingFailed = items.filter { item in
-            selectedIDs.contains(item.id) && !succeededPaths.contains(item.path)
-                && outcome.results.contains(where: { $0.path == item.path })
-        }.map { $0.id }
+        let succeededIDs = Set(items.filter { succeededPaths.contains($0.path) }.map { $0.id })
         if var current = report {
             current.items.removeAll { succeededPaths.contains($0.path) }
             report = current
         }
-        selectedIDs = Set(remainingFailed)
+        selectedIDs.subtract(succeededIDs)
         history.record(module: module, actionKey: actionKey, outcome: outcome, movedToTrash: movedToTrash)
         if outcome.successCount > 0 {
             SoundPlayer.playSuccess(enabled: settings.soundEnabled, name: settings.soundName)
@@ -337,13 +338,17 @@ final class DiskCleanupModel: BaseScanModel {
                 toast(L("Outside approved folders"))
                 return
             }
+            let totalBytes = chosen.reduce(0) { $0 + $1.size }
+            let confirmTitle = chosen.count == 1
+                ? L("Permanently erase 1 item (%@)?", Fmt.bytes(totalBytes))
+                : L("Permanently erase %d items (%@)?", chosen.count, Fmt.bytes(totalBytes))
             confirmation = ConfirmationRequest(
-                title: L("Permanently erase %d items (%@)?", chosen.count, Fmt.bytes(chosen.reduce(0) { $0 + $1.size })),
+                title: confirmTitle,
                 message: L("These paths will be erased immediately. There is no Trash and no undo."),
                 actionLabelKey: "Delete Permanently",
                 isPermanent: true,
                 itemCount: chosen.count,
-                byteCount: chosen.reduce(0) { $0 + $1.size },
+                byteCount: totalBytes,
                 items: chosen,
                 action: .deleteExternalTrash
             )
@@ -353,6 +358,7 @@ final class DiskCleanupModel: BaseScanModel {
     }
 
     override func performConfirmed(_ request: ConfirmationRequest) {
+        guard !isWorking else { return }
         if case .deleteExternalTrash = request.action {
             confirmation = nil
             let items = request.items.filter { $0.isExternal }
@@ -391,8 +397,11 @@ final class DiskCleanupModel: BaseScanModel {
             toast(L("The Trash is already empty."))
             return
         }
+        let confirmTitle = trash.count == 1
+            ? L("Empty 1 Trash item permanently?")
+            : L("Empty %d Trash items permanently?", trash.count)
         confirmation = ConfirmationRequest(
-            title: L("Empty %d Trash items permanently?", trash.count),
+            title: confirmTitle,
             message: L("This permanently erases the contents of your Trash. It cannot be undone."),
             actionLabelKey: "Empty Trash",
             isPermanent: true,
@@ -404,7 +413,7 @@ final class DiskCleanupModel: BaseScanModel {
     }
 
     var removableEstimate: Int64 {
-        items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }
+        items.filter { ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }
     }
 }
 
@@ -524,7 +533,7 @@ final class MaintenanceModel: BaseScanModel {
             module: module,
             actionKey: "Automatic startup cleanup",
             outcome: movedOutcome,
-            detail: L("%d items", moved.count),
+            detail: Fmt.items(moved.count),
             movedToTrash: true
         )
         toast(moved.count == 1
@@ -551,15 +560,15 @@ final class MaintenanceModel: BaseScanModel {
             : L("Repaired items are moved to the Trash, so you can put them back. System and live app data are never included.")
         presentTrashConfirmation(
             items: chosen,
-            title: L("Repair %d findings?", chosen.count),
+            title: chosen.count == 1 ? L("Repair 1 finding?") : L("Repair %d findings?", chosen.count),
             message: message,
-            label: "Repair selected…"
+            label: "Repair"
         )
     }
 
     var findingCount: Int { items.filter { !$0.isInformational && !$0.isDeepScanCandidate }.count }
     var brokenPreferences: [ScanItem] { items.filter { $0.category == .brokenPreference && !$0.isInformational } }
-    var brokenAliases: [ScanItem] { items.filter { $0.category == .brokenAlias } }
+    var brokenAliases: [ScanItem] { items.filter { $0.category == .brokenAlias && !$0.isInformational } }
     var invalidAgents: [ScanItem] { items.filter { $0.category == .invalidLaunchAgent && !$0.isInformational } }
     var leftovers: [ScanItem] { items.filter { $0.category == .leftover && !$0.isInformational && !$0.isDeepScanCandidate } }
     var deepCandidates: [ScanItem] { items.filter { $0.isDeepScanCandidate && !$0.isInformational } }

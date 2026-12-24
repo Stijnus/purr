@@ -89,14 +89,19 @@ enum MaintenanceScanner {
                 includingPropertiesForKeys: keys,
                 options: [.skipsHiddenFiles],
                 errorHandler: { url, error in
-                    permissionSkips.append(SkippedItem(path: PathDisplay.short(url.path), reason: DiskCleanupScanner.permissionReason(error), category: .brokenAlias, unreadable: true))
+                    guard !FileSafety.isMissingFileError(error) else { return true }
+                    permissionSkips.append(SkippedItem(
+                        path: PathDisplay.short(url.path),
+                        reason: DiskCleanupScanner.permissionReason(error),
+                        category: .brokenAlias,
+                        unreadable: FileSafety.isPermissionError(error)
+                    ))
                     return true
                 }
             ) else { continue }
             for case let url as URL in enumerator {
                 if cancelled() { return items }
-                let relative = url.path.replacingOccurrences(of: root.path + "/", with: "")
-                if relative.split(separator: "/").count > 3 {
+                if enumerator.level > 3 {
                     enumerator.skipDescendants()
                     continue
                 }
@@ -304,12 +309,27 @@ enum MaintenanceScanner {
         for url in listChildren(of: root, category: .invalidLaunchAgent, skipped: &skipped) {
             if cancelled() { break }
             guard url.pathExtension.lowercased() == "plist" else { continue }
+            let linkInfo = FileSafety.lstatInfo(url)
+            if linkInfo.isSymlink {
+                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Symbolic links"), category: .invalidLaunchAgent))
+                continue
+            }
+            if linkInfo.isDirectory { continue }
             if DiskCleanupScanner.isIgnored(url, ignoreList) {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .invalidLaunchAgent))
                 continue
             }
-            guard let data = try? Data(contentsOf: url) else {
-                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Permission denied"), category: .invalidLaunchAgent, unreadable: true))
+            let data: Data
+            do {
+                data = try Data(contentsOf: url)
+            } catch {
+                let isPerm = FileSafety.isPermissionError(error)
+                skipped.append(SkippedItem(
+                    path: PathDisplay.short(url.path),
+                    reason: DiskCleanupScanner.permissionReason(error),
+                    category: .invalidLaunchAgent,
+                    unreadable: isPerm
+                ))
                 continue
             }
             var dictionary: [String: Any]?
@@ -337,6 +357,7 @@ enum MaintenanceScanner {
             }
             let label = (dictionary["Label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let workingDirectory = (dictionary["WorkingDirectory"] as? String)
+            let bundleProgram = (dictionary["BundleProgram"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let program = (dictionary["Program"] as? String)
                 ?? ((dictionary["ProgramArguments"] as? [String])?.first)
             var evidence: [String] = []
@@ -380,6 +401,9 @@ enum MaintenanceScanner {
                     // An existing path is not broken, even when it is not
                     // executable.
                 }
+            } else if let bundleProgram, !bundleProgram.isEmpty {
+                // SMAppService LaunchAgents resolve BundleProgram relative to
+                // the owning app bundle rather than using Program / ProgramArguments.
             } else {
                 // No program path at all is broken.
                 invalid = true
@@ -448,7 +472,7 @@ enum MaintenanceScanner {
                       FileSafety.isBundleIdentifierLike(identifier),
                       !FileSafety.isAppleIdentifier(identifier),
                       identifier.lowercased() != ownID else { continue }
-                if DiskCleanupScanner.isIgnored(url, ignoreList) {
+                if DiskCleanupScanner.blocksIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .leftover))
                     continue
                 }
@@ -739,7 +763,7 @@ enum MaintenanceScanner {
                 let key = normalizePlainName(name)
                 guard isSafePlainCandidate(name, key: key) else { continue }
                 guard FileSafety.isPathAllowed(url, scope: .maintenance) else { continue }
-                if DiskCleanupScanner.isIgnored(url, ignoreList) {
+                if DiskCleanupScanner.blocksIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .leftover))
                     continue
                 }
@@ -760,7 +784,7 @@ enum MaintenanceScanner {
                 let key = normalizePlainName(stem)
                 guard var entry = byKey[key] else { continue }
                 guard FileSafety.isPathAllowed(url, scope: .maintenance) else { continue }
-                if DiskCleanupScanner.isIgnored(url, ignoreList) {
+                if DiskCleanupScanner.blocksIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .leftover))
                     continue
                 }

@@ -73,8 +73,8 @@ enum Shell {
         let errData = (try? Data(contentsOf: errURL)) ?? Data()
         return ProcessResult(
             status: process.terminationStatus,
-            stdout: String(data: outData, encoding: .utf8) ?? "",
-            stderr: String(data: errData, encoding: .utf8) ?? "",
+            stdout: String(decoding: outData, as: UTF8.self),
+            stderr: String(decoding: errData, as: UTF8.self),
             timedOut: timedOut
         )
     }

@@ -6,7 +6,10 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            Button(L("About Purr")) { app.showAbout = true }
+            Button(L("About Purr")) {
+                app.showMainWindow()
+                app.showAbout = true
+            }
             Divider()
             Button(L("Check for Updates…")) {
                 Task { await app.checkForUpdates(manual: true) }
@@ -34,17 +37,34 @@ struct AppCommands: Commands {
         }
         CommandMenu(L("Go")) {
             ForEach(ModuleID.allCases.filter { $0.shortcutNumber != nil }) { module in
-                Button(module.title) { app.select(module) }
+                Button(module.title) {
+                    app.showMainWindow()
+                    app.select(module)
+                }
                     .keyboardShortcut(KeyEquivalent(Character("\(module.shortcutNumber ?? 1)")), modifiers: .command)
             }
             Divider()
-            Button(L("App Updater")) { app.select(.updater) }
+            Button(L("App Updater")) {
+                app.showMainWindow()
+                app.select(.updater)
+            }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
-            Button(L("Speed Up & Optimize")) { app.select(.optimize) }
+            Button(L("Speed Up & Optimize")) {
+                app.showMainWindow()
+                app.select(.optimize)
+            }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button(L("Security")) {
+                app.showMainWindow()
+                app.select(.security)
+            }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .help) {
-            Button(L("Help & Safety")) { app.showHelp = true }
+            Button(L("Help & Safety")) {
+                app.showMainWindow()
+                app.showHelp = true
+            }
                 .keyboardShortcut("/", modifiers: .command)
         }
     }
@@ -57,13 +77,14 @@ extension AppModel {
             return
         }
         if isMainSheetKey {
-            if uninstaller.showReview {
+            guard !showAbout, !showHelp, drivePrompt == nil else { return }
+            if selectedModule == .uninstaller, uninstaller.showReview {
                 uninstaller.selectAllReview()
-            } else if uninstaller.showLeftovers {
+            } else if selectedModule == .uninstaller, uninstaller.showLeftovers {
                 uninstaller.selectAllLeftovers()
-            } else if updater.showReview {
+            } else if selectedModule == .updater, updater.showReview {
                 updater.selectAllReview()
-            } else if health.showFreeMemory {
+            } else if selectedModule == .health, health.showFreeMemory {
                 health.selectAllFreeMemoryCandidates()
             }
             return
@@ -82,13 +103,14 @@ extension AppModel {
 
     func deselectAllCurrent() {
         if isMainSheetKey {
-            if uninstaller.showReview {
+            guard !showAbout, !showHelp, drivePrompt == nil else { return }
+            if selectedModule == .uninstaller, uninstaller.showReview {
                 uninstaller.deselectAllReview()
-            } else if uninstaller.showLeftovers {
+            } else if selectedModule == .uninstaller, uninstaller.showLeftovers {
                 uninstaller.deselectAllLeftovers()
-            } else if updater.showReview {
+            } else if selectedModule == .updater, updater.showReview {
                 updater.deselectAllReview()
-            } else if health.showFreeMemory {
+            } else if selectedModule == .health, health.showFreeMemory {
                 health.deselectAllFreeMemoryCandidates()
             }
             return
@@ -96,7 +118,7 @@ extension AppModel {
         guard isMainWindowKey else { return }
         switch selectedModule {
         case .disk: disk.deselectVisible(query: searchText)
-        case .optimize: optimize.deselectAll()
+        case .optimize: optimize.deselectVisible(query: searchText)
         case .maintenance: maintenance.deselectVisible(query: searchText)
         case .privacy: privacy.deselectVisible(query: searchText)
         case .uninstaller: uninstaller.deselectVisibleApps(query: searchText)

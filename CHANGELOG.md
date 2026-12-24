@@ -6,6 +6,34 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-24
+
+### Fixed
+
+- **Safety & path guards**: enforced the Ignore List in Permanent Delete and
+  blocked deleting parent folders that contain ignored descendants; made
+  `FileSafety` path checks case-insensitive on APFS.
+- **Data accuracy across modules**: deduplicated overlapping browser caches in
+  Overview's removable total; fixed Apple Silicon battery temperature reading
+  via `ioreg -rln AppleSmartBattery`; prevented unwarmed `0%` CPU / `0 KB/s`
+  network readings from entering Activity History; displayed `—` instead of
+  `0 KB` for unreadable Trash and mid-scan/unreadable Login Items; stopped
+  treating missing `~/Library/Logs` as a permission error; stopped Maintenance
+  from flagging valid `SMAppService` `BundleProgram` LaunchAgents or
+  double-counting informational unmounted-volume links.
+- **Scanners & system actions**: fixed Safari `pluginkit` extension name parsing
+  and Chromium `Secure Preferences` reading; fixed failed LaunchAgent toggles
+  being reported as `Completed`; fixed the `Open Energy Saver` Settings URL and
+  browser internal-URL fallback; fixed `AppModel.applyAppearance()` crashing
+  when `NSApp` is unavailable and a re-entrant `HealthModel.refreshNow` loop;
+  preserved update feed metadata on download/install errors so users can retry.
+- **UI, appearance & localization**: applied explicit Light/Dark appearance
+  across Settings and Mac Health sheets; improved Light-mode amber pill contrast;
+  fixed Overview health strip truncation, Menu Bar CPU clipping, Sleep & Power
+  duplicate disclaimer and label truncation, Settings field labels and disabled
+  dependent controls, Help sheet sizing, chart Y-axis units/formatting, empty
+  states in App Updater and Uninstaller, and Dutch translations across all views.
+
 ## [1.6.9] - 2026-12-20
 
 ### Fixed
@@ -190,6 +218,12 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.7.0]: https://github.com/Stijnus/purr/releases/tag/v1.7.0
+[1.6.9]: https://github.com/Stijnus/purr/releases/tag/v1.6.9
+[1.6.8]: https://github.com/Stijnus/purr/releases/tag/v1.6.8
+[1.6.7]: https://github.com/Stijnus/purr/releases/tag/v1.6.7
+[1.6.6]: https://github.com/Stijnus/purr/releases/tag/v1.6.6
+[1.6.5]: https://github.com/Stijnus/purr/releases/tag/v1.6.5
 [1.6.4]: https://github.com/Stijnus/purr/releases/tag/v1.6.4
 [1.6.3]: https://github.com/Stijnus/purr/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Stijnus/purr/releases/tag/v1.6.2

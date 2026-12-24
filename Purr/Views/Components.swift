@@ -74,6 +74,10 @@ enum Palette {
         scheme == .dark ? accentBright : accent
     }
 
+    static func amberText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? amber : Color(red: 0.66, green: 0.41, blue: 0.04)
+    }
+
     static func tint(for category: ItemCategory) -> Color {
         switch category {
         case .cache, .appCache, .browserCache: return blue
@@ -261,19 +265,26 @@ struct Pill: View {
     var tint: Color = Palette.accent
     @Environment(\.colorScheme) private var scheme
 
+    private var foreground: Color {
+        tint == Palette.amber ? Palette.amberText(scheme) : tint
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             if let icon { Image(systemName: icon).font(.system(size: 9.5, weight: .bold)) }
-            Text(text).font(.system(size: 10.5, weight: .semibold))
+            Text(text)
+                .font(.system(size: 10.5, weight: .semibold))
+                .lineLimit(1)
         }
-        .foregroundStyle(tint)
+        .foregroundStyle(foreground)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(
             Capsule()
                 .fill(tint.opacity(scheme == .dark ? 0.16 : 0.115))
-                .overlay(Capsule().strokeBorder(tint.opacity(scheme == .dark ? 0.24 : 0.16), lineWidth: 0.75))
+                .overlay(Capsule().strokeBorder(tint.opacity(scheme == .dark ? 0.24 : 0.18), lineWidth: 0.75))
         )
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -627,7 +638,7 @@ struct SummaryCard<Middle: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 22) {
+        HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 SummaryLabel(text: label)
                 Text(value)
@@ -640,7 +651,8 @@ struct SummaryCard<Middle: View>: View {
                     Text(caption)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .layoutPriority(1)
@@ -648,21 +660,21 @@ struct SummaryCard<Middle: View>: View {
                 Divider().frame(height: 64).opacity(0.5)
                 middle
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: 10)
             if facts.count >= 4 {
-                HStack(alignment: .top, spacing: 20) {
-                    factColumn(Array(facts.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)))
-                    factColumn(Array(facts.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)))
+                HStack(alignment: .top, spacing: 16) {
+                    factColumn(Array(facts.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)), wide: false)
+                    factColumn(Array(facts.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)), wide: false)
                 }
             } else {
-                factColumn(facts)
+                factColumn(facts, wide: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 16, radius: 16)
     }
 
-    private func factColumn(_ column: [SummaryFact]) -> some View {
+    private func factColumn(_ column: [SummaryFact], wide: Bool) -> some View {
         let hasChevron = column.contains { $0.action != nil }
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(column.enumerated()), id: \.element.id) { index, fact in
@@ -670,7 +682,7 @@ struct SummaryCard<Middle: View>: View {
                 SummaryFactRow(fact: fact, reserveChevronSpace: hasChevron)
             }
         }
-        .frame(minWidth: 185, idealWidth: 230, maxWidth: 250)
+        .frame(minWidth: wide ? 225 : 175, idealWidth: wide ? 265 : 220, maxWidth: wide ? 295 : 245)
     }
 }
 
@@ -946,7 +958,7 @@ struct ItemDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 IconTile(symbol: item.category.symbol, tint: Palette.tint(for: item.category), size: 40)
                 VStack(alignment: .leading, spacing: 2) {
@@ -957,35 +969,42 @@ struct ItemDetailView: View {
                 Text(Fmt.bytes(item.size)).font(.system(size: 15, weight: .semibold).monospacedDigit())
             }
             Divider()
-            detailRow(L("Exact path"), item.path)
-            if !item.location.isEmpty { detailRow(L("Location"), item.location) }
-            if let detail = item.detail { detailRow(L("Details"), detail) }
-            if let bundleID = item.bundleID { detailRow("Bundle ID", bundleID) }
-            if !item.evidence.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L("Evidence")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    ForEach(Array(item.evidence.enumerated()), id: \.offset) { _, line in
-                        HStack(alignment: .top, spacing: 6) {
-                            Circle().fill(Palette.accent).frame(width: 4, height: 4).padding(.top, 6)
-                            Text(line).font(.system(size: 11.5)).foregroundStyle(.secondary).textSelection(.enabled)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    detailRow(L("Exact path"), item.path)
+                    if !item.location.isEmpty { detailRow(L("Location"), item.location) }
+                    if let detail = item.detail { detailRow(L("Details"), detail) }
+                    if let bundleID = item.bundleID { detailRow(L("Bundle ID"), bundleID) }
+                    if !item.evidence.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L("Evidence")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                            ForEach(Array(item.evidence.enumerated()), id: \.offset) { _, line in
+                                HStack(alignment: .top, spacing: 6) {
+                                    Circle().fill(Palette.accent).frame(width: 4, height: 4).padding(.top, 6)
+                                    Text(line).font(.system(size: 11.5)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
                         }
                     }
+                    if item.isRunningApp {
+                        BannerView(icon: "exclamationmark.triangle.fill", title: L("Running"), message: L("This app is running. Quit it before removing its files, or the removal will be skipped."), tint: Palette.amber)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if item.isRunningApp {
-                BannerView(icon: "exclamationmark.triangle.fill", title: L("Running"), message: L("This app is running. Quit it before removing its files, or the removal will be skipped."), tint: Palette.amber)
-            }
-            Spacer(minLength: 0)
+            Divider()
             HStack {
                 Button(L("Copy Path")) { FileSafety.copyPath(item.path) }
                 Spacer()
-                Button(L("Reveal in Finder")) { FileSafety.revealInFinder(item.url) }
-                    .buttonStyle(.borderedProminent).tint(Palette.accent)
+                if item.canReveal {
+                    Button(L("Reveal in Finder")) { FileSafety.revealInFinder(item.url) }
+                        .buttonStyle(.borderedProminent).tint(Palette.accent)
+                }
                 Button(L("Close")) { dismiss() }
             }
         }
         .padding(22)
-        .frame(width: 560, height: 420)
+        .frame(width: 560, height: 440)
     }
 
     private func detailRow(_ label: String, _ value: String) -> some View {
@@ -1063,7 +1082,11 @@ struct SelectionBar: View {
             HStack(spacing: 7) {
                 Image(systemName: count > 0 ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(count > 0 ? Palette.accent : .secondary)
-                Text(count == 0 ? L("Nothing selected") : L("%d items selected · %@", count, Fmt.bytes(bytes)))
+                Text(count == 0
+                     ? L("Nothing selected")
+                     : (count == 1
+                        ? L("1 item selected · %@", Fmt.bytes(bytes))
+                        : L("%d items selected · %@", count, Fmt.bytes(bytes))))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(count > 0 ? .primary : .secondary)
                     .monospacedDigit()
@@ -1102,6 +1125,7 @@ struct ToastView: View {
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 5)
         .padding(.bottom, 18)
+        .allowsHitTesting(false)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
@@ -1150,20 +1174,26 @@ struct ConfirmationSheet: View {
                 }
             }
 
-            HStack(spacing: 14) {
-                Label(L("%d items", request.itemCount), systemImage: "list.bullet")
-                Label(Fmt.bytes(request.byteCount), systemImage: "externaldrive")
-                Spacer()
-                Button(showItems ? L("Hide item details") : L("Show item details")) {
-                    withAnimation(.easeOut(duration: 0.18)) { showItems.toggle() }
+            if !request.items.isEmpty || request.byteCount > 0 {
+                HStack(spacing: 14) {
+                    Label(Fmt.items(request.itemCount), systemImage: "list.bullet")
+                    if request.byteCount > 0 || !request.items.isEmpty {
+                        Label(Fmt.bytes(request.byteCount), systemImage: "externaldrive")
+                    }
+                    Spacer()
+                    if !request.items.isEmpty {
+                        Button(showItems ? L("Hide item details") : L("Show item details")) {
+                            withAnimation(.easeOut(duration: 0.18)) { showItems.toggle() }
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                    }
                 }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
             }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.secondary)
 
-            if showItems {
+            if showItems && !request.items.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         let previewItems = Array(request.items.prefix(100))
@@ -1235,10 +1265,11 @@ struct OutcomeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            let hasWarning = outcome.failureCount > 0 || (outcome.successCount == 0 && outcome.skippedCount > 0)
             HStack(alignment: .top, spacing: 12) {
                 IconTile(
-                    symbol: outcome.failureCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
-                    tint: outcome.failureCount > 0 ? Palette.amber : Palette.accent,
+                    symbol: hasWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                    tint: hasWarning ? Palette.amber : Palette.accent,
                     size: 46
                 )
                 VStack(alignment: .leading, spacing: 4) {
@@ -1253,6 +1284,7 @@ struct OutcomeSheet: View {
                 MetricTile(icon: "xmark.octagon", label: L("Failed"), value: "\(outcome.failureCount)", tint: Palette.coral)
                 MetricTile(icon: "externaldrive", label: L("Size"), value: Fmt.bytes(outcome.touchedBytes), tint: Palette.blue)
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             if let before = outcome.freeSpaceBefore, let after = outcome.freeSpaceAfter {
                 HStack {
@@ -1309,6 +1341,7 @@ struct OutcomeSheet: View {
 struct DeleteTrashBar: View {
     var count: Int
     var bytes: Int64
+    var isEnabled: Bool = true
     var action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -1320,17 +1353,22 @@ struct DeleteTrashBar: View {
                 Text(L("Emptying the Trash is its own confirmed action and is never part of routine cleanup."))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Text(L("%d items · %@", count, Fmt.bytes(bytes)))
+            Text(count == 1
+                 ? L("1 item · %@", Fmt.bytes(bytes))
+                 : L("%d items · %@", count, Fmt.bytes(bytes)))
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
+                .fixedSize()
             Button(L("Empty Trash…"), action: action)
                 .buttonStyle(.bordered)
                 .tint(Palette.coral)
                 .controlSize(.regular)
-                .disabled(count == 0)
+                .fixedSize()
+                .disabled(count == 0 || !isEnabled)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

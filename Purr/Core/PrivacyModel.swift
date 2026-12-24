@@ -144,8 +144,11 @@ final class PrivacyModel: ObservableObject {
         if includesCookies {
             message += "\n\n" + L("Clearing this data will sign you out of websites.")
         }
+        let confirmTitle = chosen.count == 1
+            ? L("Clear 1 browser item?")
+            : L("Clear %d browser items?", chosen.count)
         confirmation = ConfirmationRequest(
-            title: L("Clear %d browser items?", chosen.count),
+            title: confirmTitle,
             message: message,
             actionLabelKey: "Clear",
             isPermanent: false,
@@ -157,6 +160,7 @@ final class PrivacyModel: ObservableObject {
     }
 
     func performClear(_ request: ConfirmationRequest) {
+        guard !isWorking else { return }
         confirmation = nil
         isWorking = true
         let ignore = ignoreList.paths
@@ -164,6 +168,7 @@ final class PrivacyModel: ObservableObject {
         Task {
             let before = FileSafety.freeSpace()
             var results: [ItemResult] = []
+            var mutatedSQLitePaths = Set<String>()
             // If Chromium browsing history (the History SQLite file) is being trashed
             // in the same batch as download history on the same file, avoid mutating
             // the file with SQLite first (which would trip FileSafety's .changed check).
@@ -181,15 +186,19 @@ final class PrivacyModel: ObservableObject {
             var trashedPathsSucceeded = Set<String>()
             for item in ordered {
                 if item.category == .downloadHistory {
-                    results.append(await Task.detached(priority: .userInitiated) {
+                    let res = await Task.detached(priority: .userInitiated) {
                         PrivacyScanner.clearDownloadHistory(item: item, ignoreList: ignore)
-                    }.value)
+                    }.value
+                    if res.success { mutatedSQLitePaths.insert(item.path) }
+                    results.append(res)
                     continue
                 }
                 if PrivacyScanner.isFirefoxHistory(item) {
-                    results.append(await Task.detached(priority: .userInitiated) {
+                    let res = await Task.detached(priority: .userInitiated) {
                         PrivacyScanner.clearFirefoxHistory(item: item, ignoreList: ignore)
-                    }.value)
+                    }.value
+                    if res.success { mutatedSQLitePaths.insert(item.path) }
+                    results.append(res)
                     continue
                 }
                 let requiresQuit = item.category == .cookies || item.category == .browsingHistory || item.category == .websiteData
@@ -213,23 +222,48 @@ final class PrivacyModel: ObservableObject {
                     results.append(ItemResult(path: item.path, name: item.name, category: .downloadHistory, success: false, skipped: historyResult?.skipped ?? true, message: historyResult?.message, bytes: 0))
                 }
             }
+            let succeededResults = results.filter { $0.success }
+            let clearedSignOutData = succeededResults.contains { $0.category == .cookies || $0.category == .websiteData }
+            let outcomeTitle = succeededResults.isEmpty ? L("Nothing was cleared") : L("Browser data cleared")
+            let outcomeMessage: String
+            if succeededResults.isEmpty {
+                outcomeMessage = L("No selected browser data could be cleared. Quit running browsers and try again.")
+            } else if clearedSignOutData {
+                outcomeMessage = L("Selected browser data was cleared. You may need to sign in to websites again.")
+            } else {
+                outcomeMessage = L("Selected browser data was cleared.")
+            }
             let combined = OperationOutcome(
-                title: L("Browser data cleared"),
-                message: L("Selected browser data was cleared. You may need to sign in to websites again."),
+                title: outcomeTitle,
+                message: outcomeMessage,
                 results: results,
-                bytes: results.filter { $0.success }.reduce(0) { $0 + $1.bytes },
+                bytes: succeededResults.reduce(0) { $0 + $1.bytes },
                 freeSpaceBefore: before,
                 freeSpaceAfter: FileSafety.freeSpace()
             )
             self.isWorking = false
             self.outcome = combined
-            let succeededKeys = Set(results.filter { $0.success }.map { "\($0.category?.rawValue ?? "")|\($0.path)" })
+            let succeededKeys = Set(succeededResults.map { "\($0.category?.rawValue ?? "")|\($0.path)" })
             if var current = self.report {
                 current.items.removeAll { item in
                     let key = "\(item.category.rawValue)|\(item.path)"
                     return succeededKeys.contains(key) || trashedPathsSucceeded.contains(item.path)
                 }
+                // Refresh fingerprints for sibling items that point to a SQLite database
+                // edited in-place (e.g. Chromium History or Firefox places.sqlite) so
+                // follow-up actions don't fail FileSafety's .changed check.
+                for idx in current.items.indices where mutatedSQLitePaths.contains(current.items[idx].path) {
+                    if let refreshed = FileSafety.fingerprint(of: current.items[idx].url) {
+                        current.items[idx].fingerprint = refreshed
+                        if current.items[idx].category != .downloadHistory {
+                            current.items[idx].size = refreshed.size
+                        }
+                    }
+                }
                 self.report = current
+            }
+            if let activeCategory = self.categoryFilter, !self.items.contains(where: { $0.category == activeCategory }) {
+                self.categoryFilter = nil
             }
             self.selectedIDs.formIntersection(Set(self.items.map(\.id)))
             self.history.record(module: .privacy, actionKey: "Clear browser data", outcome: combined)
@@ -250,17 +284,40 @@ final class PrivacyModel: ObservableObject {
                 toast(L("Open Safari > Settings > Passwords to review saved credentials."))
             }
         default:
-            _ = SystemActions.openBrowserSettings(bundleID: browser.bundleID, urlString: browser.passwordURL)
+            let opened = SystemActions.openBrowserSettings(bundleID: browser.bundleID, urlString: browser.passwordURL) { [weak self] in
+                Task { @MainActor in
+                    self?.toast(L("Copied %@ to the clipboard. Paste it into %@.", browser.passwordURL, browser.displayName))
+                }
+            }
+            if !opened {
+                toast(L("%@ is not installed.", browser.displayName))
+            }
         }
     }
 
     func openBrowserSettings(_ browser: BrowserKind) {
-        _ = SystemActions.openBrowserSettings(bundleID: browser.bundleID, urlString: browser.extensionsURL)
+        let opened = SystemActions.openBrowserSettings(bundleID: browser.bundleID, urlString: browser.extensionsURL) { [weak self] in
+            Task { @MainActor in
+                self?.toast(L("Copied %@ to the clipboard. Paste it into %@.", browser.extensionsURL, browser.displayName))
+            }
+        }
+        if !opened {
+            toast(L("%@ is not installed.", browser.displayName))
+        }
     }
 
     func quitBrowser(_ browser: BrowserKind) {
         _ = SystemActions.quit(bundleID: browser.bundleID)
         toast(L("Quit %@", browser.displayName))
+        Task {
+            for _ in 0..<6 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !SystemActions.isRunning(bundleID: browser.bundleID) { break }
+            }
+            if !self.isScanning {
+                self.startScan()
+            }
+        }
     }
 
     func toast(_ message: String) {

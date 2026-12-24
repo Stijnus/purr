@@ -30,6 +30,8 @@ final class HealthModel: ObservableObject {
 
     private var monitorTask: Task<Void, Never>?
     private var monitorToken = UUID()
+    private var activeRefreshTask: Task<Void, Never>?
+    private var pendingDiskRescan = false
     private var messageTask: Task<Void, Never>?
     private var lastHistoryAppend: Date?
     private var cpuHighStreak = 0
@@ -51,6 +53,9 @@ final class HealthModel: ObservableObject {
             startMonitoring()
         } else {
             stopMonitoring()
+        }
+        if let snapshot {
+            evaluateAlerts(snapshot)
         }
     }
 
@@ -90,20 +95,56 @@ final class HealthModel: ObservableObject {
     }
 
     func refreshNow(rescanDisks: Bool = false) async {
-        guard !isSampling else { return }
-        isSampling = true
-        let started = Date()
-        if rescanDisks { await sampler.invalidateDiskCache() }
-        let raw = await sampler.sample()
-        let enriched = enrich(raw)
-        snapshot = enriched
-        isSampling = false
-        recordLive(enriched)
-        recordActivityIfNeeded(enriched)
-        evaluateAlerts(enriched)
-        if Date().timeIntervalSince(started) > 20 {
-            appendNote(L("A reading took longer than expected. Some system tools may be busy."))
+        if let active = activeRefreshTask {
+            if rescanDisks { pendingDiskRescan = true }
+            await active.value
+            if let followUp = activeRefreshTask {
+                await followUp.value
+            }
+            guard rescanDisks && pendingDiskRescan && activeRefreshTask == nil else { return }
         }
+        var doRescan = rescanDisks || pendingDiskRescan
+        pendingDiskRescan = false
+        while true {
+            let currentRescan = doRescan
+            doRescan = false
+            let task = Task { [weak self] in
+                guard let self else { return }
+                defer {
+                    self.isSampling = false
+                    self.activeRefreshTask = nil
+                }
+                self.isSampling = true
+                let started = Date()
+                if currentRescan { await self.sampler.invalidateDiskCache() }
+                let raw = await self.sampler.sample()
+                let enriched = self.enrich(raw)
+                self.snapshot = enriched
+                if enriched.cpu.warmedUp {
+                    self.recordLive(enriched)
+                    self.recordActivityIfNeeded(enriched)
+                }
+                self.pruneUnresponsiveProcesses(against: enriched)
+                self.evaluateAlerts(enriched)
+                if Date().timeIntervalSince(started) > 20 {
+                    self.appendNote(L("A reading took longer than expected. Some system tools may be busy."))
+                }
+            }
+            activeRefreshTask = task
+            await task.value
+            if pendingDiskRescan {
+                pendingDiskRescan = false
+                doRescan = true
+                continue
+            }
+            break
+        }
+    }
+
+    private func pruneUnresponsiveProcesses(against snapshot: HealthSnapshot) {
+        guard !unresponsiveProcesses.isEmpty else { return }
+        let livePIDs = Set(snapshot.processes.map(\.pid))
+        unresponsiveProcesses.removeAll { !livePIDs.contains($0.pid) }
     }
 
     private func enrich(_ raw: HealthSnapshot) -> HealthSnapshot {
@@ -283,12 +324,14 @@ final class HealthModel: ObservableObject {
     }
 
     var highestSeverity: HealthSeverity? {
-        activeAlerts.map(\.severity).max() ?? (snapshot == nil ? nil : .good)
+        if let maxAlert = activeAlerts.map(\.severity).max() { return maxAlert }
+        guard let snapshot, snapshot.cpu.warmedUp else { return nil }
+        return .good
     }
 
     var statusHeadline: String {
         if let alert = activeAlerts.first { return alert.title }
-        if snapshot == nil { return L("Reading this Mac…") }
+        guard let snapshot, snapshot.cpu.warmedUp else { return L("Reading this Mac…") }
         return L("Everything looks calm.")
     }
 
@@ -407,8 +450,9 @@ final class HealthModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             await self.waitUntilNotSampling()
             await self.refreshNow()
+            let quitCount = results.filter { $0.success }.count
             let after = self.snapshot?.memory.usedBytes ?? before
-            let freed = before > after ? before - after : 0
+            let freed = (quitCount > 0 && before > after) ? (before - after) : 0
             let operation = OperationOutcome(
                 title: L("Quit Selected Apps"),
                 message: L("Memory pressure: %@ → %@. ", initialMemory.pressure.title, (self.snapshot?.memory.pressure ?? .unknown).title) + (freed > 0
@@ -417,7 +461,8 @@ final class HealthModel: ObservableObject {
                 results: results,
                 bytes: Int64(freed)
             )
-            self.cleanupHistory.record(module: .health, actionKey: "Quit Selected Apps", outcome: operation, detail: L("%d apps quit", results.filter { $0.success }.count), movedToTrash: false)
+            let detail = quitCount == 1 ? L("1 app quit") : L("%d apps quit", quitCount)
+            self.cleanupHistory.record(module: .health, actionKey: "Quit Selected Apps", outcome: operation, detail: detail, movedToTrash: false)
             self.setMessage(operation.message)
         }
     }
@@ -442,6 +487,8 @@ final class HealthModel: ObservableObject {
             lastResponsivenessCheck = Date()
             if unresponsive.isEmpty {
                 setMessage(L("No app was confirmed unresponsive."))
+            } else if unresponsive.count == 1 {
+                setMessage(L("1 app did not respond. You can review it below."))
             } else {
                 setMessage(L("%d apps did not respond. You can review them below.", unresponsive.count))
             }
@@ -477,30 +524,51 @@ final class HealthModel: ObservableObject {
     }
 
     func ejectAll() {
+        guard !isEjecting else { return }
         showEjectConfirmation = false
         let targets = snapshot?.ejectableVolumes ?? []
         guard !targets.isEmpty else {
             setMessage(L("No ejectable drives are connected."))
             return
         }
+        // Group volumes sharing a physical disk so multi-partition external drives
+        // are ejected once without reporting a false error on sibling volumes.
+        var seenDrives = Set<String>()
+        var uniqueTargets: [(label: String, target: String)] = []
+        for volume in targets {
+            if let driveID = volume.driveID, !driveID.isEmpty {
+                if seenDrives.insert(driveID).inserted {
+                    let names = targets.filter { $0.driveID == driveID }.map(\.name)
+                    uniqueTargets.append((label: names.joined(separator: ", "), target: "/dev/\(driveID)"))
+                }
+            } else {
+                uniqueTargets.append((label: volume.name, target: volume.mountPath))
+            }
+        }
         isEjecting = true
         Task {
             let results = await Task.detached(priority: .userInitiated) { () -> [EjectResult] in
                 var collected: [EjectResult] = []
-                for volume in targets {
-                    let result = Shell.run("/usr/sbin/diskutil", ["eject", volume.mountPath], timeout: 20)
+                for entry in uniqueTargets {
+                    let result = Shell.run("/usr/sbin/diskutil", ["eject", entry.target], timeout: 20)
                     let message = result.succeeded
-                        ? L("%@ was ejected.", volume.name)
+                        ? L("%@ was ejected.", entry.label)
                         : (result.combined.isEmpty ? L("The drive could not be ejected.") : result.combined)
-                    collected.append(EjectResult(volume: volume.name, success: result.succeeded, message: message))
+                    collected.append(EjectResult(volume: entry.label, success: result.succeeded, message: message))
                 }
                 return collected
             }.value
             isEjecting = false
             let successful = results.filter(\.success).count
+            let summary: String
+            if results.count == 1 {
+                summary = successful == 1 ? L("Ejected 1 drive.") : L("The drive could not be ejected.")
+            } else {
+                summary = L("Ejected %d of %d drives.", successful, results.count)
+            }
             let outcome = OperationOutcome(
                 title: L("Eject All"),
-                message: L("Ejected %d of %d drives.", successful, results.count),
+                message: summary,
                 results: results.map { ItemResult(path: $0.volume, name: $0.volume, category: nil, success: $0.success, message: $0.success ? nil : $0.message, bytes: 0) },
                 bytes: 0
             )
@@ -517,6 +585,7 @@ final class HealthModel: ObservableObject {
     func clearActivity() {
         activity.clear()
         liveSamples = []
+        lastHistoryAppend = nil
         setMessage(L("Activity history cleared. New readings will start a fresh history."))
     }
 

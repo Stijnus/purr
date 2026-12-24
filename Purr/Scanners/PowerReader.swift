@@ -4,11 +4,30 @@ enum PowerReader {
     static func read() -> PowerSnapshot {
         let custom = Shell.run(FsTool.pmsetPath, ["-g", "custom"], timeout: 10)
         let batt = Shell.run(FsTool.pmsetPath, ["-g", "batt"], timeout: 10)
+        let swap = Shell.run("/usr/sbin/sysctl", ["vm.swapusage"], timeout: 5)
+        var swapUsed: String?
+        if swap.succeeded, let range = swap.stdout.range(of: #"used = [0-9.,]+[KMGTPB]?"#, options: .regularExpression) {
+            swapUsed = String(swap.stdout[range]).replacingOccurrences(of: "used = ", with: "")
+        }
+        return parse(
+            customOutput: custom.succeeded ? custom.stdout : nil,
+            customTimedOut: custom.timedOut,
+            battOutput: batt.succeeded ? batt.stdout : nil,
+            swapUsed: swapUsed
+        )
+    }
+
+    static func parse(
+        customOutput: String?,
+        customTimedOut: Bool = false,
+        battOutput: String?,
+        swapUsed: String? = nil
+    ) -> PowerSnapshot {
         var notes: [String] = [L("Read from pmset"), L("Read-only, no changes")]
         var sections: [String: [String: String]] = [:]
         var current = ""
-        if custom.succeeded {
-            for raw in custom.stdout.components(separatedBy: .newlines) {
+        if let customOutput {
+            for raw in customOutput.components(separatedBy: .newlines) {
                 let line = raw.trimmingCharacters(in: .whitespaces)
                 if line.isEmpty { continue }
                 if line.hasSuffix(":") {
@@ -22,7 +41,7 @@ enum PowerReader {
                 }
             }
         } else {
-            notes.append(L("Power settings could not be read.") + (custom.timedOut ? " (timeout)" : ""))
+            notes.append(L("Power settings could not be read.") + (customTimedOut ? " (timeout)" : ""))
         }
 
         let batterySection = sections.first { $0.key.lowercased().contains("battery") }?.value ?? [:]
@@ -30,7 +49,12 @@ enum PowerReader {
         let keys = Set(batterySection.keys).union(acSection.keys)
 
         var settings: [PowerSetting] = []
-        for key in keys.sorted(by: { keyOrder($0) < keyOrder($1) }) {
+        for key in keys.sorted(by: { lhs, rhs in
+            let leftOrder = keyOrder(lhs)
+            let rightOrder = keyOrder(rhs)
+            if leftOrder != rightOrder { return leftOrder < rightOrder }
+            return lhs < rhs
+        }) {
             let meta = describe(key)
             let batteryValue = batterySection[key].map { formatValue(key: key, value: $0) }
             let acValue = acSection[key].map { formatValue(key: key, value: $0) }
@@ -44,15 +68,17 @@ enum PowerReader {
         }
 
         var differences: [PowerSetting] = []
-        for setting in settings where setting.batteryValue != setting.acValue {
-            differences.append(setting)
+        if !batterySection.isEmpty && !acSection.isEmpty {
+            for setting in settings where setting.batteryValue != setting.acValue {
+                differences.append(setting)
+            }
         }
 
         var description = L("This Mac has no battery, or macOS did not report one.")
         var percent: String?
         var remaining: String?
-        if batt.succeeded {
-            for line in batt.stdout.components(separatedBy: .newlines) {
+        if let battOutput {
+            for line in battOutput.components(separatedBy: .newlines) {
                 let lower = line.lowercased()
                 if lower.contains("now drawing from") {
                     if lower.contains("ac power") {
@@ -70,11 +96,17 @@ enum PowerReader {
                         remaining = L("Charged")
                     } else if let range = line.range(of: #"\d{1,2}:\d{2}"#, options: .regularExpression), String(line[range]) != "0:00" {
                         remaining = L("%@ remaining", String(line[range]))
-                    } else if let state = parts.firstIndex(of: "charging"), parts.indices.contains(state + 1) {
-                        let cleaned = parts[state + 1]
+                    } else if let state = parts.firstIndex(of: "charging") {
+                        let rawDetail = parts.indices.contains(state + 1) ? parts[state + 1] : ""
+                        let cleaned = rawDetail
                             .replacingOccurrences(of: #"\s*present:\s*\w+.*$"#, with: "", options: .regularExpression)
                             .trimmingCharacters(in: .whitespaces)
-                        remaining = cleaned.isEmpty ? L("Charging") : cleaned
+                        let lowerCleaned = cleaned.lowercased()
+                        if cleaned.isEmpty || lowerCleaned.contains("0:00") || lowerCleaned.contains("no estimate") {
+                            remaining = L("Charging")
+                        } else {
+                            remaining = cleaned
+                        }
                     } else if parts.contains("discharging") {
                         remaining = L("On battery")
                     }
@@ -86,16 +118,11 @@ enum PowerReader {
 
         let hibernationFile = settings.first { $0.key == "hibernatefile" }?.batteryValue
             ?? settings.first { $0.key == "hibernatefile" }?.acValue
-          let hibernationSize: Int64? = {
+        let hibernationSize: Int64? = {
             guard let path = hibernationFile, path.hasPrefix("/") else { return nil }
             guard FileManager.default.fileExists(atPath: path) else { return nil }
             return FileSafety.allocatedSize(of: URL(fileURLWithPath: path))
         }()
-        let swap = Shell.run("/usr/sbin/sysctl", ["vm.swapusage"], timeout: 5)
-        var swapUsed: String?
-        if swap.succeeded, let range = swap.stdout.range(of: #"used = [0-9.,]+[KMGTPB]?"#, options: .regularExpression) {
-            swapUsed = String(swap.stdout[range]).replacingOccurrences(of: "used = ", with: "")
-        }
 
         if settings.isEmpty {
             notes.append(L("No power settings were reported."))
@@ -135,20 +162,30 @@ enum PowerReader {
         if let int = Int(value) {
             if ["sleep", "displaysleep", "disksleep"].contains(key) {
                 if int == 0 { return L("Never") }
+                if int == 1 { return L("1 minute") }
                 if int < 60 { return L("%d minutes", int) }
-                if int % 60 == 0 { return L("%d hours", int / 60) }
+                if int % 60 == 0 {
+                    let hours = int / 60
+                    return hours == 1 ? L("1 hour") : L("%d hours", hours)
+                }
                 return L("%d minutes", int)
             }
             if ["standbydelaylow", "standbydelayhigh", "autopoweroffdelay"].contains(key) {
                 if int == 0 { return L("Never") }
-                if int % 3_600 == 0 { return L("%d hours", int / 3_600) }
-                if int >= 60 { return L("%d minutes", int / 60) }
+                if int % 3_600 == 0 {
+                    let hours = int / 3_600
+                    return hours == 1 ? L("1 hour") : L("%d hours", hours)
+                }
+                if int >= 60 {
+                    let minutes = int / 60
+                    return minutes == 1 ? L("1 minute") : L("%d minutes", minutes)
+                }
                 return "\(int) s"
             }
             if key == "highstandbythreshold" {
                 return "\(int)%"
             }
-            if ["powernap", "standby", "womp", "tcpkeepalive", "ttyskeepawake", "lessbright", "autopoweroff", "lowpowermode", "networkoversleep"].contains(key) {
+            if ["powernap", "standby", "womp", "tcpkeepalive", "ttyskeepawake", "lessbright", "autopoweroff", "lowpowermode", "networkoversleep", "Sleep On Power Button"].contains(key) {
                 return int == 0 ? L("Off") : L("On")
             }
             if key == "hibernatemode" {
@@ -195,8 +232,14 @@ enum PowerReader {
             return (L("Auto power off"), L("Powers down after long sleep."))
         case "autopoweroffdelay":
             return (L("Auto power off delay"), L("How long before auto power off."))
-        case "standbydelaylow", "standbydelayhigh":
-            return (L("Standby delay"), L("How long before deep standby begins."))
+        case "standbydelaylow":
+            return (L("Standby delay (low battery)"), L("How long before deep standby begins when battery charge is below the threshold."))
+        case "standbydelayhigh":
+            return (L("Standby delay (high battery)"), L("How long before deep standby begins when battery charge is above the threshold."))
+        case "highstandbythreshold":
+            return (L("High standby threshold"), L("Battery percentage that chooses between the low and high standby delays."))
+        case "Sleep On Power Button":
+            return (L("Sleep on power button"), L("Puts the Mac to sleep when the power button is pressed."))
         default:
             return (key, L("Reported by macOS."))
         }

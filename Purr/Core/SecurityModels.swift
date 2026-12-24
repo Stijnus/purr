@@ -187,6 +187,7 @@ final class SecurityModel: ObservableObject {
 
     private var knownListenerKeys: Set<String>?
     private var liveTask: Task<Void, Never>?
+    private var liveCancelFlag: CancelFlag?
     private var activeFlag: CancelFlag?
     private var refreshTask: Task<Void, Never>?
     static let liveInterval: UInt64 = 5
@@ -211,6 +212,8 @@ final class SecurityModel: ObservableObject {
     @discardableResult
     func beginRefresh() -> Task<Void, Never> {
         if let refreshTask { return refreshTask }
+        liveCancelFlag?.cancel()
+        liveCancelFlag = nil
         let flag = CancelFlag()
         activeFlag = flag
         isReading = true
@@ -267,12 +270,21 @@ final class SecurityModel: ObservableObject {
 
     func refreshNetwork() async {
         guard snapshot != nil, !isReading else { return }
-        let network = await Task.detached(priority: .utility) { SecurityReader.readNetwork() }.value
-        guard network.error == nil, var current = snapshot, !isReading else { return }
+        let flag = CancelFlag()
+        liveCancelFlag?.cancel()
+        liveCancelFlag = flag
+        let network = await Task.detached(priority: .utility) {
+            SecurityReader.readNetwork(cancelled: { flag.isCancelled })
+        }.value
+        guard liveCancelFlag === flag else { return }
+        liveCancelFlag = nil
+        guard !flag.isCancelled, network.error == nil, var current = snapshot, !isReading else { return }
         noteListeners(network.listeners)
         current.listeners = network.listeners
         current.connections = network.connections
         current.networkReadAt = Date()
+        let errorPrefix = L("Network sockets could not be read.")
+        current.notes.removeAll { $0.hasPrefix(errorPrefix) }
         if let index = current.checks.firstIndex(where: { $0.id == "sharing" }) {
             current.checks[index] = SecurityReader.sharingCheck(network.listeners, openPorts: current.sharingPorts)
         }
@@ -304,6 +316,8 @@ final class SecurityModel: ObservableObject {
     }
 
     func stopLive() {
+        liveCancelFlag?.cancel()
+        liveCancelFlag = nil
         liveTask?.cancel()
         liveTask = nil
     }

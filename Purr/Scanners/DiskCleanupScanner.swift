@@ -129,7 +129,7 @@ enum DiskCleanupScanner {
             if name == "TemporaryItems" { continue }
             if name == "com.fettle.app" || name.hasPrefix("com.fettle.") { continue }
             if name == "CloudKit" { continue }
-            if isIgnored(url, ignoreList) {
+            if blocksIgnored(url, ignoreList) {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .cache))
                 continue
             }
@@ -166,7 +166,13 @@ enum DiskCleanupScanner {
             includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey, .totalFileAllocatedSizeKey],
             options: [],
             errorHandler: { url, error in
-                permissionSkips.append(SkippedItem(path: PathDisplay.short(url.path), reason: permissionReason(error), category: .logs, unreadable: true))
+                guard !FileSafety.isMissingFileError(error) else { return true }
+                permissionSkips.append(SkippedItem(
+                    path: PathDisplay.short(url.path),
+                    reason: permissionReason(error),
+                    category: .logs,
+                    unreadable: FileSafety.isPermissionError(error)
+                ))
                 return true
             }
         ) else { return [] }
@@ -184,6 +190,11 @@ enum DiskCleanupScanner {
                 continue
             }
             if values?.isDirectory == true {
+                if isIgnored(url, ignoreList) {
+                    enumerator.skipDescendants()
+                    skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .logs))
+                    continue
+                }
                 if url.lastPathComponent.hasSuffix(".app") { enumerator.skipDescendants() }
                 continue
             }
@@ -223,7 +234,7 @@ enum DiskCleanupScanner {
         for root in roots {
             for url in listChildren(of: root, category: .crashReports, skipped: &skipped) {
                 if cancelled() { break }
-                if isIgnored(url, ignoreList) {
+                if blocksIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .crashReports))
                     continue
                 }
@@ -262,7 +273,7 @@ enum DiskCleanupScanner {
                 if cancelled() { break }
                 let name = url.lastPathComponent
                 if name.hasPrefix("purr-") { continue }
-                if isIgnored(url, ignoreList) {
+                if blocksIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .temporary))
                     continue
                 }
@@ -307,7 +318,7 @@ enum DiskCleanupScanner {
         var items: [ScanItem] = []
         for url in listChildren(of: root, category: .trash, skipped: &skipped) {
             if cancelled() { break }
-            if isIgnored(url, ignoreList) {
+            if blocksIgnored(url, ignoreList) {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .trash))
                 continue
             }
@@ -315,7 +326,7 @@ enum DiskCleanupScanner {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Symbolic links"), category: .trash))
                 continue
             }
-            guard let fingerprint = FileSafety.fingerprint(of: url), fingerprint.size > 0 else { continue }
+            guard let fingerprint = FileSafety.fingerprint(of: url) else { continue }
             items.append(ScanItem.make(
                 url: url,
                 category: .trash,
@@ -379,7 +390,10 @@ enum DiskCleanupScanner {
         var items: [ScanItem] = []
         for url in listChildren(of: root, category: .temporary, skipped: &skipped) {
             if cancelled() { break }
-            if isIgnored(url, ignoreList) { continue }
+            if blocksIgnored(url, ignoreList) {
+                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .temporary))
+                continue
+            }
             if FileSafety.isSymbolicLink(url) { skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Symbolic links"), category: .temporary)); continue }
             guard FileSafety.isOlderThan(url, days: temporaryAgeDays), let fingerprint = FileSafety.fingerprint(of: url), fingerprint.size > 0 else { continue }
             items.append(ScanItem.make(
@@ -414,7 +428,13 @@ enum DiskCleanupScanner {
             includingPropertiesForKeys: keys,
             options: [],
             errorHandler: { url, error in
-                permissionSkips.append(SkippedItem(path: PathDisplay.short(url.path), reason: permissionReason(error), category: .largeFile, unreadable: true))
+                guard !FileSafety.isMissingFileError(error) else { return true }
+                permissionSkips.append(SkippedItem(
+                    path: PathDisplay.short(url.path),
+                    reason: permissionReason(error),
+                    category: .largeFile,
+                    unreadable: FileSafety.isPermissionError(error)
+                ))
                 return true
             }
         ) else {
@@ -487,7 +507,22 @@ enum DiskCleanupScanner {
         return ignoreList.contains { ignored in
             let expanded = (ignored as NSString).expandingTildeInPath
             let entry = FileSafety.canonicalPath(expanded)
-            return FileSafety.isInside(canonical, root: entry) || FileSafety.isInside(path, root: expanded)
+            return FileSafety.isInsideCaseInsensitive(canonical, root: entry) || FileSafety.isInsideCaseInsensitive(path, root: expanded)
+        }
+    }
+
+    /// True when `url` itself is ignored or is a non-symlink directory that
+    /// contains an ignored descendant (so removing `url` as a unit would delete
+    /// the ignored path).
+    static func blocksIgnored(_ url: URL, _ ignoreList: [String]) -> Bool {
+        if isIgnored(url, ignoreList) { return true }
+        guard FileSafety.isDirectory(url) && !FileSafety.isSymbolicLink(url) else { return false }
+        let path = url.standardizedFileURL.path
+        let canonical = FileSafety.canonicalPathPreservingLastComponent(path)
+        return ignoreList.contains { ignored in
+            let expanded = (ignored as NSString).expandingTildeInPath
+            let entry = FileSafety.canonicalPath(expanded)
+            return FileSafety.isInsideCaseInsensitive(entry, root: canonical) || FileSafety.isInsideCaseInsensitive(expanded, root: path)
         }
     }
 

@@ -225,11 +225,17 @@ struct BatteryReading: Sendable, Equatable {
     }
 
     var timeRemainingText: String {
-        guard let minutes = timeRemainingMinutes, minutes > 0 else { return L("Calculating…") }
-        let hours = minutes / 60
-        let mins = minutes % 60
-        if hours > 0 { return L("%dh %dm", hours, mins) }
-        return L("%d min", mins)
+        if let minutes = timeRemainingMinutes, minutes > 0 {
+            let hours = minutes / 60
+            let mins = minutes % 60
+            if hours > 0 { return L("%dh %dm", hours, mins) }
+            return L("%d min", mins)
+        }
+        if isPluggedIn && !isCharging {
+            if let percent, percent >= 99 { return L("Fully charged") }
+            return L("Plugged in")
+        }
+        return L("Calculating…")
     }
 }
 
@@ -310,7 +316,15 @@ struct HealthSnapshot: Sendable {
     }
 
     var worstDrive: DriveHealth? {
-        drives.max { $0.severity < $1.severity }
+        func rank(_ severity: HealthSeverity) -> Int {
+            switch severity {
+            case .critical: return 3
+            case .warning: return 2
+            case .good: return 1
+            case .info: return 0
+            }
+        }
+        return drives.max { rank($0.severity) < rank($1.severity) }
     }
 
     var rootVolume: VolumeHealth? {

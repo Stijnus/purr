@@ -4,6 +4,9 @@ import AppKit
 struct UpdaterView: View {
     private var upToDateSummary: String {
         let count = model.records.filter { $0.source == .sparkle && $0.status == .upToDate }.count
+        if count == 0 {
+            return L("None of your installed apps publish a readable update feed with a newer version. Other apps update themselves, through the App Store or through Software Update.")
+        }
         return count == 1
             ? L("1 app publishes an update feed Purr can read, and it reports its installed version is current. Other apps update themselves, through the App Store or through Software Update.")
             : L("%d apps publish an update feed Purr can read, and each reports its installed version is current. Other apps update themselves, through the App Store or through Software Update.", count)
@@ -34,6 +37,14 @@ struct UpdaterView: View {
 
     private var visibleOther: [AppUpdateRecord] {
         filter(model.otherRecords + model.upToDateRecords)
+    }
+
+    private var visibleSkipped: [SkippedItem] {
+        guard !query.isEmpty else { return model.skipped }
+        return model.skipped.filter {
+            $0.path.localizedCaseInsensitiveContains(query)
+                || $0.reason.localizedCaseInsensitiveContains(query)
+        }
     }
 
     private func filter(_ records: [AppUpdateRecord]) -> [AppUpdateRecord] {
@@ -81,7 +92,7 @@ struct UpdaterView: View {
                     .padding(.bottom, 10)
             }
 
-            if model.records.isEmpty && !model.isScanning {
+            if model.lastScan == nil && model.records.isEmpty && !model.isScanning {
                 EmptyStateView(
                     icon: "arrow.triangle.2.circlepath",
                     title: L("Check installed apps for updates"),
@@ -89,7 +100,6 @@ struct UpdaterView: View {
                     actionTitle: L("Check for App Updates"),
                     action: { model.startScan() }
                 )
-                Spacer(minLength: 0)
             } else {
                 stats
                     .padding(.horizontal, Layout.horizontalPadding)
@@ -128,7 +138,7 @@ struct UpdaterView: View {
                     bytes: model.selectedBytes,
                     primaryTitle: L("Review…"),
                     primaryIcon: "checklist",
-                    isEnabled: !model.selectedRecords.isEmpty && !model.isOpening,
+                    isEnabled: !model.selectedRecords.isEmpty && !model.isOpening && !model.isScanning,
                     onPrimary: { model.beginReview() },
                     onClear: { model.deselectAll() }
                 )
@@ -150,13 +160,6 @@ struct UpdaterView: View {
                 ToastView(text: toast).padding(.bottom, 70)
             }
         }
-        .task {
-            // The person starts the first check. This keeps network access
-            // explicit; automatic checks are opt-in in Settings.
-            if model.records.isEmpty && !model.isScanning && model.lastScan != nil {
-                model.startScan()
-            }
-        }
     }
 
     private var stats: some View {
@@ -175,7 +178,7 @@ struct UpdaterView: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if !query.isEmpty && visibleAvailable.isEmpty && visibleAppStore.isEmpty && visibleApple.isEmpty && visibleOther.isEmpty {
+                if !query.isEmpty && visibleAvailable.isEmpty && visibleAppStore.isEmpty && visibleApple.isEmpty && visibleOther.isEmpty && visibleSkipped.isEmpty {
                     EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different app name, bundle identifier or version."))
                         .frame(height: 260)
                 }
@@ -219,7 +222,7 @@ struct UpdaterView: View {
                         }
                     }
                     .card(padding: 10, radius: 14)
-                } else if query.isEmpty && model.lastScan != nil && !model.isScanning {
+                } else if query.isEmpty && model.lastScan != nil && !model.isScanning && !model.records.isEmpty {
                     HStack(spacing: 10) {
                         IconTile(symbol: "checkmark.seal.fill", tint: Palette.green, size: 30)
                         VStack(alignment: .leading, spacing: 2) {
@@ -286,10 +289,10 @@ struct UpdaterView: View {
                     }
                 }
 
-                if !model.skipped.isEmpty {
+                if !visibleSkipped.isEmpty {
                     DisclosureGroup {
                         VStack(spacing: 0) {
-                            ForEach(Array(model.skipped.enumerated()), id: \.element.id) { index, item in
+                            ForEach(Array(visibleSkipped.enumerated()), id: \.element.id) { index, item in
                                 HStack(spacing: 8) {
                                     IconTile(symbol: "arrow.turn.down.right", tint: Palette.amber, size: 22)
                                     VStack(alignment: .leading, spacing: 1) {
@@ -299,7 +302,7 @@ struct UpdaterView: View {
                                     Spacer()
                                 }
                                 .padding(.vertical, 4)
-                                if index < model.skipped.count - 1 {
+                                if index < visibleSkipped.count - 1 {
                                     Divider().opacity(0.32)
                                 }
                             }
@@ -307,7 +310,7 @@ struct UpdaterView: View {
                         .card(padding: 10, radius: 14)
                         .padding(.top, 8)
                     } label: {
-                        sectionHeader(L("Skipped apps"), count: model.skipped.count, icon: "arrow.turn.down.right", tint: Palette.amber)
+                        sectionHeader(L("Skipped apps"), count: visibleSkipped.count, icon: "arrow.turn.down.right", tint: Palette.amber)
                     }
                 }
 
@@ -553,7 +556,7 @@ struct UpdaterReviewSheet: View {
         .background(Palette.background(scheme))
         .frame(width: 780, height: 620)
         .sheet(item: $detail) { record in
-            AppUpdateDetailSheet(record: record, model: model) { detail = nil }
+            AppUpdateDetailSheet(record: record, model: model, onBeforeOpen: { onClose() }) { detail = nil }
         }
     }
 
@@ -617,6 +620,7 @@ struct UpdaterReviewSheet: View {
 struct AppUpdateDetailSheet: View {
     var record: AppUpdateRecord
     @ObservedObject var model: UpdaterModel
+    var onBeforeOpen: (() -> Void)? = nil
     var onClose: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -673,6 +677,7 @@ struct AppUpdateDetailSheet: View {
                 if record.status.isActionable {
                     Button(record.actionTitle) {
                         onClose()
+                        onBeforeOpen?()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                             model.openSingle(record)
                         }

@@ -23,6 +23,15 @@ enum OptimizeRoute: String, Sendable, Equatable {
     case loginItems
     case maintenance
 
+    var isExternal: Bool {
+        switch self {
+        case .healthCPU, .healthMemory, .healthDisk, .diskCleanup, .loginItems, .maintenance:
+            return false
+        case .batterySettings, .loginItemsSettings, .softwareUpdate, .accessibilityDisplay, .activityMonitor:
+            return true
+        }
+    }
+
     var title: String {
         switch self {
         case .batterySettings: return L("Open Battery Settings")
@@ -483,7 +492,7 @@ final class OptimizeModel: ObservableObject {
                 module: .optimize,
                 actionKey: "Automatic startup cleanup",
                 outcome: movedOutcome,
-                detail: L("%d items", moved.count),
+                detail: Fmt.items(moved.count),
                 movedToTrash: true
             )
             toast(moved.count == 1
@@ -706,6 +715,13 @@ final class OptimizeModel: ObservableObject {
         selectedTaskIDs = []
     }
 
+    func deselectVisible(query: String) {
+        deselectVisibleApps(query: query)
+        deselectVisibleAgents(query: query)
+        deselectVisibleCleanup(query: query)
+        deselectVisibleTasks(query: query)
+    }
+
     func deselectAll() {
         selectedAppPIDs = []
         selectedAgentIDs = []
@@ -747,9 +763,10 @@ final class OptimizeModel: ObservableObject {
         guard var current = snapshot else { return }
         let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
         let removedIDs = Set(current.cleanupItems.filter { candidate in
-            candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
+            candidate.id == item.id || FileSafety.isInsideCaseInsensitive(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
         }.map(\.id))
         current.cleanupItems.removeAll { removedIDs.contains($0.id) }
+        recomputeDiagnostics(&current)
         snapshot = current
         selectedCleanupIDs.subtract(removedIDs)
     }
@@ -834,7 +851,7 @@ final class OptimizeModel: ObservableObject {
                         name: agent.name,
                         category: .loginItem,
                         success: result.0,
-                        skipped: !result.0,
+                        skipped: false,
                         message: result.1,
                         bytes: 0
                     )
@@ -916,6 +933,8 @@ final class OptimizeModel: ObservableObject {
                 current.heavyApps.removeAll { execution.quitPIDs.contains($0.pid) }
                 current.startupAgents.removeAll { execution.disabledAgentIDs.contains($0.id) }
                 current.cleanupItems.removeAll { execution.trashedPaths.contains($0.path) }
+                current.trashBytes += execution.bytesTrashed
+                current.trashCount += execution.itemsTrashed
                 current.healthReading = health.snapshot
                 recomputeDiagnostics(&current)
                 snapshot = current
@@ -938,7 +957,9 @@ final class OptimizeModel: ObservableObject {
                 parts.append(execution.agentsDisabled == 1 ? L("1 startup agent disabled") : L("%d startup agents disabled", execution.agentsDisabled))
             }
             if execution.itemsTrashed > 0 {
-                parts.append(L("%d items moved to Trash (%@)", execution.itemsTrashed, Fmt.bytes(execution.bytesTrashed)))
+                parts.append(execution.itemsTrashed == 1
+                    ? L("1 item moved to Trash (%@)", Fmt.bytes(execution.bytesTrashed))
+                    : L("%d items moved to Trash (%@)", execution.itemsTrashed, Fmt.bytes(execution.bytesTrashed)))
             }
             if execution.tasksRun > 0 {
                 parts.append(execution.tasksRun == 1 ? L("1 user cache refreshed") : L("%d user caches refreshed", execution.tasksRun))
@@ -972,7 +993,7 @@ final class OptimizeModel: ObservableObject {
                     results: execution.trashResults,
                     bytes: execution.bytesTrashed
                 )
-                history.record(module: .optimize, actionKey: "Optimize cleanup", outcome: trashOp, detail: L("%d items", execution.itemsTrashed), movedToTrash: true)
+                history.record(module: .optimize, actionKey: "Optimize cleanup", outcome: trashOp, detail: Fmt.items(execution.itemsTrashed), movedToTrash: true)
             }
             if !execution.nonTrashResults.isEmpty {
                 let nonTrashOp = OperationOutcome(

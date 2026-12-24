@@ -143,7 +143,7 @@ struct SecurityView: View {
                     Spacer(minLength: 6)
                     Text(check.value)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(check.status == .attention ? Palette.amber : .secondary)
+                        .foregroundStyle(check.status == .attention ? Palette.amberText(scheme) : .secondary)
                         .lineLimit(2)
                         .multilineTextAlignment(.trailing)
                 }
@@ -209,10 +209,11 @@ struct SecurityView: View {
     }
 
     private func listenersTable(_ listeners: [NetworkSocket]) -> some View {
-        VStack(spacing: 0) {
-            tableHeader([(L("Process"), nil), (L("Port"), 70), (L("Bound to"), 170), (L("Reachable from"), 130)])
+        let trimmedQuery = app.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(spacing: 0) {
+            tableHeader([(L("Process"), nil), (L("Port"), 70), (L("Bound to"), 150), (L("Reachable from"), 155)])
             if listeners.isEmpty {
-                emptyRow(app.searchText.isEmpty ? L("No app is listening for connections.") : L("No results match the search."))
+                emptyRow(trimmedQuery.isEmpty ? L("No app is listening for connections.") : L("No results match the search."))
             }
             let shownListeners = Array(listeners.prefix(300))
             ForEach(Array(shownListeners.enumerated()), id: \.element.id) { index, socket in
@@ -229,12 +230,12 @@ struct SecurityView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(socket.localPort).font(.system(size: 11, design: .monospaced)).frame(width: 70, alignment: .leading)
-                    Text(socket.boundTo).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle).frame(width: 170, alignment: .leading)
+                    Text(socket.boundTo).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle).frame(width: 150, alignment: .leading)
                     HStack {
                         Pill(text: socket.exposure.title, tint: exposureTint(socket.exposure))
                         Spacer(minLength: 0)
                     }
-                    .frame(width: 130)
+                    .frame(width: 155)
                 }
                 .padding(.vertical, 6)
                 .contextMenu { copyMenu(socket) }
@@ -249,10 +250,11 @@ struct SecurityView: View {
     }
 
     private func connectionsTable(_ connections: [NetworkSocket]) -> some View {
-        VStack(spacing: 0) {
+        let trimmedQuery = app.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(spacing: 0) {
             tableHeader([(L("Process"), nil), (L("Remote address"), 260), (L("Port"), 70)])
             if connections.isEmpty {
-                emptyRow(app.searchText.isEmpty ? L("No active connections.") : L("No results match the search."))
+                emptyRow(trimmedQuery.isEmpty ? L("No active connections.") : L("No results match the search."))
             }
             let shownConnections = Array(connections.prefix(300))
             ForEach(Array(shownConnections.enumerated()), id: \.element.id) { index, socket in
@@ -296,7 +298,12 @@ struct SecurityView: View {
     // MARK: Firewall apps
 
     private func firewallAppsCard(_ snapshot: SecuritySnapshot) -> some View {
-        let apps = snapshot.firewallApps.filter { app.searchText.isEmpty || $0.path.lowercased().contains(app.searchText.lowercased()) }
+        let trimmedQuery = app.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apps = snapshot.firewallApps.filter {
+            trimmedQuery.isEmpty
+                || $0.name.localizedCaseInsensitiveContains(trimmedQuery)
+                || $0.path.localizedCaseInsensitiveContains(trimmedQuery)
+        }
         return VStack(alignment: .leading, spacing: 10) {
             Button {
                 withAnimation(.easeOut(duration: 0.18)) { showFirewallApps.toggle() }
@@ -311,7 +318,9 @@ struct SecurityView: View {
             .buttonStyle(.plain)
             if showFirewallApps {
                 VStack(spacing: 0) {
-                    if apps.isEmpty { emptyRow(L("The firewall has no app rules.")) }
+                    if apps.isEmpty {
+                        emptyRow(trimmedQuery.isEmpty ? L("The firewall has no app rules.") : L("No results match the search."))
+                    }
                     ForEach(Array(apps.enumerated()), id: \.element.id) { index, rule in
                         HStack {
                             VStack(alignment: .leading, spacing: 1.5) {

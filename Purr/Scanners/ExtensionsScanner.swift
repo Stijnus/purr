@@ -144,7 +144,7 @@ enum ExtensionsScanner {
                 enabled = nil
             }
             records.append(ExtensionRecord(
-                id: "system|\(bundleID)",
+                id: "system|\(bundleID)|\(version)|\(state)",
                 name: name,
                 provider: team.isEmpty ? "Apple" : team,
                 host: L("macOS"),
@@ -174,50 +174,9 @@ enum ExtensionsScanner {
             let run = Shell.run(FsTool.pluginkitPath, ["-m", "-v", "-p", point], timeout: 15)
             guard run.succeeded else { continue }
             anySucceeded = true
-            for line in run.stdout.components(separatedBy: .newlines) {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.isEmpty else { continue }
-                let enabled: Bool?
-                let body: String
-                if trimmed.hasPrefix("+") {
-                    enabled = true
-                    body = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
-                } else if trimmed.hasPrefix("-") {
-                    enabled = false
-                    body = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
-                } else {
-                    enabled = nil
-                    body = trimmed
-                }
-                let parts = body.components(separatedBy: "\t")
-                let first = parts.first ?? body
-                let tokens = first.split(separator: " ").map(String.init)
-                guard let identifier = tokens.first, identifier.contains(".") else { continue }
-                guard seenIDs.insert(identifier).inserted else { continue }
-                var path: String?
-                if let range = body.range(of: #"/[^\t]+\.appex"#, options: .regularExpression) ?? body.range(of: #"/[^\t]+\.app"#, options: .regularExpression) {
-                    path = String(body[range])
-                }
-                let version = first.range(of: #"\(([^)]+)\)"#, options: .regularExpression).map { String(first[$0]).trimmingCharacters(in: CharacterSet(charactersIn: "()")) } ?? ""
-                let name = identifier.split(separator: ".").last.map(String.init) ?? identifier
-                let provider: String = {
-                    if let path, let appComponent = path.components(separatedBy: "/").last(where: { $0.hasSuffix(".app") }) {
-                        return String(appComponent.dropLast(4))
-                    }
-                    return "Safari"
-                }()
-                records.append(ExtensionRecord(
-                    id: "safari|\(identifier)",
-                    name: name,
-                    provider: provider,
-                    host: "Safari",
-                    version: version,
-                    enabled: enabled,
-                    kind: .safari,
-                    path: path,
-                    managementURL: "safari",
-                    note: L("System-managed")
-                ))
+            for record in parsePluginkitOutput(run.stdout) {
+                guard seenIDs.insert(record.id).inserted else { continue }
+                records.append(record)
             }
         }
         if !anySucceeded {
@@ -226,6 +185,71 @@ enum ExtensionsScanner {
         }
         if records.isEmpty {
             return scanSafariAppExtensions(notes: &notes)
+        }
+        return records
+    }
+
+    static func parsePluginkitOutput(_ output: String) -> [ExtensionRecord] {
+        var records: [ExtensionRecord] = []
+        var seenIDs = Set<String>()
+        for line in output.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let enabled: Bool?
+            let body: String
+            if trimmed.hasPrefix("+") {
+                enabled = true
+                body = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+            } else if trimmed.hasPrefix("-") {
+                enabled = false
+                body = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+            } else {
+                enabled = nil
+                body = trimmed
+            }
+            let parts = body.components(separatedBy: "\t")
+            let first = (parts.first ?? body).trimmingCharacters(in: .whitespaces)
+            let identifier: String
+            if let paren = first.firstIndex(of: "(") {
+                identifier = String(first[..<paren]).trimmingCharacters(in: .whitespaces)
+            } else {
+                identifier = first.split(separator: " ").first.map(String.init) ?? ""
+            }
+            guard !identifier.isEmpty, identifier.contains(".") else { continue }
+            guard seenIDs.insert(identifier).inserted else { continue }
+            var path: String?
+            if let range = body.range(of: #"/[^\t]+\.appex"#, options: .regularExpression) ?? body.range(of: #"/[^\t]+\.app"#, options: .regularExpression) {
+                path = String(body[range])
+            }
+            let version = first.range(of: #"\(([^)]+)\)"#, options: .regularExpression).map {
+                String(first[$0]).trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+            } ?? ""
+            let bundleDisplayName: String? = path.flatMap { Bundle(path: $0) }.flatMap { bundle in
+                (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            }
+            let fallbackName = identifier.split(separator: ".").last.map(String.init) ?? identifier
+            let name = (bundleDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                ? bundleDisplayName!.trimmingCharacters(in: .whitespacesAndNewlines)
+                : fallbackName
+            let provider: String = {
+                if let path, let appComponent = path.components(separatedBy: "/").last(where: { $0.hasSuffix(".app") }) {
+                    return String(appComponent.dropLast(4))
+                }
+                return "Safari"
+            }()
+            records.append(ExtensionRecord(
+                id: "safari|\(identifier)",
+                name: name,
+                provider: provider,
+                host: "Safari",
+                version: version,
+                enabled: enabled,
+                kind: .safari,
+                path: path,
+                managementURL: "safari",
+                note: L("System-managed")
+            ))
         }
         return records
     }
@@ -264,11 +288,18 @@ enum ExtensionsScanner {
                 }
             }
         }
-        if records.isEmpty { notes.append(L("No extensions were reported.")) }
         return records
     }
 
     // MARK: Chromium browsers
+
+    private static func readableBrowserDirectory(_ url: URL, skipped: inout [SkippedItem]) -> Bool {
+        guard access(url.path, R_OK | X_OK) != 0 else { return true }
+        if errno == EACCES || errno == EPERM {
+            skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Permission denied"), category: .browserExtension, unreadable: true))
+        }
+        return false
+    }
 
     static func scanChromium(
         bundleID: String,
@@ -280,7 +311,7 @@ enum ExtensionsScanner {
         skipped: inout [SkippedItem],
         cancelled: @escaping @Sendable () -> Bool
     ) -> [ExtensionRecord] {
-        guard FileManager.default.fileExists(atPath: profileRoot.path) else { return [] }
+        guard readableBrowserDirectory(profileRoot, skipped: &skipped) else { return [] }
         var records: [ExtensionRecord] = []
         let profileDirectories = discoverChromiumProfiles(root: profileRoot)
         for profile in profileDirectories {
@@ -331,7 +362,9 @@ enum ExtensionsScanner {
         }
         if withData.isEmpty {
             // Opera and some Chromium variants store the default profile at the root.
-            if FileManager.default.fileExists(atPath: root.appendingPathComponent("Extensions").path) {
+            if FileManager.default.fileExists(atPath: root.appendingPathComponent("Extensions").path)
+                || FileManager.default.fileExists(atPath: root.appendingPathComponent("Preferences").path)
+                || FileManager.default.fileExists(atPath: root.appendingPathComponent("History").path) {
                 return [root]
             }
         }
@@ -339,10 +372,19 @@ enum ExtensionsScanner {
     }
 
     static func readPreferences(profile: URL) -> [String: Any] {
-        let url = profile.appendingPathComponent("Preferences")
-        guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
-        return object
+        func loadSettings(_ filename: String) -> [String: Any] {
+            let url = profile.appendingPathComponent(filename)
+            guard let data = try? Data(contentsOf: url),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let extensions = object["extensions"] as? [String: Any],
+                  let settings = extensions["settings"] as? [String: Any] else { return [:] }
+            return settings
+        }
+        var merged = loadSettings("Preferences")
+        for (key, value) in loadSettings("Secure Preferences") {
+            merged[key] = value
+        }
+        return merged.isEmpty ? [:] : ["extensions": ["settings": merged]]
     }
 
     static func chromiumEnabledState(prefs: [String: Any], extensionID: String) -> Bool? {
@@ -350,6 +392,8 @@ enum ExtensionsScanner {
               let settings = extensions["settings"] as? [String: Any],
               let entry = settings[extensionID] as? [String: Any] else { return nil }
         if let reasons = entry["disable_reasons"] as? [Any], !reasons.isEmpty { return false }
+        if let reasonMask = entry["disable_reasons"] as? Int, reasonMask != 0 { return false }
+        if let reasonMask = entry["disable_reasons"] as? NSNumber, reasonMask.intValue != 0 { return false }
         if let state = entry["state"] as? Int { return state == 1 }
         if let state = entry["state"] as? NSNumber { return state.intValue == 1 }
         return nil
@@ -358,14 +402,29 @@ enum ExtensionsScanner {
     static func resolveLocalizedName(_ raw: String, manifest: [String: Any], extensionDirectory: URL) -> String {
         guard raw.hasPrefix("__MSG_"), raw.hasSuffix("__") else { return raw }
         let key = String(raw.dropFirst(6).dropLast(2))
-        guard let defaultLocale = manifest["default_locale"] as? String else { return key }
-        for locale in [L10n.languageCode, defaultLocale, "en"] {
-            let url = extensionDirectory.appendingPathComponent("_locales/\(locale)/messages.json")
+        let localesRoot = extensionDirectory.appendingPathComponent("_locales", isDirectory: true)
+        let availableLocales = FileSafety.children(of: localesRoot)
+        let preferred = [L10n.languageCode, (manifest["default_locale"] as? String) ?? "", "en", "en_US"].filter { !$0.isEmpty }
+        var orderedDirs: [URL] = []
+        for locale in preferred {
+            if let exact = availableLocales.first(where: { $0.lastPathComponent.caseInsensitiveCompare(locale) == .orderedSame }) {
+                orderedDirs.append(exact)
+            } else if let prefix = availableLocales.first(where: { $0.lastPathComponent.lowercased().hasPrefix(locale.lowercased() + "_") }) {
+                orderedDirs.append(prefix)
+            }
+        }
+        let targetLower = key.lowercased()
+        for dir in orderedDirs {
+            let url = dir.appendingPathComponent("messages.json")
             if let data = try? Data(contentsOf: url),
-               let messages = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let entry = messages[key] as? [String: Any],
-               let message = entry["message"] as? String {
-                return message
+               let messages = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if let entry = messages[key] as? [String: Any], let message = entry["message"] as? String, !message.isEmpty {
+                    return message
+                }
+                if let match = messages.first(where: { $0.key.lowercased() == targetLower })?.value as? [String: Any],
+                   let message = match["message"] as? String, !message.isEmpty {
+                    return message
+                }
             }
         }
         return key
@@ -375,7 +434,7 @@ enum ExtensionsScanner {
 
     static func scanFirefox(profiles: inout [String], skipped: inout [SkippedItem], cancelled: @escaping @Sendable () -> Bool) -> [ExtensionRecord] {
         let root = AppPaths.applicationSupport.appendingPathComponent("Firefox/Profiles", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: root.path) else { return [] }
+        guard readableBrowserDirectory(root, skipped: &skipped) else { return [] }
         var records: [ExtensionRecord] = []
         for profile in FileSafety.children(of: root) where FileSafety.isDirectory(profile) {
             if cancelled() { break }
@@ -389,18 +448,21 @@ enum ExtensionsScanner {
             for addon in addons {
                 let type = (addon["type"] as? String) ?? ""
                 guard type == "extension" else { continue }
+                if addon["hidden"] as? Bool == true { continue }
+                let location = (addon["location"] as? String) ?? ""
+                if location == "app-builtin" || location == "app-system-defaults" { continue }
                 let id = (addon["id"] as? String) ?? ""
                 guard !id.isEmpty else { continue }
                 let defaultLocale = addon["defaultLocale"] as? [String: Any]
                 let name = (defaultLocale?["name"] as? String) ?? (addon["name"] as? String) ?? id
+                let creator = (defaultLocale?["creator"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let version = (addon["version"] as? String) ?? ""
                 let active = addon["active"] as? Bool
-                let location = (addon["location"] as? String) ?? ""
                 let filePath = (addon["path"] as? String) ?? (addon["descriptor"] as? String)
                 records.append(ExtensionRecord(
                     id: "firefox|\(profile.lastPathComponent)|\(id)",
                     name: name,
-                    provider: "Mozilla",
+                    provider: (creator?.isEmpty == false) ? creator! : "Mozilla",
                     host: "Firefox",
                     version: version,
                     enabled: active,

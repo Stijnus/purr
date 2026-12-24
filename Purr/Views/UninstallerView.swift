@@ -21,7 +21,7 @@ struct UninstallerView: View {
                 Button {
                     model.startScan()
                 } label: {
-                    Label(model.apps.isEmpty ? L("Scan") : L("Scan Again"), systemImage: "magnifyingglass")
+                    Label(model.lastScan == nil ? L("Scan") : L("Scan Again"), systemImage: "magnifyingglass")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)
@@ -50,7 +50,7 @@ struct UninstallerView: View {
                     .padding(.bottom, 10)
             }
 
-            if model.apps.isEmpty && !model.isScanning {
+            if model.lastScan == nil && model.apps.isEmpty && !model.isScanning {
                 EmptyStateView(
                     icon: "trash.square",
                     title: L("List installed apps"),
@@ -107,7 +107,7 @@ struct UninstallerView: View {
                     bytes: model.selectedBytes,
                     primaryTitle: L("Review…"),
                     primaryIcon: "checklist",
-                    isEnabled: !model.selectedApps.isEmpty && !model.isWorking
+                    isEnabled: !model.selectedApps.isEmpty && !model.isWorking && !model.isScanning
                 ) {
                     model.beginReview()
                 } onClear: {
@@ -143,27 +143,28 @@ struct UninstallerView: View {
             if let toast = model.toast { ToastView(text: toast).padding(.bottom, 70) }
         }
         .task {
-            if model.apps.isEmpty && !model.isScanning { model.startScan() }
+            if model.lastScan == nil && model.apps.isEmpty && !model.isScanning { model.startScan() }
         }
     }
 
     private var stats: some View {
         let selectableIDs = Set(model.selectableApps(in: visibleApps).map(\.id))
         let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedAppIDs)
+        let scannedRoots = UninstallerScanner.roots(extraFolders: model.appFolders)
         return SummaryCard(
             label: L("Apps"),
             value: "\(model.apps.count)",
             caption: "\(model.availableApps.count) " + L("can be removed"),
             facts: [
                 SummaryFact(icon: "person.crop.circle.badge.exclamationmark", label: L("Running apps"), value: "\(model.runningApps.count)", tint: Palette.amber, help: L("Quit before removing")),
-                SummaryFact(icon: "folder", label: L("Scanned folders"), value: "\(2 + model.appFolders.count)", tint: Palette.violet, help: (["/Applications", "~/Applications"] + model.appFolders).joined(separator: ", "))
+                SummaryFact(icon: "folder", label: L("Scanned folders"), value: "\(scannedRoots.count)", tint: Palette.violet, help: scannedRoots.map { PathDisplay.short($0.path) }.joined(separator: ", "))
             ]
         ) {
             SelectionSummary(
                 count: model.selectedApps.count,
                 bytes: model.selectedBytes,
                 allSelected: allSelected,
-                isEnabled: !selectableIDs.isEmpty
+                isEnabled: !selectableIDs.isEmpty && !model.isScanning
             ) {
                 if allSelected {
                     model.deselectVisibleApps(visibleApps)
@@ -205,7 +206,18 @@ struct UninstallerView: View {
         .scrollContentBackground(.hidden)
         .overlay {
             if visibleApps.isEmpty && !model.isScanning {
-                EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different search."))
+                let isSearching = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if isSearching {
+                    EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different search."))
+                } else {
+                    EmptyStateView(
+                        icon: "app.dashed",
+                        title: L("No apps were found"),
+                        message: L("Add an app folder from the menu, then scan again."),
+                        actionTitle: L("Scan Again"),
+                        action: { model.startScan() }
+                    )
+                }
             }
         }
     }
@@ -255,7 +267,7 @@ struct AppRow: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 4) {
-                if record.isRunning {
+                if record.isRunning && selectable {
                     Button(L("Quit"), action: onQuit).buttonStyle(.bordered).controlSize(.small)
                 }
                 if record.vendorUninstaller != nil {
@@ -338,7 +350,7 @@ struct UninstallerReviewSheet: View {
                 .disabled(model.reviewAppIDs.isEmpty && model.reviewAssociationIDs.isEmpty)
                 .help(L("Deselect all apps and associated files (⌘⇧A)"))
                 Spacer()
-                Text("\(model.reviewAppIDs.count) " + L("Apps") + " · " + Fmt.associatedFiles(model.reviewAssociationIDs.count))
+                Text((model.reviewAppIDs.count == 1 ? L("1 app") : L("%d apps", model.reviewAppIDs.count)) + " · " + Fmt.associatedFiles(model.reviewAssociationIDs.count))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 Button(L("Remove…")) {
                     onClose()
@@ -490,10 +502,14 @@ struct LeftoversSheet: View {
             .padding(20)
             Divider()
             if model.isScanningLeftovers {
-                ScanProgressBar(progress: model.leftoverProgress, phase: model.leftoverPhase) {
-                    model.cancelLeftoverScan()
+                VStack(spacing: 0) {
+                    ScanProgressBar(progress: model.leftoverProgress, phase: model.leftoverPhase) {
+                        model.cancelLeftoverScan()
+                    }
+                    .padding(20)
+                    Spacer(minLength: 0)
                 }
-                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else if let report = model.leftoverReport {
                 if report.items.isEmpty {
                     EmptyStateView(

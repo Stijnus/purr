@@ -106,7 +106,7 @@ actor HealthSampler {
         let rawPressure = Int(Self.sysctlInt32("kern.memorystatus_vm_pressure_level") ?? 0)
         reading.pressureRaw = rawPressure
         reading.pressure = Self.memoryPressureLevel(raw: rawPressure)
-        if reading.pressure == .unknown {
+        if reading.pressure == .unknown, result == KERN_SUCCESS {
             if reading.pressureFraction >= 0.9 { reading.pressure = .critical }
             else if reading.pressureFraction >= 0.75 { reading.pressure = .warning }
             else if reading.totalBytes > 0 { reading.pressure = .normal }
@@ -331,7 +331,7 @@ actor HealthSampler {
 
     private func readDisks(now: Date) -> (volumes: [VolumeHealth], drives: [DriveHealth], notes: [String]) {
         if now.timeIntervalSince(lastDiskRefresh) < diskCacheInterval, !cachedVolumes.isEmpty {
-            return (cachedVolumes, cachedDrives, [])
+            return (cachedVolumes, cachedDrives, diskNotes)
         }
         if now.timeIntervalSince(lastDiskRefresh) < diskCacheInterval, cachedVolumes.isEmpty {
             return ([], [], diskNotes)
@@ -421,7 +421,7 @@ actor HealthSampler {
     }
 
     private nonisolated static func wholeDisk(for device: String, cache: inout [String: [String: Any]], notes: inout [String]) -> String? {
-        guard !device.isEmpty else { return nil }
+        guard device.hasPrefix("/dev/disk") else { return nil }
         let info = diskInfo(device, cache: &cache, notes: &notes)
         if let stores = info?["APFSPhysicalStores"] as? [[String: Any]],
            let first = stores.first?["APFSPhysicalStore"] as? String {
@@ -433,11 +433,11 @@ actor HealthSampler {
         return baseDisk(device)
     }
 
-    private nonisolated static func baseDisk(_ identifier: String) -> String {
+    private nonisolated static func baseDisk(_ identifier: String) -> String? {
         if let range = identifier.range(of: #"disk\d+"#, options: .regularExpression) {
             return String(identifier[range])
         }
-        return identifier
+        return nil
     }
 
     private nonisolated static func diskInfo(_ device: String, cache: inout [String: [String: Any]], notes: inout [String]) -> [String: Any]? {
@@ -775,10 +775,10 @@ actor HealthSampler {
             }
         }
 
-        let ioreg = Shell.run("/usr/sbin/ioreg", ["-rn", "AppleSmartBattery"], timeout: 4)
+        let ioreg = Shell.run("/usr/sbin/ioreg", ["-rln", "AppleSmartBattery"], timeout: 4)
         if ioreg.succeeded {
             let text = ioreg.stdout
-            reading.isPresent = reading.isPresent || text.contains("\"AppleSmartBattery\"")
+            reading.isPresent = reading.isPresent || text.contains("<class AppleSmartBattery") || text.contains("\"AppleSmartBattery\"")
             reading.cycleCount = Self.intFromIOReg(text, key: "CycleCount")
             reading.voltageMillivolts = Self.intFromIOReg(text, key: "Voltage")
             if let temperature = Self.intFromIOReg(text, key: "Temperature") ?? Self.intFromIOReg(text, key: "VirtualTemperature"),
@@ -811,16 +811,16 @@ actor HealthSampler {
         }
 
         if now.timeIntervalSince(lastBatteryRefresh) >= batteryCacheInterval {
-            var slow = BatteryReading()
             let profiler = Shell.run("/usr/sbin/system_profiler", ["SPPowerDataType"], timeout: 8)
             if profiler.succeeded {
+                var slow = BatteryReading()
                 let text = profiler.stdout
                 slow.condition = Self.stringAfter(text, label: "Condition:")
                 slow.cycleCount = Self.intAfter(text, label: "Cycle Count:")
                 slow.healthPercent = Self.intAfter(text, label: "Maximum Capacity:")
+                cachedBattery = slow
+                lastBatteryRefresh = now
             }
-            cachedBattery = slow
-            lastBatteryRefresh = now
         }
         if let condition = cachedBattery.condition { reading.condition = condition }
         if let cycles = cachedBattery.cycleCount { reading.cycleCount = cycles }

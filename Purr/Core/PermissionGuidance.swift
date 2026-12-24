@@ -11,6 +11,6 @@ enum PermissionGuidance {
     static func partialScanMessage(for entry: SkippedItem) -> String {
         let context = entry.path + " · " + entry.reason
         guard entry.unreadable == true, entry.reason == L("Permission denied") else { return context }
-        return context + " " + repairHint
+        return context + ". " + repairHint
     }
 }

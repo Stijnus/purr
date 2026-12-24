@@ -231,7 +231,7 @@ enum FileSafety {
         if scope != .permanentDelete {
             for forbidden in forbiddenPrefixes {
                 if scope == .uninstaller && forbidden == "/Applications" { continue }
-                if isInside(path, root: canonicalPath(forbidden)) { return false }
+                if isInsideCaseInsensitive(path, root: canonicalPath(forbidden)) { return false }
             }
         }
         let home = canonicalPath(AppPaths.home.path)
@@ -239,23 +239,24 @@ enum FileSafety {
             let forbidden = home + "/" + relative
             // Block both targets inside a protected path AND ancestors that
             // would recursively delete a protected path (e.g. ~/Library).
-            if isInside(path, root: forbidden) || isInside(forbidden, root: path) { return false }
+            if isInsideCaseInsensitive(path, root: forbidden) || isInsideCaseInsensitive(forbidden, root: path) { return false }
         }
         // Never touch our own app bundle or its data (or an ancestor containing them).
         let own = canonicalPath(Bundle.main.bundleURL.standardizedFileURL.path)
-        if isInside(path, root: own) || isInside(own, root: path) { return false }
+        if isInsideCaseInsensitive(path, root: own) || isInsideCaseInsensitive(own, root: path) { return false }
         let ownSupport = canonicalPath(AppPaths.appSupport.path)
-        if isInside(path, root: ownSupport) || isInside(ownSupport, root: path) { return false }
-        if path == home { return false }
+        if isInsideCaseInsensitive(path, root: ownSupport) || isInsideCaseInsensitive(ownSupport, root: path) { return false }
+        if path.lowercased() == home.lowercased() { return false }
         if scope == .permanentDelete {
             // Applications may be removed through the Uninstaller, never through the shredder.
-            if isInside(path, root: "/Applications") || isInside(path, root: canonicalPath(AppPaths.applications.path)) { return false }
-            if path == "/Users" || path == "/Volumes" || path == "/Users/Shared" { return false }
-            if path.hasPrefix("/Volumes/") && path.split(separator: "/").count <= 2 { return false }
+            if isInsideCaseInsensitive(path, root: "/Applications") || isInsideCaseInsensitive(path, root: canonicalPath(AppPaths.applications.path)) { return false }
+            let lower = path.lowercased()
+            if lower == "/users" || lower == "/volumes" || lower == "/users/shared" { return false }
+            if lower.hasPrefix("/volumes/") && path.split(separator: "/").count <= 2 { return false }
             // Never permanently delete top-level standard home directories themselves
             // (files and subfolders inside them remain individually deletable).
             let protectedHomeFolders = ["Library", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Applications"]
-            for folder in protectedHomeFolders where path == home + "/" + folder {
+            for folder in protectedHomeFolders where lower == (home + "/" + folder).lowercased() {
                 return false
             }
         }
@@ -281,6 +282,10 @@ enum FileSafety {
     static func canonicalPathPreservingLastComponent(_ path: String) -> String {
         let url = URL(fileURLWithPath: path)
         if path == "/" { return "/" }
+        let info = lstatInfo(url)
+        if info.exists && !info.isSymlink {
+            return canonicalPath(path)
+        }
         let parent = canonicalPath(url.deletingLastPathComponent().path)
         return parent.hasSuffix("/") ? parent + url.lastPathComponent : parent + "/" + url.lastPathComponent
     }
@@ -291,15 +296,23 @@ enum FileSafety {
         return path.hasPrefix(normalizedRoot + "/")
     }
 
+    static func isInsideCaseInsensitive(_ path: String, root: String) -> Bool {
+        isInside(path.lowercased(), root: root.lowercased())
+    }
+
     static func validate(_ item: ScanItem, scope: ActionScope, extraRoots: [URL] = [], ignoreList: [String] = []) -> SafetyError? {
         if item.isProtected { return .protectedPath }
         if item.isInformational { return .protectedPath }
         let url = item.url
         let itemCanonical = canonicalPathPreservingLastComponent(url.standardizedFileURL.path)
+        let itemIsLink = isSymbolicLink(url)
         for ignored in ignoreList {
             let expanded = (ignored as NSString).expandingTildeInPath
             let normalized = canonicalPath(expanded)
-            if isInside(itemCanonical, root: normalized) || isInside(item.path, root: expanded) { return .ignored }
+            let blocksIgnoredChild = !itemIsLink && (isInsideCaseInsensitive(normalized, root: itemCanonical) || isInsideCaseInsensitive(expanded, root: item.path))
+            if isInsideCaseInsensitive(itemCanonical, root: normalized) || isInsideCaseInsensitive(item.path, root: expanded) || blocksIgnoredChild {
+                return .ignored
+            }
         }
         guard isPathAllowed(url, scope: scope, extraRoots: extraRoots) else { return .outsideScope }
         guard existsIncludingSymlink(url) else { return .missing }
@@ -361,9 +374,10 @@ enum FileSafety {
             }
         }
         let after = freeSpace(at: spaceURL)
+        let movedCount = results.filter { $0.success }.count
         let outcome = OperationOutcome(
             title: L("Moved to Trash"),
-            message: L("%d items moved to the Trash.", results.filter { $0.success }.count),
+            message: movedCount == 1 ? L("1 item moved to the Trash.") : L("%d items moved to the Trash.", movedCount),
             results: results,
             bytes: results.filter { $0.success }.reduce(0) { $0 + $1.bytes },
             freeSpaceBefore: before,
@@ -398,9 +412,10 @@ enum FileSafety {
             }
         }
         let after = freeSpace(at: spaceURL)
+        let erasedCount = results.filter { $0.success }.count
         return OperationOutcome(
             title: L("Trash emptied"),
-            message: L("%d items were permanently erased.", results.filter { $0.success }.count),
+            message: erasedCount == 1 ? L("1 item was permanently erased.") : L("%d items were permanently erased.", erasedCount),
             results: results,
             bytes: results.filter { $0.success }.reduce(0) { $0 + $1.bytes },
             freeSpaceBefore: before,
@@ -427,9 +442,10 @@ enum FileSafety {
             }
         }
         let after = freeSpace(at: spaceURL)
+        let removedCount = results.filter { $0.success }.count
         return OperationOutcome(
             title: L("Deleted permanently"),
-            message: L("%d items were removed from this Mac.", results.filter { $0.success }.count),
+            message: removedCount == 1 ? L("1 item was removed from this Mac.") : L("%d items were removed from this Mac.", removedCount),
             results: results,
             bytes: results.filter { $0.success }.reduce(0) { $0 + $1.bytes },
             freeSpaceBefore: before,

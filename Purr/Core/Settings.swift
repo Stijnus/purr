@@ -233,8 +233,10 @@ final class AppSettings: ObservableObject {
 
     init(memoryDefaults: [String: Any]? = nil) {
         defaults = DefaultsBox(seed: memoryDefaults)
-        language = AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system
-        appearance = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system
+        let forcedLanguage = ProcessInfo.processInfo.environment["PURR_LANG"].flatMap(AppLanguage.init(rawValue:))
+        let forcedAppearance = ProcessInfo.processInfo.environment["PURR_APPEARANCE"].flatMap(AppearanceMode.init(rawValue:))
+        language = forcedLanguage ?? (AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system)
+        appearance = forcedAppearance ?? (AppearanceMode(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .system)
         cleanupReminders = defaults.object(forKey: Keys.cleanupReminders) as? Bool ?? false
         trashReminder = defaults.object(forKey: Keys.trashReminder) as? Bool ?? false
         trashThresholdMB = defaults.object(forKey: Keys.trashThresholdMB) as? Int ?? Rules.defaultTrashThresholdMB
@@ -278,12 +280,6 @@ final class AppSettings: ObservableObject {
         if !Rules.Reminder.optionDays.contains(reminderIntervalDays) {
             reminderIntervalDays = Rules.Reminder.defaultDays
         }
-        if let forced = ProcessInfo.processInfo.environment["PURR_LANG"], let forcedLanguage = AppLanguage(rawValue: forced) {
-            language = forcedLanguage
-        }
-        if let forced = ProcessInfo.processInfo.environment["PURR_APPEARANCE"], let forcedAppearance = AppearanceMode(rawValue: forced) {
-            appearance = forcedAppearance
-        }
         L10n.apply(language: language)
     }
 }
@@ -310,10 +306,12 @@ final class IgnoreListStore: ObservableObject {
     func contains(_ url: URL) -> Bool {
         let path = url.standardizedFileURL.path
         let canonical = FileSafety.canonicalPathPreservingLastComponent(path)
+        let isLink = FileSafety.isSymbolicLink(url)
         return paths.contains { ignored in
             let expanded = (ignored as NSString).expandingTildeInPath
             let entry = FileSafety.canonicalPath(expanded)
-            return FileSafety.isInside(canonical, root: entry) || FileSafety.isInside(path, root: expanded)
+            let blocksChild = !isLink && (FileSafety.isInsideCaseInsensitive(entry, root: canonical) || FileSafety.isInsideCaseInsensitive(expanded, root: path))
+            return FileSafety.isInsideCaseInsensitive(canonical, root: entry) || FileSafety.isInsideCaseInsensitive(path, root: expanded) || blocksChild
         }
     }
 
@@ -597,6 +595,10 @@ enum Fmt {
 
     static func associatedFiles(_ count: Int) -> String {
         count == 1 ? L("1 associated file") : L("%d associated files", count)
+    }
+
+    static func items(_ count: Int) -> String {
+        count == 1 ? L("1 item") : L("%d items", count)
     }
 
     static func relativeDate(_ date: Date) -> String {

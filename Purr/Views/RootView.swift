@@ -39,26 +39,19 @@ struct RootView: View {
             if let toast = app.toast {
                 ToastView(text: toast.text)
                     .id(toast.id)
-                    .animation(.spring(response: 0.32, dampingFraction: 0.86), value: app.toast)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: app.toast)
         .onExitCommand {
             app.cancelCurrentScan()
         }
         .onAppear {
-            applyAppearance(app.settings.appearance)
+            app.applyAppearance()
             app.openMainWindowHandler = { openWindow(id: "main") }
         }
-        .onChange(of: app.settings.appearance) { _, mode in applyAppearance(mode) }
+        .onChange(of: app.settings.appearance) { _, _ in app.applyAppearance() }
         .frame(minWidth: 1_020, minHeight: 680)
-    }
-
-    private func applyAppearance(_ mode: AppearanceMode) {
-        switch mode {
-        case .system: NSApp.appearance = nil
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
-        }
     }
 
     private var moduleSupportsSearch: Bool {
@@ -251,7 +244,7 @@ struct SidebarView: View {
         switch module {
         case .overview: return nil
         case .disk:
-            let count = app.disk.items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }.count
+            let count = app.disk.items.filter { ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected }.count
             return count > 0 ? "\(count)" : nil
         case .optimize:
             let count = app.optimize.snapshot?.attentionCount ?? 0
@@ -265,7 +258,7 @@ struct SidebarView: View {
             let count = app.updater.availableRecords.count
             return count > 0 ? "\(count)" : nil
         case .privacy:
-            let count = app.privacy.items.filter { $0.category != .recentItems && !$0.isInformational }.count
+            let count = app.privacy.items.filter { $0.category != .recentItems && !$0.isInformational && !$0.isProtected }.count
             return count > 0 ? "\(count)" : nil
         case .extensions:
             return app.extensions.records.isEmpty ? nil : "\(app.extensions.records.count)"
@@ -506,7 +499,7 @@ struct HelpView: View {
                     helpSection(icon: "trash", title: L("Routine cleanup and app removal use the Trash. Emptying the Trash and Permanent Delete are separate, explicit actions."))
                     helpSection(icon: "lock", title: L("Purr never asks for an administrator password and never bypasses macOS privacy protections."))
                     helpSection(icon: "waveform.path.ecg", title: L("Mac Health reads live values from Apple-supported interfaces. Quit Selected Apps asks apps to quit; it never forces a system-wide purge. The Accessibility check is opt-in and used only for the responsiveness check."))
-                    helpSection(icon: "menubar.rectangle", title: L("The menu bar popover offers Scan, Quit Selected Apps, Eject All and live readings. Background mode keeps Purr available after the window closes; Open at Login uses the supported macOS login-item API."))
+                    helpSection(icon: "menubar.rectangle", title: L("The menu bar popover offers Scan, Speed Up & Optimize, Quit Selected Apps, Eject All and live readings. Background mode keeps Purr available after the window closes; Open at Login uses the supported macOS login-item API."))
                     helpSection(icon: "gearshape.2", title: L("System settings that macOS does not let apps change are opened in System Settings or in the browser. Purr explains the limitation instead of pretending to change them."))
                     helpSection(icon: "arrow.triangle.2.circlepath", title: L("App Updater only reads the update feed each app publishes. It never downloads or runs an installer; App Store and Apple apps open their supported update pages."))
                     HStack(alignment: .top, spacing: 12) {
@@ -514,11 +507,10 @@ struct HelpView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(L("Keyboard")).font(.system(size: 12.5, weight: .semibold))
                             Text(L("⌘1–⌘9 switch modules, and ⌘0 opens Mac Health.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                            Text(L("⌘⇧U opens App Updater.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                            Text(L("⌘⇧O opens Speed Up & Optimize.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                            Text(L("⌘F searches the visible results.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            Text(L("⌘⇧U opens App Updater, ⌘⇧O opens Speed Up & Optimize, and ⌘⇧S opens Security.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            Text(L("⌘F searches the visible results. ⌘/ opens Help & Safety.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("↑ and ↓ move through results. ⌘A selects all visible items in selectable lists; ⌘⇧A clears them.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                            Text(L("⌘R scans again. Escape cancels a scan or closes a sheet.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            Text(L("⌘R scans again. ⌘. or Escape cancels a scan.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                         }
                     }
                     .padding(12)
@@ -536,7 +528,8 @@ struct HelpView: View {
             }
             .padding(16)
         }
-        .frame(width: 640, height: 680)
+        .frame(width: 640)
+        .frame(minHeight: 440, idealHeight: 560, maxHeight: 640)
     }
 
     private func helpSection(icon: String, title: String) -> some View {
@@ -588,5 +581,6 @@ struct DrivePromptView: View {
         }
         .padding(24)
         .frame(width: 480)
+        .onAppear { askAlways = app.settings.externalDrivePrompt }
     }
 }

@@ -45,7 +45,7 @@ struct ExtensionsView: View {
                 Button {
                     model.startScan()
                 } label: {
-                    Label(model.records.isEmpty ? L("Scan") : L("Scan Again"), systemImage: "puzzlepiece.extension")
+                    Label(model.lastScan == nil ? L("Scan") : L("Scan Again"), systemImage: "puzzlepiece.extension")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)
@@ -65,6 +65,12 @@ struct ExtensionsView: View {
             .padding(.top, 20)
             .padding(.bottom, 12)
 
+            if !model.isScanning, let entry = model.firstUnreadable {
+                PartialScanBanner(entry: entry) { model.startScan() }
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 10)
+            }
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
                     .padding(.horizontal, Layout.horizontalPadding)
@@ -72,17 +78,24 @@ struct ExtensionsView: View {
                     .padding(.bottom, 10)
             }
 
-            if model.records.isEmpty && !model.isScanning {
-                EmptyStateView(icon: "puzzlepiece.extension", title: L("No extensions were reported."), message: L("Extension information is limited to what the system exposes."), actionTitle: L("Scan extensions"), action: { model.startScan() })
+            if model.lastScan == nil && model.records.isEmpty && !model.isScanning {
+                EmptyStateView(icon: "puzzlepiece.extension", title: L("Scan extensions"), message: L("Extension information is limited to what the system exposes."), actionTitle: L("Scan extensions"), action: { model.startScan() })
+            } else if model.records.isEmpty && !model.isScanning {
+                EmptyStateView(icon: "puzzlepiece.extension", title: L("No extensions were reported."), message: L("Extension information is limited to what the system exposes."), actionTitle: L("Scan Again"), action: { model.startScan() })
             } else if model.records.isEmpty && model.isScanning {
                 Spacer(minLength: 0)
             } else {
+                let profileCaption: String = {
+                    if model.profiles.isEmpty { return L("No supported browser profile was found.") }
+                    if model.profiles.count == 1 { return model.profiles[0] }
+                    return L("%d browser profiles", model.profiles.count)
+                }()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         SummaryCard(
                             label: L("Extensions"),
                             value: "\(model.records.count)",
-                            caption: model.profiles.first ?? L("No supported browser profile was found."),
+                            caption: profileCaption,
                             facts: [
                                 SummaryFact(icon: "puzzlepiece", label: L("System extensions"), value: "\(model.records.filter { $0.kind == .system }.count)", tint: Palette.violet, help: L("System-managed")),
                                 SummaryFact(icon: "safari", label: L("Safari extensions"), value: "\(model.records.filter { $0.kind == .safari }.count)", tint: Palette.blue, help: L("Managed in Safari")),
@@ -90,6 +103,10 @@ struct ExtensionsView: View {
                                 SummaryFact(icon: "person.crop.rectangle.stack", label: L("Profiles"), value: "\(model.profiles.count)", tint: Palette.amber)
                             ]
                         )
+                        if grouped.isEmpty && !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different search."))
+                                .frame(height: 220)
+                        }
                         ForEach(grouped, id: \.section) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(alignment: .bottom) {
@@ -139,7 +156,7 @@ struct ExtensionsView: View {
             if !model.isScanning { model.startScan() }
         }
         .task {
-            if model.records.isEmpty && !model.isScanning { model.startScan() }
+            if model.lastScan == nil && model.records.isEmpty && !model.isScanning { model.startScan() }
         }
     }
 

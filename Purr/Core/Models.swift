@@ -389,10 +389,11 @@ struct HistoryEvent: Identifiable, Codable, Hashable, Sendable {
     // Restrict the reverse lookup to labels actually used by cleanup history.
     private static let legacyLabels: [String: String] = {
         let keys = [
-            "Move to Trash", "Repair selected…", "Empty Trash", "Permanent Delete",
+            "Move to Trash", "Repair", "Repair selected…", "Empty Trash", "Permanent Delete",
             "Remove apps", "Leftovers from removed apps", "Open app updates",
             "Clear browser data", "Enable", "Disable", "Force Quit", "Quit Process",
             "Quit Selected Apps", "Eject All", "Optimize Mac", "Optimize cleanup",
+            "Automatic startup cleanup",
             "Cancelled", "Failed",
             "Some items could not be removed", "Completed"
         ]

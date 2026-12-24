@@ -85,7 +85,8 @@ enum SecurityReader {
         checks.append(contentsOf: updateChecks(
             softwareUpdate: updateRead.dictionary,
             commerce: commerceRead.dictionary,
-            softwareUpdateUnreadable: updateRead.unreadable
+            softwareUpdateUnreadable: updateRead.unreadable,
+            commerceUnreadable: commerceRead.unreadable
         ))
 
         guard checkpoint(0.70, L("Checking sharing services and network activity…")) else { return nil }
@@ -352,7 +353,12 @@ enum SecurityReader {
 
     static func exposure(of address: String) -> SocketExposure {
         let lower = address.lowercased()
-        if lower == "127.0.0.1" || lower.hasPrefix("127.") || lower == "::1" || lower.hasPrefix("::1%") || lower.contains("%lo0") {
+        if lower == "127.0.0.1"
+            || lower.hasPrefix("127.")
+            || lower == "::1"
+            || lower.hasPrefix("::1%")
+            || lower.hasPrefix("::ffff:127.")
+            || lower.contains("%lo0") {
             return .thisMac
         }
         if lower.hasPrefix("fe80:") { return .localLink }
@@ -422,6 +428,16 @@ enum SecurityReader {
         guard let on else {
             return SecurityCheck(id: "stealth", title: L("Stealth mode"), value: L("Unknown"), detail: L("macOS did not report stealth mode."), status: .unknown, route: .firewall)
         }
+        if on && !firewallOn {
+            return SecurityCheck(
+                id: "stealth",
+                title: L("Stealth mode"),
+                value: L("Off"),
+                detail: L("Stealth mode is enabled in firewall settings, but it only works while the firewall is on."),
+                status: .info,
+                route: .firewall
+            )
+        }
         return SecurityCheck(
             id: "stealth",
             title: L("Stealth mode"),
@@ -433,11 +449,32 @@ enum SecurityReader {
     }
 
     static func signedCheck(_ value: (builtIn: Bool?, downloaded: Bool?)) -> SecurityCheck {
+        guard value.builtIn != nil || value.downloaded != nil else {
+            return SecurityCheck(
+                id: "signed",
+                title: L("Allow signed software"),
+                value: L("Unknown"),
+                detail: L("macOS did not report signed software settings."),
+                status: .unknown,
+                route: .firewall
+            )
+        }
+        let builtIn = value.builtIn ?? false
         let downloaded = value.downloaded ?? false
+        let label: String
+        if builtIn && downloaded {
+            label = L("Built-in and downloaded")
+        } else if downloaded {
+            label = L("Downloaded only")
+        } else if builtIn {
+            label = L("Built-in only")
+        } else {
+            label = L("Off")
+        }
         return SecurityCheck(
             id: "signed",
             title: L("Allow signed software"),
-            value: downloaded ? L("Built-in and downloaded") : ((value.builtIn ?? false) ? L("Built-in only") : L("Off")),
+            value: label,
             detail: downloaded ? L("Signed apps you download may accept incoming connections without asking. This is the macOS default.") : L("Downloaded apps must be allowed one by one."),
             status: .info,
             route: .firewall
@@ -504,11 +541,37 @@ enum SecurityReader {
         return SecurityCheck(id: "xprotect", title: L("XProtect malware protection"), value: parts.joined(separator: " · "), detail: detail, status: status, route: .softwareUpdate)
     }
 
-    static func updateChecks(softwareUpdate: [String: Any]?, commerce: [String: Any]?, softwareUpdateUnreadable: Bool = false) -> [SecurityCheck] {
+    static func updateChecks(
+        softwareUpdate: [String: Any]?,
+        commerce: [String: Any]?,
+        softwareUpdateUnreadable: Bool = false,
+        commerceUnreadable: Bool = false
+    ) -> [SecurityCheck] {
         func flag(_ dictionary: [String: Any]?, _ key: String, default value: Bool) -> Bool {
             if let bool = dictionary?[key] as? Bool { return bool }
             if let number = dictionary?[key] as? NSNumber { return number.boolValue }
             return value
+        }
+        let storeCheck: SecurityCheck
+        if commerceUnreadable {
+            storeCheck = SecurityCheck(
+                id: "appstore-updates",
+                title: L("App Store app updates"),
+                value: L("Unknown"),
+                detail: L("App Store update preferences could not be read. Check Software Update → Automatic updates."),
+                status: .unknown,
+                route: .softwareUpdate
+            )
+        } else {
+            let appStore = flag(commerce, "AutoUpdate", default: false)
+            storeCheck = SecurityCheck(
+                id: "appstore-updates",
+                title: L("App Store app updates"),
+                value: appStore ? L("Automatically") : L("Manually"),
+                detail: appStore ? L("Apps from the App Store update on their own.") : L("App Store apps update when you choose. App Updater lists other apps."),
+                status: .info,
+                route: .softwareUpdate
+            )
         }
         if softwareUpdateUnreadable {
             let unknown = SecurityCheck(
@@ -527,22 +590,12 @@ enum SecurityReader {
                 status: .unknown,
                 route: .softwareUpdate
             )
-            let appStore = flag(commerce, "AutoUpdate", default: false)
-            let storeCheck = SecurityCheck(
-                id: "appstore-updates",
-                title: L("App Store app updates"),
-                value: appStore ? L("Automatically") : L("Manually"),
-                detail: appStore ? L("Apps from the App Store update on their own.") : L("App Store apps update when you choose. App Updater lists other apps."),
-                status: .info,
-                route: .softwareUpdate
-            )
             return [unknown, macOSCheck, storeCheck]
         }
         let check = flag(softwareUpdate, "AutomaticCheckEnabled", default: true)
         let critical = flag(softwareUpdate, "CriticalUpdateInstall", default: true)
         let config = flag(softwareUpdate, "ConfigDataInstall", default: true)
         let macOS = flag(softwareUpdate, "AutomaticallyInstallMacOSUpdates", default: false)
-        let appStore = flag(commerce, "AutoUpdate", default: false)
 
         let securityOn = check && critical && config
         var missing: [String] = []
@@ -566,14 +619,6 @@ enum SecurityReader {
             status: .info,
             route: .softwareUpdate
         )
-        let storeCheck = SecurityCheck(
-            id: "appstore-updates",
-            title: L("App Store app updates"),
-            value: appStore ? L("Automatically") : L("Manually"),
-            detail: appStore ? L("Apps from the App Store update on their own.") : L("App Store apps update when you choose. App Updater lists other apps."),
-            status: .info,
-            route: .softwareUpdate
-        )
         return [security, macOSCheck, storeCheck]
     }
 
@@ -582,7 +627,14 @@ enum SecurityReader {
         openPorts: [String],
         networkUnreadable: Bool = false
     ) -> SecurityCheck {
-        let services = (openPorts + listeners.filter { $0.exposure != .thisMac }.map(\.localPort))
+        // Exclude ports known from user lsof to be bound strictly to loopback.
+        let loopbackOnlyPorts = Set(
+            listeners.map(\.localPort).filter { port in
+                !listeners.contains { $0.localPort == port && $0.exposure != .thisMac }
+            }
+        )
+        let networkOpenPorts = openPorts.filter { !loopbackOnlyPorts.contains($0) }
+        let services = (networkOpenPorts + listeners.filter { $0.exposure != .thisMac }.map(\.localPort))
             .compactMap { sharingService(port: $0) }
         let unique = Array(NSOrderedSet(array: services)).compactMap { $0 as? String }
         if networkUnreadable {
