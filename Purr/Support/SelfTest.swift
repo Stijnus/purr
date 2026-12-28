@@ -3683,6 +3683,135 @@ enum SelfTest {
             return "exact SHA-256 duplicates, numbered repeated downloads (Claude 1/2/3, download 1/2), manifest flags and AI isolation verified"
         }
 
+        runner.test("AI Organizer & AI Helper scan nested subfolders recursively, summarize tree structure, guard protected/sensitive folders and undo cleanly") {
+            let fm = FileManager.default
+            let dir = home.appendingPathComponent("org-ai-subfolders-test", isDirectory: true)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: dir) }
+
+            // Create nested subfolder hierarchy (depths 1, 2, 3) + protected & sensitive nested folders
+            let d1 = dir.appendingPathComponent("Work", isDirectory: true)
+            let d2 = d1.appendingPathComponent("2026", isDirectory: true)
+            let d3 = d2.appendingPathComponent("Invoices", isDirectory: true)
+            let dMedia = dir.appendingPathComponent("Media/Trips/Italy", isDirectory: true)
+            let nestedGit = d1.appendingPathComponent("secret-repo", isDirectory: true)
+            let nestedDeps = d1.appendingPathComponent("node_modules/pkg", isDirectory: true)
+            let sensitiveSub = dir.appendingPathComponent("1password-export/vault", isDirectory: true)
+
+            try fm.createDirectory(at: d3, withIntermediateDirectories: true)
+            try fm.createDirectory(at: dMedia, withIntermediateDirectories: true)
+            try fm.createDirectory(at: nestedGit.appendingPathComponent(".git", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: nestedDeps, withIntermediateDirectories: true)
+            try fm.createDirectory(at: sensitiveSub, withIntermediateDirectories: true)
+
+            let fRoot = dir.appendingPathComponent("loose.txt")
+            let fLevel1 = d1.appendingPathComponent("notes.md")
+            let fLevel2 = d2.appendingPathComponent("budget.xlsx")
+            let fLevel3 = d3.appendingPathComponent("march_invoice.pdf")
+            let fMedia3 = dMedia.appendingPathComponent("rome.jpg")
+            let fGit = nestedGit.appendingPathComponent("main.swift")
+            let fDeps = nestedDeps.appendingPathComponent("index.js")
+            let fSensitive = sensitiveSub.appendingPathComponent("export.csv")
+
+            try Data("loose".utf8).write(to: fRoot)
+            try Data("notes".utf8).write(to: fLevel1)
+            try Data("budget".utf8).write(to: fLevel2)
+            try Data("invoice-pdf".utf8).write(to: fLevel3)
+            try Data("rome-jpg".utf8).write(to: fMedia3)
+            try Data("print(1)".utf8).write(to: fGit)
+            try Data("module.exports = {}".utf8).write(to: fDeps)
+            try Data("vault-row".utf8).write(to: fSensitive)
+
+            // 1. Recursive scan with depth=6 must find depth 1, 2, 3 files while skipping nested .git & node_modules
+            guard let deepSnap = OrganizerScanner.scan(root: dir, includeSubfolders: true, maxDepth: 6, ignoreList: [], progress: { _ in }, cancelled: { false }) else {
+                throw TestFailure.failed("deep subfolder scan returned nil")
+            }
+            let rels = Set(deepSnap.items.map(\.relativePath))
+            try expect(rels.contains("loose.txt"), "root file missing")
+            try expect(rels.contains("Work/notes.md"), "depth-1 file missing")
+            try expect(rels.contains("Work/2026/budget.xlsx"), "depth-2 file missing")
+            try expect(rels.contains("Work/2026/Invoices/march_invoice.pdf"), "depth-3 file missing")
+            try expect(rels.contains("Media/Trips/Italy/rome.jpg"), "nested media depth-3 file missing")
+            try expect(!rels.contains("Work/secret-repo/main.swift"), "nested Git repo file must never be scanned")
+            try expect(!rels.contains("Work/node_modules/pkg/index.js"), "nested node_modules file must never be scanned")
+            try expect(deepSnap.maxScannedDepth >= 3, "expected maxScannedDepth >= 3, got \(deepSnap.maxScannedDepth)")
+            try expect(deepSnap.existingSubfolders.contains("Work/2026/Invoices"), "nested subfolder path missing from existingSubfolders")
+            try expect(!deepSnap.existingSubfolders.contains("Work/secret-repo"), "nested Git repo leaked into existingSubfolders")
+            try expect(!deepSnap.existingSubfolders.contains("Work/node_modules"), "nested node_modules leaked into existingSubfolders")
+            try expect(deepSnap.subfolderSummaries.first(where: { $0.relativePath == "Work" })?.totalFileCount == 3, "Work summary totalFileCount mismatch")
+
+            // 2. Depth cap (maxDepth: 1) must stop after 1 subfolder level
+            guard let shallowSnap = OrganizerScanner.scan(root: dir, includeSubfolders: true, maxDepth: 1, ignoreList: [], progress: { _ in }, cancelled: { false }) else {
+                throw TestFailure.failed("shallow subfolder scan returned nil")
+            }
+            let shallowRels = Set(shallowSnap.items.map(\.relativePath))
+            try expect(shallowRels.contains("Work/notes.md"), "depth-1 file missing when maxDepth=1")
+            try expect(!shallowRels.contains("Work/2026/budget.xlsx"), "depth-2 file should not be scanned when maxDepth=1")
+
+            // 3. Cloud AI manifest includes subfolderStructure & nested rels while excluding sensitive nested folder/file
+            let cloudCfg = AIConfiguration(preset: .deepseek, baseURL: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "sk-x")
+            let cloudPreview = OrganizerAIPlanner.buildPayloadPreview(snapshot: deepSnap, configuration: cloudCfg, allowRenames: false)
+            try expect(cloudPreview.includeSubfolders && cloudPreview.maxScannedDepth >= 3, "preview missing subfolder metadata")
+            try expect(cloudPreview.manifestJSON.contains("\"subfolderStructure\""), "manifest missing subfolderStructure")
+            try expect(cloudPreview.manifestJSON.contains("Work/2026/Invoices/march_invoice.pdf"), "manifest missing nested depth-3 file")
+            try expect(!cloudPreview.manifestJSON.contains("1password-export"), "sensitive nested subfolder leaked into cloud manifest!")
+            try expect(!cloudPreview.manifestJSON.contains("export.csv"), "file inside sensitive nested subfolder leaked into cloud manifest!")
+            try expect(cloudPreview.excludedSensitiveCount == 1, "expected 1 sensitive nested file excluded, got \(cloudPreview.excludedSensitiveCount)")
+
+            // 4. AI plan moving a nested depth-3 file + apply + undo restores it to its original nested path
+            let invoiceItem = deepSnap.items.first(where: { $0.relativePath == "Work/2026/Invoices/march_invoice.pdf" })!
+            let aiJSON = """
+            {
+              "summary": "Consolidated invoices",
+              "operations": [
+                { "id": \(invoiceItem.id), "targetFolder": "Finance/Invoices", "reason": "Consolidate scattered invoice", "confidence": "high" }
+              ]
+            }
+            """
+            let nestedPlan = try OrganizerAIPlanner.validateAndBuildPlan(
+                jsonText: aiJSON,
+                snapshot: deepSnap,
+                allowRenames: false,
+                sourceLabel: "AI · deepseek-flash",
+                allowedItemIDs: cloudPreview.includedItemIDs
+            )
+            try expect(nestedPlan.operations.count == 1 && nestedPlan.operations[0].sourceRelativePath == "Work/2026/Invoices/march_invoice.pdf", "nested AI plan operation mismatch")
+            let applied = OrganizerExecutor.apply(operations: nestedPlan.operations, rootURL: dir, sourceLabel: nestedPlan.sourceLabel)
+            try expect(applied.outcome.successCount == 1, "nested move failed")
+            try expect(fm.fileExists(atPath: dir.appendingPathComponent("Finance/Invoices/march_invoice.pdf").path), "nested file not at destination")
+            guard let batch = applied.batch else { throw TestFailure.failed("expected undo batch for nested move") }
+            let undone = OrganizerExecutor.undo(batch: batch)
+            try expect(undone.fullyUndone && fm.fileExists(atPath: fLevel3.path), "undo did not restore nested depth-3 file")
+
+            // 5. AI Helper for Folder Organizer & Disk Space Map includes nested subfolder trees and masks sensitive subfolders
+            try MainActor.assumeIsolated {
+                let app = AppModel()
+                app.organizer.snapshot = deepSnap
+                let orgHelperCtx = AIHelperContextBuilder.buildModuleContext(app: app, module: .organizer)
+                try expect(orgHelperCtx.baseContextJSON.contains("\"subfolderStructure\""), "AI Helper Organizer context missing subfolderStructure")
+                try expect(orgHelperCtx.baseContextJSON.contains("Work/2026/Invoices"), "AI Helper Organizer context missing nested subfolder path")
+                try expect(!orgHelperCtx.baseContextJSON.contains("1password-export"), "AI Helper Organizer context leaked sensitive subfolder")
+                try expect(orgHelperCtx.redactedSensitiveCount >= 1, "AI Helper Organizer context did not count redacted sensitive subfolder")
+
+                let grandChild = DiskMapNode(path: home.appendingPathComponent("Documents/Work/2026/Archive").path, name: "Archive", size: 200_000, fileCount: 4, isDirectory: true, isProtected: false, children: [])
+                let secretGrandChild = DiskMapNode(path: home.appendingPathComponent("Documents/Work/1password-export").path, name: "1password-export", size: 50_000, fileCount: 1, isDirectory: true, isProtected: false, children: [])
+                let childDir = DiskMapNode(path: home.appendingPathComponent("Documents/Work").path, name: "Work", size: 400_000, fileCount: 6, isDirectory: true, isProtected: false, children: [grandChild, secretGrandChild])
+                let rootDir = DiskMapNode(path: home.appendingPathComponent("Documents").path, name: "Documents", size: 600_000, fileCount: 10, isDirectory: true, isProtected: false, children: [childDir])
+                app.disk.mode = .spaceMap
+                app.disk.spaceMapNode = rootDir
+                app.disk.spaceMapActivePath = rootDir.path
+                let spaceCtx = AIHelperContextBuilder.buildModuleContext(app: app, module: .disk)
+                try expect(spaceCtx.baseContextJSON.contains("\"subfolders\""), "Space Map AI Helper context missing nested subfolders")
+                try expect(spaceCtx.baseContextJSON.contains("~/Documents/Work/2026/Archive"), "Space Map AI Helper context missing depth-2 nested subfolder")
+                try expect(!spaceCtx.baseContextJSON.contains("1password-export"), "Space Map AI Helper context leaked sensitive nested subfolder")
+                let nodeCtx = AIHelperContextBuilder.buildDiskMapNodeContext(rootDir)
+                try expect(nodeCtx.baseContextJSON.contains("\"subfolders\""), "Single DiskMapNode AI Helper context missing nested subfolders")
+                try expect(!nodeCtx.baseContextJSON.contains("1password-export"), "Single DiskMapNode AI Helper context leaked sensitive nested subfolder")
+            }
+
+            return "recursive multi-level subfolder scanning, depth cap, protected/sensitive guards, nested undo and AI Helper subfolder trees verified"
+        }
+
         runner.test("Global AI Helper sanitizes paths/secrets/IPs/privacy across all 14 screens and parses streamed read-only advice") {
             // Privacy sanitizer checks: strips home path + real username + masks sensitive files & parent folders
             let sensitiveURL = home.appendingPathComponent("Downloads/google-services.json")

@@ -99,6 +99,24 @@ enum OfflineOrganizeStrategy: String, CaseIterable, Identifiable, Codable, Senda
     }
 }
 
+enum OrganizerSubfolderDepth: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case one = 1
+    case two = 2
+    case three = 3
+    case deep = 6
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .one: return L("1 level")
+        case .two: return L("2 levels")
+        case .three: return L("3 levels")
+        case .deep: return L("Up to 6 levels")
+        }
+    }
+}
+
 struct OfflineRuleOptions: Equatable, Codable, Sendable {
     var strategy: OfflineOrganizeStrategy = .tidyDownloads
     var groupByYearMonth: Bool = false
@@ -106,6 +124,18 @@ struct OfflineRuleOptions: Equatable, Codable, Sendable {
     var leaveRecentToday: Bool = false
     var leaveUnknownInPlace: Bool = true
     var includeSubfolders: Bool = false
+    var subfolderDepth: OrganizerSubfolderDepth = .deep
+}
+
+struct OrganizerSubfolderSummary: Identifiable, Hashable, Codable, Sendable {
+    var id: String { relativePath }
+    var relativePath: String
+    var depth: Int
+    var directFileCount: Int
+    var totalFileCount: Int
+    var totalBytes: Int64
+    var subfolderCount: Int
+    var dominantKinds: [String]
 }
 
 // MARK: - Scanned items & planned operations
@@ -148,6 +178,8 @@ struct OrganizerScanSnapshot: Sendable {
     var includeSubfolders: Bool
     var items: [OrganizerItem]
     var existingSubfolders: [String]
+    var subfolderSummaries: [OrganizerSubfolderSummary] = []
+    var maxScannedDepth: Int = 0
     var skipped: [SkippedItem]
     var duplicateGroupCount: Int
     var repeatedDownloadGroupCount: Int = 0
@@ -158,6 +190,9 @@ struct OrganizerScanSnapshot: Sendable {
 
     var totalBytes: Int64 { items.reduce(0) { $0 + $1.size } }
     var displayRoot: String { PathDisplay.short(rootURL.path) }
+    var topLevelSubfolderCount: Int {
+        existingSubfolders.filter { !$0.contains("/") }.count
+    }
 }
 
 enum OrganizerPlanSource: String, Codable, Hashable, Sendable {
@@ -254,6 +289,10 @@ struct OrganizerAIPayloadPreview: Identifiable, Sendable {
     var allowRenames: Bool
     var excludeSensitiveFiles: Bool
     var isolateDuplicates: Bool = true
+    var includeSubfolders: Bool = false
+    var scannedSubfolderCount: Int = 0
+    var topLevelSubfolderCount: Int = 0
+    var maxScannedDepth: Int = 0
     var exactDuplicateCount: Int = 0
     var repeatedDownloadCount: Int = 0
     var manifestJSON: String
@@ -563,6 +602,7 @@ final class OrganizerModel: ObservableObject {
         aiErrorMessage = nil
 
         let includeSubfolders = ruleOptions.includeSubfolders
+        let maxDepth = ruleOptions.subfolderDepth.rawValue
         let ignore = ignoreList.paths
 
         scanTask = Task {
@@ -570,6 +610,7 @@ final class OrganizerModel: ObservableObject {
                 OrganizerScanner.scan(
                     root: root,
                     includeSubfolders: includeSubfolders,
+                    maxDepth: maxDepth,
                     ignoreList: ignore,
                     progress: { update in
                         Task { @MainActor in
@@ -614,6 +655,22 @@ final class OrganizerModel: ObservableObject {
         if isPlanningAI {
             cancelAIPlan()
             toast(L("AI request cancelled."))
+        }
+    }
+
+    func setIncludeSubfolders(_ include: Bool) {
+        guard ruleOptions.includeSubfolders != include else { return }
+        ruleOptions.includeSubfolders = include
+        if selectedRoot != nil {
+            startScan()
+        }
+    }
+
+    func setSubfolderDepth(_ depth: OrganizerSubfolderDepth) {
+        guard ruleOptions.subfolderDepth != depth else { return }
+        ruleOptions.subfolderDepth = depth
+        if ruleOptions.includeSubfolders && selectedRoot != nil {
+            startScan()
         }
     }
 

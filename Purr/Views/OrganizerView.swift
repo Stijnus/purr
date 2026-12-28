@@ -348,12 +348,26 @@ struct OrganizerView: View {
                     }
 
                     if plan.operations.isEmpty {
-                        EmptyStateView(
-                            icon: "checkmark.circle",
-                            title: L("Nothing to move"),
-                            message: plan.summary
-                        )
-                        .frame(minHeight: 210)
+                        if let snapshot = model.snapshot,
+                           snapshot.items.isEmpty,
+                           !snapshot.existingSubfolders.isEmpty,
+                           !model.ruleOptions.includeSubfolders {
+                            EmptyStateView(
+                                icon: "folder.badge.gearshape",
+                                title: L("Only subfolders found at top level"),
+                                message: L("This folder contains %d subfolders and no loose top-level files. Turn on Include subfolders to scan inside them.", snapshot.existingSubfolders.count),
+                                actionTitle: L("Scan Subfolders"),
+                                action: { model.setIncludeSubfolders(true) }
+                            )
+                            .frame(minHeight: 210)
+                        } else {
+                            EmptyStateView(
+                                icon: "checkmark.circle",
+                                title: L("Nothing to move"),
+                                message: plan.summary
+                            )
+                            .frame(minHeight: 210)
+                        }
                     } else {
                         selectionToolbar(plan)
                         if groups.isEmpty {
@@ -372,14 +386,28 @@ struct OrganizerView: View {
                         }
                     }
                 } else if !model.isScanning && !model.isPlanningAI && model.mode == .ai && app.settings.aiOrganizerEnabled {
-                    EmptyStateView(
-                        icon: "sparkles",
-                        title: L("Ready to draft an AI structure plan"),
-                        message: L("Generate a semantic folder structure using %@. Only file names, extensions, sizes and dates are included — never file contents.", app.settings.aiEndpointConfiguration.displaySummary),
-                        actionTitle: L("Generate AI Plan"),
-                        action: { model.requestAIPlan() }
-                    )
-                    .frame(minHeight: 220)
+                    if let snapshot = model.snapshot,
+                       snapshot.items.isEmpty,
+                       !snapshot.existingSubfolders.isEmpty,
+                       !model.ruleOptions.includeSubfolders {
+                        EmptyStateView(
+                            icon: "folder.badge.gearshape",
+                            title: L("Only subfolders found at top level"),
+                            message: L("This folder contains %d subfolders and no loose top-level files. Turn on Include subfolders to scan inside them for AI structure analysis.", snapshot.existingSubfolders.count),
+                            actionTitle: L("Scan Subfolders"),
+                            action: { model.setIncludeSubfolders(true) }
+                        )
+                        .frame(minHeight: 220)
+                    } else {
+                        EmptyStateView(
+                            icon: "sparkles",
+                            title: L("Ready to draft an AI structure plan"),
+                            message: L("Generate a semantic folder structure using %@. Only file names, extensions, sizes and dates are included — never file contents.", app.settings.aiEndpointConfiguration.displaySummary),
+                            actionTitle: L("Generate AI Plan"),
+                            action: { model.requestAIPlan() }
+                        )
+                        .frame(minHeight: 220)
+                    }
                 }
             }
             .padding(.horizontal, Layout.horizontalPadding)
@@ -405,9 +433,34 @@ struct OrganizerView: View {
             }
             Spacer()
             if let snapshot = model.snapshot {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Pill(text: Fmt.items(snapshot.items.count), icon: "doc", tint: Palette.blue)
                     Pill(text: Fmt.bytes(snapshot.totalBytes), icon: "internaldrive", tint: Palette.accent)
+                    if !snapshot.existingSubfolders.isEmpty {
+                        if snapshot.includeSubfolders {
+                            let subCount = snapshot.existingSubfolders.count
+                            let depthLabel = snapshot.maxScannedDepth > 1
+                                ? L("%d subfolders · %d levels", subCount, snapshot.maxScannedDepth)
+                                : (subCount == 1 ? L("1 subfolder scanned") : L("%d subfolders scanned", subCount))
+                            Pill(text: depthLabel, icon: "folder.badge.gearshape", tint: Palette.cyan)
+                        } else {
+                            Button {
+                                model.setIncludeSubfolders(true)
+                            } label: {
+                                Label(
+                                    snapshot.existingSubfolders.count == 1
+                                        ? L("1 subfolder (not scanned)")
+                                        : L("%d subfolders (not scanned)", snapshot.existingSubfolders.count),
+                                    systemImage: "folder.badge.plus"
+                                )
+                                .font(.system(size: 10.5, weight: .medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(model.isBusy)
+                            .help(L("Click to include nested subfolders in the scan"))
+                        }
+                    }
                     if snapshot.duplicateGroupCount > 0 {
                         Pill(
                             text: snapshot.duplicateGroupCount == 1
@@ -491,39 +544,58 @@ struct OrganizerView: View {
 
             Divider().opacity(0.4)
 
-            HStack(spacing: 16) {
-                if model.ruleOptions.strategy != .duplicatesOnly {
-                    Toggle(L("Isolate exact duplicates"), isOn: Binding(
-                        get: { model.ruleOptions.isolateDuplicates },
-                        set: { model.ruleOptions.isolateDuplicates = $0; model.regenerateOfflinePlan() }
-                    ))
-                    .toggleStyle(.checkbox)
-                }
-                if model.ruleOptions.strategy == .byType || model.ruleOptions.strategy == .tidyDownloads {
-                    Toggle(L("Split into YYYY-MM"), isOn: Binding(
-                        get: { model.ruleOptions.groupByYearMonth },
-                        set: { model.ruleOptions.groupByYearMonth = $0; model.regenerateOfflinePlan() }
-                    ))
-                    .toggleStyle(.checkbox)
-                    Toggle(L("Leave unknown types"), isOn: Binding(
-                        get: { model.ruleOptions.leaveUnknownInPlace },
-                        set: { model.ruleOptions.leaveUnknownInPlace = $0; model.regenerateOfflinePlan() }
-                    ))
-                    .toggleStyle(.checkbox)
-                }
-                Toggle(L("Skip files from today"), isOn: Binding(
-                    get: { model.ruleOptions.leaveRecentToday },
-                    set: { model.ruleOptions.leaveRecentToday = $0; model.regenerateOfflinePlan() }
-                ))
-                .toggleStyle(.checkbox)
-                Toggle(L("Include subfolders"), isOn: Binding(
-                    get: { model.ruleOptions.includeSubfolders },
-                    set: {
-                        model.ruleOptions.includeSubfolders = $0
-                        model.startScan()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 16) {
+                    if model.ruleOptions.strategy != .duplicatesOnly {
+                        Toggle(L("Isolate exact duplicates"), isOn: Binding(
+                            get: { model.ruleOptions.isolateDuplicates },
+                            set: { model.ruleOptions.isolateDuplicates = $0; model.regenerateOfflinePlan() }
+                        ))
+                        .toggleStyle(.checkbox)
                     }
-                ))
-                .toggleStyle(.checkbox)
+                    if model.ruleOptions.strategy == .byType || model.ruleOptions.strategy == .tidyDownloads {
+                        Toggle(L("Split into YYYY-MM"), isOn: Binding(
+                            get: { model.ruleOptions.groupByYearMonth },
+                            set: { model.ruleOptions.groupByYearMonth = $0; model.regenerateOfflinePlan() }
+                        ))
+                        .toggleStyle(.checkbox)
+                        Toggle(L("Leave unknown types"), isOn: Binding(
+                            get: { model.ruleOptions.leaveUnknownInPlace },
+                            set: { model.ruleOptions.leaveUnknownInPlace = $0; model.regenerateOfflinePlan() }
+                        ))
+                        .toggleStyle(.checkbox)
+                    }
+                    Toggle(L("Skip files from today"), isOn: Binding(
+                        get: { model.ruleOptions.leaveRecentToday },
+                        set: { model.ruleOptions.leaveRecentToday = $0; model.regenerateOfflinePlan() }
+                    ))
+                    .toggleStyle(.checkbox)
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 12) {
+                    Toggle(L("Include subfolders"), isOn: Binding(
+                        get: { model.ruleOptions.includeSubfolders },
+                        set: { model.setIncludeSubfolders($0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .disabled(model.isBusy)
+                    if model.ruleOptions.includeSubfolders {
+                        Picker("", selection: Binding(
+                            get: { model.ruleOptions.subfolderDepth },
+                            set: { model.setSubfolderDepth($0) }
+                        )) {
+                            ForEach(OrganizerSubfolderDepth.allCases) { depth in
+                                Text(depth.title).tag(depth)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .fixedSize()
+                        .disabled(model.isBusy)
+                    }
+                    Spacer(minLength: 0)
+                }
             }
             .font(.system(size: 11.5))
         }
@@ -635,6 +707,29 @@ struct OrganizerView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 14) {
+                Toggle(L("Include subfolders"), isOn: Binding(
+                    get: { model.ruleOptions.includeSubfolders },
+                    set: { model.setIncludeSubfolders($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+                .disabled(model.isBusy)
+
+                if model.ruleOptions.includeSubfolders {
+                    Picker("", selection: Binding(
+                        get: { model.ruleOptions.subfolderDepth },
+                        set: { model.setSubfolderDepth($0) }
+                    )) {
+                        ForEach(OrganizerSubfolderDepth.allCases) { depth in
+                            Text(depth.title).tag(depth)
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(model.isBusy)
+                }
+
                 Toggle(L("Isolate duplicates & repeated downloads"), isOn: $model.aiIsolateDuplicates)
                     .toggleStyle(.checkbox)
                     .font(.system(size: 11.5))
@@ -1526,6 +1621,14 @@ struct AIPayloadReviewSheet: View {
                 HStack(spacing: 8) {
                     Pill(text: preview.configuration.displaySummary, icon: preview.configuration.preset.symbol, tint: Palette.violet)
                     Pill(text: Fmt.items(preview.itemCount), icon: "doc", tint: Palette.blue)
+                    if preview.includeSubfolders && preview.scannedSubfolderCount > 0 {
+                        let subLabel = preview.maxScannedDepth > 1
+                            ? L("%d subfolders · %d levels", preview.scannedSubfolderCount, preview.maxScannedDepth)
+                            : (preview.scannedSubfolderCount == 1 ? L("1 subfolder scanned") : L("%d subfolders scanned", preview.scannedSubfolderCount))
+                        Pill(text: subLabel, icon: "folder.badge.gearshape", tint: Palette.cyan)
+                    } else if !preview.includeSubfolders && preview.topLevelSubfolderCount > 0 {
+                        Pill(text: L("Top-level files only"), icon: "folder", tint: Color.secondary)
+                    }
                     Pill(text: Fmt.bytes(Int64(preview.estimatedBytes)), icon: "arrow.up.circle", tint: Palette.accent)
                     Pill(text: L("0 bytes of content"), icon: "lock.shield", tint: Palette.green)
                     let flaggedDups = preview.exactDuplicateCount + preview.repeatedDownloadCount

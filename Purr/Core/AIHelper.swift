@@ -590,6 +590,51 @@ enum AIHelperContextBuilder {
         )
     }
 
+    /// Encodes a DiskMapNode's nested subfolder hierarchy (up to `maxDepth` levels deep)
+    /// while stripping the Home username and masking sensitive filenames/folders at every level.
+    private static func encodeDiskMapChildren(
+        _ children: [DiskMapNode],
+        depth: Int,
+        maxDepth: Int,
+        redacted: inout Int,
+        totalEncoded: inout Int
+    ) -> [[String: Any]] {
+        let limit: Int
+        switch depth {
+        case 1: limit = 20
+        case 2: limit = 6
+        default: limit = 4
+        }
+        return Array(children.prefix(limit)).map { child in
+            let clean = AIHelperPrivacy.sanitizePath(child.path)
+            let cleanName = AIHelperPrivacy.sanitizeDisplayName(child.name, relativePath: child.path)
+            if clean.redactedSensitive || cleanName.redactedSensitive { redacted += 1 }
+            totalEncoded += 1
+            var obj: [String: Any] = [
+                "name": cleanName.name,
+                "path": clean.path,
+                "size": Fmt.bytes(child.size),
+                "bytes": child.size,
+                "isFolder": child.isDirectory,
+                "fileCount": child.fileCount,
+                "protected": child.isProtected
+            ]
+            if child.isDirectory && depth < maxDepth && !child.children.isEmpty {
+                let nested = encodeDiskMapChildren(
+                    child.children,
+                    depth: depth + 1,
+                    maxDepth: maxDepth,
+                    redacted: &redacted,
+                    totalEncoded: &totalEncoded
+                )
+                if !nested.isEmpty {
+                    obj["subfolders"] = nested
+                }
+            }
+            return obj
+        }
+    }
+
     private static func buildDiskCleanupContext(app: AppModel) -> AIHelperRequestContext {
         let model = app.disk
         var redacted = 0
@@ -619,37 +664,34 @@ enum AIHelperContextBuilder {
                     baseContextJSON: encodeJSON(payload)
                 )
             }
-            let children = Array(node.children.prefix(25)).map { child -> [String: Any] in
-                let clean = AIHelperPrivacy.sanitizePath(child.path)
-                if clean.redactedSensitive { redacted += 1 }
-                return [
-                    "name": AIHelperPrivacy.sanitizeDisplayName(child.name, relativePath: child.path).name,
-                    "path": clean.path,
-                    "size": Fmt.bytes(child.size),
-                    "bytes": child.size,
-                    "isFolder": child.isDirectory,
-                    "fileCount": child.fileCount,
-                    "protected": child.isProtected
-                ]
-            }
+            var totalEncoded = 0
+            let children = encodeDiskMapChildren(
+                node.children,
+                depth: 1,
+                maxDepth: 3,
+                redacted: &redacted,
+                totalEncoded: &totalEncoded
+            )
             let rootClean = AIHelperPrivacy.sanitizePath(node.path)
+            if rootClean.redactedSensitive { redacted += 1 }
             let payload: [String: Any] = [
                 "mode": "spaceMap",
                 "root": rootClean.path,
                 "totalSize": Fmt.bytes(node.size),
+                "maxTreeDepthIncluded": 3,
                 "topChildren": children
             ]
             return AIHelperRequestContext(
                 module: .disk,
                 title: L("Disk Space Map"),
-                subtitle: L("Top %d space consumers in %@", children.count, rootClean.path),
+                subtitle: L("Top %d space consumers and subfolders in %@", children.count, rootClean.path),
                 symbol: "square.grid.2x2.fill",
-                itemCount: children.count,
+                itemCount: totalEncoded,
                 redactedSensitiveCount: redacted,
                 quickPrompts: [
-                    L("Which large folders are safe to clean or move, and why?"),
+                    L("Which large folders or subfolders are safe to clean or move, and why?"),
                     L("What should I definitely NOT remove here?"),
-                    L("Explain what is taking up the most storage")
+                    L("Explain what is taking up the most storage across these subfolders")
                 ],
                 privacyGuarantees: baseGuarantees + [L("Sensitive filenames masked")],
                 baseContextJSON: encodeJSON(payload)
@@ -1207,12 +1249,59 @@ enum AIHelperContextBuilder {
         var payload: [String: Any] = [:]
         var count = 0
         var redacted = 0
+        var subtitle = L("Explaining planned moves, duplicates and folder structure")
         if let snap = model.snapshot {
-            payload["folder"] = snap.rootURL.lastPathComponent
+            let rootNameClean = AIHelperPrivacy.sanitizeDisplayName(snap.rootURL.lastPathComponent)
+            if rootNameClean.redactedSensitive { redacted += 1 }
+            payload["folder"] = rootNameClean.name
+            payload["includeSubfolders"] = snap.includeSubfolders
+            payload["maxScannedDepth"] = snap.maxScannedDepth
             payload["totalItems"] = snap.items.count
             payload["totalSize"] = Fmt.bytes(snap.totalBytes)
+            payload["subfolderCount"] = snap.existingSubfolders.count
             payload["exactDuplicateGroups"] = snap.duplicateGroupCount
             payload["repeatedDownloadGroups"] = snap.repeatedDownloadGroupCount
+
+            let kindBreakdown = Dictionary(grouping: snap.items, by: \.kind)
+                .map { kind, items -> [String: Any] in
+                    [
+                        "kind": kind.rawValue,
+                        "count": items.count,
+                        "size": Fmt.bytes(items.reduce(0) { $0 + $1.size })
+                    ]
+                }
+                .sorted { ($0["count"] as? Int ?? 0) > ($1["count"] as? Int ?? 0) }
+            if !kindBreakdown.isEmpty {
+                payload["fileKinds"] = kindBreakdown
+            }
+
+            if !snap.subfolderSummaries.isEmpty {
+                let encodedSubfolders = snap.subfolderSummaries.prefix(35).map { summary -> [String: Any] in
+                    let clean = AIHelperPrivacy.sanitizePath(summary.relativePath)
+                    if clean.redactedSensitive { redacted += 1 }
+                    var obj: [String: Any] = [
+                        "path": clean.path,
+                        "depth": summary.depth,
+                        "files": summary.totalFileCount,
+                        "directFiles": summary.directFileCount,
+                        "subfolders": summary.subfolderCount,
+                        "size": Fmt.bytes(summary.totalBytes)
+                    ]
+                    if !summary.dominantKinds.isEmpty {
+                        obj["kinds"] = summary.dominantKinds
+                    }
+                    return obj
+                }
+                payload["subfolderStructure"] = encodedSubfolders
+                subtitle = L("Analyzing %d files across %d subfolders (up to %d levels)", snap.items.count, snap.subfolderSummaries.count, max(1, snap.maxScannedDepth))
+            } else if !snap.existingSubfolders.isEmpty {
+                let encodedFolders = snap.existingSubfolders.prefix(40).map { rel -> String in
+                    let clean = AIHelperPrivacy.sanitizePath(rel)
+                    if clean.redactedSensitive { redacted += 1 }
+                    return clean.path
+                }
+                payload["existingSubfolders"] = encodedFolders
+            }
             count = snap.items.count
         }
         if let plan = model.plan {
@@ -1248,13 +1337,14 @@ enum AIHelperContextBuilder {
         return AIHelperRequestContext(
             module: .organizer,
             title: L("Folder Organizer"),
-            subtitle: L("Explaining planned moves, duplicates and folder structure"),
+            subtitle: subtitle,
             symbol: ModuleID.organizer.symbol,
             itemCount: count,
             redactedSensitiveCount: redacted,
             quickPrompts: [
-                L("Why should I keep exact duplicates separate instead of deleting immediately?"),
+                L("Analyze this folder and its subfolder structure — what should be reorganized or consolidated?"),
                 L("Review this folder plan and point out anything to double-check"),
+                L("Why should I keep exact duplicates separate instead of deleting immediately?"),
                 L("When is Offline Rules better than AI Structure?")
             ],
             privacyGuarantees: baseGuarantees + [L("Folder & move summary only — no file contents")],
@@ -1592,15 +1682,15 @@ enum AIHelperContextBuilder {
     static func buildDiskMapNodeContext(_ node: DiskMapNode) -> AIHelperRequestContext {
         let cleanPath = AIHelperPrivacy.sanitizePath(node.path)
         let cleanName = AIHelperPrivacy.sanitizeDisplayName(node.name, relativePath: node.path)
-        let redacted = (cleanPath.redactedSensitive || cleanName.redactedSensitive) ? 1 : 0
-        let childrenSample = node.children.prefix(12).map { child -> [String: Any] in
-            [
-                "name": AIHelperPrivacy.sanitizeDisplayName(child.name, relativePath: child.path).name,
-                "size": Fmt.bytes(child.size),
-                "isFolder": child.isDirectory,
-                "protected": child.isProtected
-            ]
-        }
+        var redacted = (cleanPath.redactedSensitive || cleanName.redactedSensitive) ? 1 : 0
+        var totalChildren = 0
+        let childrenSample = encodeDiskMapChildren(
+            node.children,
+            depth: 1,
+            maxDepth: 3,
+            redacted: &redacted,
+            totalEncoded: &totalChildren
+        )
         var payload: [String: Any] = [
             "name": cleanName.name,
             "path": cleanPath.path,
@@ -1616,10 +1706,10 @@ enum AIHelperContextBuilder {
             title: cleanName.name,
             subtitle: "\(cleanPath.path) · \(Fmt.bytes(node.size))",
             symbol: node.isDirectory ? "folder.fill" : "doc.fill",
-            itemCount: 1 + childrenSample.count,
+            itemCount: 1 + totalChildren,
             redactedSensitiveCount: redacted,
             quickPrompts: [
-                L("What is stored in this folder/file and is it safe to remove or move?"),
+                L("What is stored in this folder/file and its subfolders, and is it safe to remove or move?"),
                 L("What happens if I move this to Trash?")
             ],
             privacyGuarantees: baseGuarantees + [L("Sensitive filenames masked")],

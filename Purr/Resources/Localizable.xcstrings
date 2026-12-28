@@ -1871,6 +1871,57 @@
         }
       }
     },
+    "%d subfolders (not scanned)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d subfolders (not scanned)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d submappen (niet gescand)"
+          }
+        }
+      }
+    },
+    "%d subfolders scanned": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d subfolders scanned"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d submappen gescand"
+          }
+        }
+      }
+    },
+    "%d subfolders · %d levels": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d subfolders · %d levels"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d submappen · %d niveaus"
+          }
+        }
+      }
+    },
     "%d to review": {
       "extractionState": "manual",
       "localizations": {
@@ -2602,6 +2653,23 @@
         }
       }
     },
+    "1 level": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 level"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 niveau"
+          }
+        }
+      }
+    },
     "1 local Time Machine snapshot is stored; macOS purges snapshots automatically when space runs low.": {
       "extractionState": "manual",
       "localizations": {
@@ -2823,6 +2891,40 @@
         }
       }
     },
+    "1 subfolder (not scanned)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 subfolder (not scanned)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 submap (niet gescand)"
+          }
+        }
+      }
+    },
+    "1 subfolder scanned": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 subfolder scanned"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 submap gescand"
+          }
+        }
+      }
+    },
     "1 unsigned": {
       "extractionState": "manual",
       "localizations": {
@@ -2908,6 +3010,23 @@
         }
       }
     },
+    "2 levels": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 levels"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 niveaus"
+          }
+        }
+      }
+    },
     "24 hours": {
       "extractionState": "manual",
       "localizations": {
@@ -2938,6 +3057,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "25 — sluimeren"
+          }
+        }
+      }
+    },
+    "3 levels": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 levels"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 niveaus"
           }
         }
       }
@@ -4978,6 +5114,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Er loopt al een updatecontrole of download."
+          }
+        }
+      }
+    },
+    "Analyze this folder and its subfolder structure — what should be reorganized or consolidated?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyze this folder and its subfolder structure — what should be reorganized or consolidated?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyseer deze map en de submappenstructuur — wat kan beter worden ingedeeld of samengevoegd?"
+          }
+        }
+      }
+    },
+    "Analyzing %d files across %d subfolders (up to %d levels)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyzing %d files across %d subfolders (up to %d levels)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d bestanden analyseren in %d submappen (tot %d niveaus)"
           }
         }
       }
@@ -9980,6 +10150,23 @@
         }
       }
     },
+    "Click to include nested subfolders in the scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to include nested subfolders in the scan"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klik om geneste submappen mee te nemen in de scan"
+          }
+        }
+      }
+    },
     "Close": {
       "extractionState": "manual",
       "localizations": {
@@ -14481,6 +14668,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Leg uit wat de meeste opslagruimte inneemt"
+          }
+        }
+      }
+    },
+    "Explain what is taking up the most storage across these subfolders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explain what is taking up the most storage across these subfolders"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leg uit wat de meeste opslag inneemt in deze submappen"
           }
         }
       }
@@ -25076,6 +25280,23 @@
         }
       }
     },
+    "Only subfolders found at top level": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only subfolders found at top level"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen submappen op hoofdniveau gevonden"
+          }
+        }
+      }
+    },
     "Only the numeric readings kept by Mac Health are removed. Cleanup history is separate.": {
       "extractionState": "manual",
       "localizations": {
@@ -33134,6 +33355,23 @@
         }
       }
     },
+    "Scan Subfolders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan Subfolders"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Submappen scannen"
+          }
+        }
+      }
+    },
     "Scan a folder": {
       "extractionState": "manual",
       "localizations": {
@@ -39288,6 +39526,40 @@
         }
       }
     },
+    "This folder contains %d subfolders and no loose top-level files. Turn on Include subfolders to scan inside them for AI structure analysis.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder contains %d subfolders and no loose top-level files. Turn on Include subfolders to scan inside them for AI structure analysis."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze map bevat %d submappen en geen losse bestanden op hoofdniveau. Schakel Submappen meenemen in om ze te scannen voor AI-structuuranalyse."
+          }
+        }
+      }
+    },
+    "This folder contains %d subfolders and no loose top-level files. Turn on Include subfolders to scan inside them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder contains %d subfolders and no loose top-level files. Turn on Include subfolders to scan inside them."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze map bevat %d submappen en geen losse bestanden op hoofdniveau. Schakel Submappen meenemen in om erin te scannen."
+          }
+        }
+      }
+    },
     "This folder is on the ignore list.": {
       "extractionState": "manual",
       "localizations": {
@@ -39900,6 +40172,23 @@
         }
       }
     },
+    "Top %d space consumers and subfolders in %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top %d space consumers and subfolders in %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top %d ruimteverbruikers en submappen in %@"
+          }
+        }
+      }
+    },
     "Top %d space consumers in %@": {
       "extractionState": "manual",
       "localizations": {
@@ -39913,6 +40202,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Top %d ruimteverbruikers in %@"
+          }
+        }
+      }
+    },
+    "Top-level files only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top-level files only"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen hoofdniveau"
           }
         }
       }
@@ -40967,6 +41273,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omhoog"
+          }
+        }
+      }
+    },
+    "Up to 6 levels": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to 6 levels"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tot 6 niveaus"
           }
         }
       }
@@ -42433,6 +42756,23 @@
         }
       }
     },
+    "What is stored in this folder/file and its subfolders, and is it safe to remove or move?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is stored in this folder/file and its subfolders, and is it safe to remove or move?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat staat er in deze map/dit bestand en de submappen, en is verwijderen of verplaatsen veilig?"
+          }
+        }
+      }
+    },
     "What is this item and why is it safe or unsafe to remove?": {
       "extractionState": "manual",
       "localizations": {
@@ -42769,6 +43109,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Welke grote mappen zijn veilig op te ruimen of te verplaatsen, en waarom?"
+          }
+        }
+      }
+    },
+    "Which large folders or subfolders are safe to clean or move, and why?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which large folders or subfolders are safe to clean or move, and why?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke grote mappen of submappen kunnen veilig opgeruimd of verplaatst worden, en waarom?"
           }
         }
       }

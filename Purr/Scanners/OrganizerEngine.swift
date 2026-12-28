@@ -36,7 +36,12 @@ enum OrganizerSafety {
     private static let projectMarkers: Set<String> = [
         ".git", "Package.swift", "Cargo.toml", "package.json", "pyproject.toml",
         "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "Podfile",
-        "Gemfile", "composer.json", "Makefile", "CMakeLists.txt", ".obsidian"
+        "Gemfile", "composer.json", "Makefile", "CMakeLists.txt", ".obsidian",
+        "pyvenv.cfg"
+    ]
+
+    private static let protectedDependencyFolders: Set<String> = [
+        "node_modules", "deriveddata", "pods", "__pycache__", "carthage"
     ]
 
     private static let forbiddenSystemRoots: [String] = [
@@ -117,6 +122,18 @@ enum OrganizerSafety {
         return false
     }
 
+    static func isSensitiveRelativePath(_ relativePath: String) -> Bool {
+        let segments = relativePath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        for segment in segments {
+            if isSensitiveFileName(segment) {
+                return true
+            }
+        }
+        if let last = segments.last, isSensitiveFileName(last, relativePath: relativePath) {
+            return true
+        }
+        return false
+    }
     /// Returns a human-readable refusal reason if `root` is unsafe to organize, or `nil` if allowed.
     static func validateRoot(_ url: URL, ignoreList: [String] = []) -> String? {
         let info = FileSafety.lstatInfo(url)
@@ -209,6 +226,9 @@ enum OrganizerSafety {
 
     static func isProtectedProjectFolder(_ url: URL) -> Bool {
         if isAtomicBundle(url) { return true }
+        if protectedDependencyFolders.contains(url.lastPathComponent.lowercased()) {
+            return true
+        }
         let fm = FileManager.default
         for marker in projectMarkers {
             if fm.fileExists(atPath: url.appendingPathComponent(marker).path) {
@@ -442,6 +462,8 @@ enum OrganizerSafety {
 
 enum OrganizerScanner {
     static let maxItems = 4_000
+    static let maxDirectories = 2_000
+    static let defaultMaxSubfolderDepth = 6
     /// Up to 4 GB files are eligible for exact duplicate detection (files > 32 MB
     /// use a fast 128 KB head+tail pre-check before full SHA-256 hashing).
     static let maxHashBytes: Int64 = 4_000_000_000
@@ -515,6 +537,7 @@ enum OrganizerScanner {
     static func scan(
         root: URL,
         includeSubfolders: Bool,
+        maxDepth: Int = defaultMaxSubfolderDepth,
         ignoreList: [String],
         progress: @escaping @Sendable (ScanProgress) -> Void,
         cancelled: @escaping @Sendable () -> Bool
@@ -522,11 +545,15 @@ enum OrganizerScanner {
         let started = Date()
         let rootStd = root.standardizedFileURL
         let rootCanon = FileSafety.canonicalPath(rootStd.path)
+        let effectiveMaxDepth = includeSubfolders ? max(1, min(maxDepth, defaultMaxSubfolderDepth)) : 0
         var items: [OrganizerItem] = []
         var existingSubfolders: [String] = []
+        var subfolderDepthByRel: [String: Int] = [:]
+        var directSubfoldersByRel: [String: Int] = [:]
         var skipped: [SkippedItem] = []
         var truncated = false
         var nextID = 1
+        var maxScannedDepth = 0
 
         func relativePath(for url: URL) -> String? {
             let canon = FileSafety.canonicalPathPreservingLastComponent(url.standardizedFileURL.path)
@@ -536,9 +563,26 @@ enum OrganizerScanner {
             return String(canon.dropFirst(prefixLen))
         }
 
-        func walk(_ dir: URL, depth: Int) {
-            if cancelled() { return }
-            let childrenResult = FileSafety.childrenReportingErrors(of: dir)
+        // Breadth-first traversal ensures top-level files and sibling folders are always discovered
+        // evenly before deep nested trees consume item or directory budgets.
+        var queue: [(url: URL, rel: String, depth: Int)] = [(rootStd, "", 0)]
+        var queueIndex = 0
+        var visitedDirs = 0
+
+        while queueIndex < queue.count {
+            if cancelled() { return nil }
+            if items.count >= maxItems || visitedDirs >= maxDirectories {
+                truncated = true
+                break
+            }
+            let current = queue[queueIndex]
+            queueIndex += 1
+            visitedDirs += 1
+            if current.depth > maxScannedDepth {
+                maxScannedDepth = current.depth
+            }
+
+            let childrenResult = FileSafety.childrenReportingErrors(of: current.url)
             let children: [URL]
             switch childrenResult {
             case .success(let list):
@@ -546,20 +590,20 @@ enum OrganizerScanner {
             case .failure(let error):
                 if !FileSafety.isMissingFileError(error) {
                     skipped.append(SkippedItem(
-                        path: PathDisplay.short(dir.path),
+                        path: PathDisplay.short(current.url.path),
                         reason: FileSafety.isPermissionError(error) ? L("Permission denied") : error.localizedDescription,
                         category: .largeFile,
                         unreadable: FileSafety.isPermissionError(error)
                     ))
                 }
-                return
+                continue
             }
 
             for child in children {
-                if cancelled() { return }
+                if cancelled() { return nil }
                 if items.count >= maxItems {
                     truncated = true
-                    return
+                    break
                 }
                 let name = child.lastPathComponent
                 if name.hasPrefix(".") {
@@ -594,12 +638,21 @@ enum OrganizerScanner {
                         ))
                         continue
                     }
-                    // Only expose safe, non-protected subfolders to planners / AI manifests.
-                    if depth == 0 {
-                        existingSubfolders.append(name)
+                    // Expose safe, non-protected subfolders (including nested ones when scanning recursively).
+                    let childDepth = current.depth + 1
+                    if current.depth == 0 || includeSubfolders {
+                        existingSubfolders.append(rel)
+                        subfolderDepthByRel[rel] = childDepth
+                        if !current.rel.isEmpty {
+                            directSubfoldersByRel[current.rel, default: 0] += 1
+                        }
                     }
-                    if includeSubfolders && depth < 1 {
-                        walk(child, depth: depth + 1)
+                    if includeSubfolders && current.depth < effectiveMaxDepth {
+                        if queue.count < maxDirectories {
+                            queue.append((child, rel, childDepth))
+                        } else {
+                            truncated = true
+                        }
                     }
                     continue
                 }
@@ -627,9 +680,62 @@ enum OrganizerScanner {
                 }
             }
         }
-
-        walk(rootStd, depth: 0)
         if cancelled() { return nil }
+
+        // Build per-subfolder summaries when recursive subfolder scanning is enabled.
+        var subfolderSummaries: [OrganizerSubfolderSummary] = []
+        if includeSubfolders && !existingSubfolders.isEmpty {
+            struct FolderStats {
+                var directFiles = 0
+                var totalFiles = 0
+                var totalBytes: Int64 = 0
+                var kindCounts: [OrganizerFileKind: Int] = [:]
+            }
+            var statsByRel: [String: FolderStats] = [:]
+            for rel in existingSubfolders {
+                statsByRel[rel] = FolderStats()
+            }
+            for item in items {
+                let components = item.relativePath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+                guard components.count >= 2 else { continue }
+                let folderSegments = components.dropLast()
+                var running = ""
+                for (idx, seg) in folderSegments.enumerated() {
+                    running = running.isEmpty ? seg : "\(running)/\(seg)"
+                    var st = statsByRel[running] ?? FolderStats()
+                    st.totalFiles += 1
+                    st.totalBytes += item.size
+                    st.kindCounts[item.kind, default: 0] += 1
+                    if idx == folderSegments.count - 1 {
+                        st.directFiles += 1
+                    }
+                    statsByRel[running] = st
+                }
+            }
+            subfolderSummaries = existingSubfolders.map { rel in
+                let st = statsByRel[rel] ?? FolderStats()
+                let dominant = st.kindCounts
+                    .sorted { a, b in
+                        if a.value != b.value { return a.value > b.value }
+                        return a.key.rawValue < b.key.rawValue
+                    }
+                    .prefix(3)
+                    .map { $0.key.rawValue }
+                return OrganizerSubfolderSummary(
+                    relativePath: rel,
+                    depth: subfolderDepthByRel[rel] ?? rel.split(separator: "/").count,
+                    directFileCount: st.directFiles,
+                    totalFileCount: st.totalFiles,
+                    totalBytes: st.totalBytes,
+                    subfolderCount: directSubfoldersByRel[rel] ?? 0,
+                    dominantKinds: dominant
+                )
+            }.sorted { a, b in
+                if a.depth != b.depth { return a.depth < b.depth }
+                if a.totalFileCount != b.totalFileCount { return a.totalFileCount > b.totalFileCount }
+                return a.relativePath.localizedCaseInsensitiveCompare(b.relativePath) == .orderedAscending
+            }
+        }
 
         // Hash only files that share an exact byte size (non-empty, <= 4 GB).
         // For large files (> 32 MB), run a fast 128 KB head+tail check first so
@@ -676,6 +782,8 @@ enum OrganizerScanner {
             includeSubfolders: includeSubfolders,
             items: items,
             existingSubfolders: existingSubfolders.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending },
+            subfolderSummaries: subfolderSummaries,
+            maxScannedDepth: maxScannedDepth,
             skipped: skipped,
             duplicateGroupCount: duplicateStats.exactGroupCount,
             repeatedDownloadGroupCount: duplicateStats.repeatedGroupCount,
@@ -1100,8 +1208,8 @@ enum OrganizerAIPlanner {
          ]
        }
     2. Reference files ONLY by their integer "id" from the manifest. Never invent IDs or paths.
-    3. Keep folder hierarchy shallow (1-2 levels, max 3) with clear, human-friendly names (no leading dots, no "..", no leading slash, no package/bundle suffixes like .app or .pkg).
-    4. Reuse existing subfolders from "existingSubfolders" when they already fit well.
+    3. Keep folder hierarchy shallow (1-2 levels, max 3) with clear, human-friendly names (no leading dots, no "..", no leading slash, no package/bundle suffixes like .app or .pkg). "targetFolder" is ALWAYS relative to the chosen root folder (never relative to a file's current subfolder); "" means the root folder.
+    4. Reuse existing subfolders from "existingSubfolders" and "subfolderStructure" when they already fit well. When "includeSubfolders" is true, "items" includes files from nested subfolders (see each item's "rel" path) and "subfolderStructure" summarizes the current folder tree: analyze the full hierarchy, consolidate fragmented or redundant subfolders, flatten unnecessary deep nesting, and leave files that are already inside a clean, well-fitting subfolder out of "operations".
     5. Only set "newName" if "allowRenames" is true AND the filename is genuinely messy; otherwise omit "newName" or set it to null. Never change or add file extensions.
     6. Leave already-organized, ambiguous, or active files out of "operations" (do not force every file to move).
     7. Never propose deleting any file. "confidence" must be "high", "medium", or "low".
@@ -1127,11 +1235,18 @@ enum OrganizerAIPlanner {
         var eligible: [OrganizerItem] = []
         var excludedSensitiveNames: [String] = []
         for item in snapshot.items {
-            if shouldExcludeSensitive && OrganizerSafety.isSensitiveFileName(item.name, relativePath: item.relativePath) {
+            if shouldExcludeSensitive && OrganizerSafety.isSensitiveRelativePath(item.relativePath) {
                 excludedSensitiveNames.append(item.relativePath)
                 continue
             }
             eligible.append(item)
+        }
+
+        let safeSubfolders = snapshot.existingSubfolders.filter { rel in
+            !(shouldExcludeSensitive && OrganizerSafety.isSensitiveRelativePath(rel))
+        }
+        let safeSubfolderSummaries = snapshot.subfolderSummaries.filter { summary in
+            !(shouldExcludeSensitive && OrganizerSafety.isSensitiveRelativePath(summary.relativePath))
         }
 
         let limited = Array(eligible.prefix(maxItemsPerRequest))
@@ -1141,7 +1256,10 @@ enum OrganizerAIPlanner {
         let repeatedCount = limited.filter { $0.duplicateKind == .repeatedDownload && ($0.duplicateOfItemID.map { includedIDs.contains($0) } ?? true) }.count
         let manifestJSON = buildManifestJSON(
             rootName: snapshot.rootURL.lastPathComponent,
-            existingSubfolders: Array(snapshot.existingSubfolders.prefix(80)),
+            existingSubfolders: Array(safeSubfolders.prefix(120)),
+            subfolderSummaries: Array(safeSubfolderSummaries.prefix(120)),
+            includeSubfolders: snapshot.includeSubfolders,
+            maxScannedDepth: snapshot.maxScannedDepth,
             items: limited,
             allowRenames: allowRenames,
             isolateDuplicates: isolateDuplicates,
@@ -1168,6 +1286,10 @@ enum OrganizerAIPlanner {
             allowRenames: allowRenames,
             excludeSensitiveFiles: shouldExcludeSensitive,
             isolateDuplicates: isolateDuplicates,
+            includeSubfolders: snapshot.includeSubfolders,
+            scannedSubfolderCount: safeSubfolderSummaries.count,
+            topLevelSubfolderCount: snapshot.topLevelSubfolderCount,
+            maxScannedDepth: snapshot.maxScannedDepth,
             exactDuplicateCount: exactCount,
             repeatedDownloadCount: repeatedCount,
             manifestJSON: manifestJSON,
@@ -1179,6 +1301,9 @@ enum OrganizerAIPlanner {
     static func buildManifestJSON(
         rootName: String,
         existingSubfolders: [String],
+        subfolderSummaries: [OrganizerSubfolderSummary] = [],
+        includeSubfolders: Bool = false,
+        maxScannedDepth: Int = 0,
         items: [OrganizerItem],
         allowRenames: Bool,
         isolateDuplicates: Bool = true,
@@ -1221,11 +1346,31 @@ enum OrganizerAIPlanner {
         }
         var payload: [String: Any] = [
             "folderName": rootName,
+            "includeSubfolders": includeSubfolders,
             "existingSubfolders": existingSubfolders,
             "allowRenames": allowRenames,
             "isolateDuplicates": isolateDuplicates,
             "items": encodedItems
         ]
+        if includeSubfolders {
+            payload["maxScannedDepth"] = maxScannedDepth
+            if !subfolderSummaries.isEmpty {
+                payload["subfolderStructure"] = subfolderSummaries.map { summary -> [String: Any] in
+                    var entry: [String: Any] = [
+                        "rel": summary.relativePath,
+                        "depth": summary.depth,
+                        "files": summary.totalFileCount,
+                        "directFiles": summary.directFileCount,
+                        "subfolders": summary.subfolderCount,
+                        "bytes": summary.totalBytes
+                    ]
+                    if !summary.dominantKinds.isEmpty {
+                        entry["kinds"] = summary.dominantKinds
+                    }
+                    return entry
+                }
+            }
+        }
         let trimmedGoal = userGoal.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedGoal.isEmpty {
             payload["userPreferences"] = OrganizerSafety.sanitizeDisplayText(trimmedGoal, maxLength: 500)

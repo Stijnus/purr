@@ -6,6 +6,13 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.11.2] - 2026-12-28
+
+### Added & Improved
+
+- **Recursive multi-level subfolder scanning in Folder Organizer (Offline Rules & AI Structure)**: replaced the 1-level scan limit with breadth-first recursive scanning up to a configurable depth (`1`, `2`, `3`, or `Up to 6 levels`), added `Include subfolders` + depth controls directly inside **AI Structure** (and Offline Rules), added a clickable subfolder status pill and 1-click **Scan Subfolders** call-to-action for folders with only subfolders at the top level, and protected nested Git repos, app bundles, Python `pyvenv.cfg` virtualenvs, and dependency folders (`node_modules`, `DerivedData`, `Pods`, `__pycache__`, `Carthage`) at every depth.
+- **Subfolder tree awareness in AI Structure & AI Helper**: AI Structure manifests now include `includeSubfolders`, `maxScannedDepth`, nested relative paths, and per-folder `subfolderStructure` summaries (with sensitive nested folder names and their files excluded from cloud payloads by default). AI Helper contexts for both **Folder Organizer** and **Disk Space Map** (full map and single-folder explainers) now include sanitized multi-level subfolder hierarchies so AI analysis covers nested folders cleanly.
+
 ## [1.11.1] - 2026-12-24
 
 ### Fixed & Hardened
@@ -303,6 +310,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.11.2]: https://github.com/Stijnus/purr/releases/tag/v1.11.2
 [1.11.1]: https://github.com/Stijnus/purr/releases/tag/v1.11.1
 [1.11.0]: https://github.com/Stijnus/purr/releases/tag/v1.11.0
 [1.10.0]: https://github.com/Stijnus/purr/releases/tag/v1.10.0
