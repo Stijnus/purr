@@ -83,6 +83,7 @@ enum Palette {
         switch category {
         case .cache, .appCache, .browserCache: return blue
         case .developerCache: return violet
+        case .projectArtifact: return violet
         case .aiData: return cyan
         case .oldInstaller: return amber
         case .logs, .appLogs: return Color(red: 0.49, green: 0.55, blue: 0.62)

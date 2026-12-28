@@ -52,7 +52,7 @@ enum OptimizeScanner {
         } else {
             progress(ScanProgress(fraction: 0.15, message: L("Scanning caches and temporary files…")))
             diskReport = DiskCleanupScanner.scan(
-                options: DiskCleanupScanner.Options(includeTrash: true, includeTemporary: true),
+                options: DiskCleanupScanner.Options(includeTrash: true, includeTemporary: true, includeProjectArtifacts: false),
                 ignoreList: ignoreList,
                 progress: { update in
                     progress(ScanProgress(fraction: 0.15 + update.fraction * 0.35, message: update.message))

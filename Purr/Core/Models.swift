@@ -115,6 +115,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 enum ItemCategory: String, Codable, CaseIterable, Sendable {
     case cache
     case developerCache
+    case projectArtifact
     case aiData
     case oldInstaller
     case logs
@@ -152,6 +153,7 @@ enum ItemCategory: String, Codable, CaseIterable, Sendable {
         switch self {
         case .cache: return L("User caches")
         case .developerCache: return L("Developer caches")
+        case .projectArtifact: return L("Unused project files")
         case .aiData: return L("AI & local models")
         case .oldInstaller: return L("Old installers")
         case .logs: return L("Logs")
@@ -187,6 +189,7 @@ enum ItemCategory: String, Codable, CaseIterable, Sendable {
         switch self {
         case .cache, .appCache, .browserCache: return "shippingbox.fill"
         case .developerCache: return "hammer.fill"
+        case .projectArtifact: return "chevron.left.forwardslash.chevron.right"
         case .aiData: return "cpu.fill"
         case .oldInstaller: return "shippingbox.and.arrow.backward.fill"
         case .logs, .appLogs: return "doc.text.fill"
@@ -248,6 +251,7 @@ struct ScanItem: Identifiable, Hashable, Codable, Sendable {
     var isRunningApp: Bool = false
     var isExternal: Bool = false
     var canReveal: Bool = true
+    var projectLastModified: Date? = nil
     var scope: ActionScope = .none
 
     var path: String { url.path }
@@ -267,6 +271,7 @@ struct ScanItem: Identifiable, Hashable, Codable, Sendable {
         isDeepScanCandidate: Bool = false,
         isProtected: Bool = false,
         isAppData: Bool = false,
+        projectLastModified: Date? = nil,
         scope: ActionScope = .none
     ) -> ScanItem {
         ScanItem(
@@ -285,6 +290,7 @@ struct ScanItem: Identifiable, Hashable, Codable, Sendable {
             isDeepScanCandidate: isDeepScanCandidate,
             isProtected: isProtected,
             isAppData: isAppData,
+            projectLastModified: projectLastModified,
             scope: scope
         )
     }
@@ -293,6 +299,7 @@ struct ScanItem: Identifiable, Hashable, Codable, Sendable {
 enum ActionScope: String, Codable, Sendable {
     case none
     case diskCleanup
+    case projectArtifact
     case trash
     case maintenance
     case uninstaller

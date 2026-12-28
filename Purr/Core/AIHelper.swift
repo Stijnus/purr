@@ -699,7 +699,7 @@ enum AIHelperContextBuilder {
         }
 
         let selected = model.selectedItems()
-        let pool = model.mode == .largeFiles
+        let pool = (model.mode == .largeFiles || model.mode == .projectArtifacts)
             ? model.filteredItems(query: app.searchText)
             : model.items.sorted { $0.size > $1.size }
         let sourceItems = selected.isEmpty
@@ -720,19 +720,36 @@ enum AIHelperContextBuilder {
                 "isAppData": item.isAppData,
                 "isProtected": item.isProtected
             ]
+            if let lastMod = item.projectLastModified {
+                obj["projectLastActivity"] = Fmt.relativeDay(lastMod)
+            }
             if let detail = item.detail, !detail.isEmpty {
                 obj["detail"] = AIHelperPrivacy.sanitizeText(detail, maxLength: 140)
             }
             return obj
         }
 
+        let scopeNote: String
+        if !selected.isEmpty {
+            scopeNote = "user_selected_items"
+        } else if model.mode == .largeFiles {
+            scopeNote = "filtered_large_files"
+        } else if model.mode == .projectArtifacts {
+            scopeNote = "filtered_project_artifacts"
+        } else {
+            scopeNote = "top_largest_items"
+        }
+
         var payload: [String: Any] = [
             "mode": model.mode.rawValue,
-            "scopeNote": selected.isEmpty ? (model.mode == .largeFiles ? "filtered_large_files" : "top_largest_items") : "user_selected_items",
+            "scopeNote": scopeNote,
             "totalScannedItems": model.items.count,
             "totalScannedBytes": model.items.reduce(0) { $0 + $1.size },
             "items": encoded
         ]
+        if model.mode == .projectArtifacts {
+            payload["inactivityFilter"] = model.projectArtifactAge.rawValue
+        }
         if model.report == nil {
             payload["notScannedYet"] = true
         }
@@ -742,23 +759,33 @@ enum AIHelperContextBuilder {
                 ? L("No scan results yet — run a scan first or ask a general question")
                 : L("No items matching the current view")
         } else if selected.isEmpty {
-            subtitle = L("Explaining top %d largest findings in Disk Cleanup", encoded.count)
+            subtitle = model.mode == .projectArtifacts
+                ? L("Explaining top %d unused project build & dependency folders", encoded.count)
+                : L("Explaining top %d largest findings in Disk Cleanup", encoded.count)
         } else {
             subtitle = L("Explaining %d selected items (%@)", encoded.count, Fmt.bytes(sourceItems.reduce(0) { $0 + $1.size }))
         }
 
-        return AIHelperRequestContext(
-            module: .disk,
-            title: L("Disk Cleanup"),
-            subtitle: subtitle,
-            symbol: ModuleID.disk.symbol,
-            itemCount: encoded.count,
-            redactedSensitiveCount: redacted,
-            quickPrompts: [
+        let quickPrompts: [String] = model.mode == .projectArtifacts
+            ? [
+                L("Which unused project folders (node_modules, target, .venv) are safest to remove?"),
+                L("How do I rebuild these later if I reopen an old project?"),
+                L("Are any of these projects still active or risky to clean?")
+            ]
+            : [
                 L("Why is it safe to remove these, and what rebuilds automatically?"),
                 L("Are any of these risky or slow to re-download?"),
                 L("Which items free the most space safely?")
-            ],
+            ]
+
+        return AIHelperRequestContext(
+            module: .disk,
+            title: model.mode == .projectArtifacts ? L("Unused project files") : L("Disk Cleanup"),
+            subtitle: subtitle,
+            symbol: model.mode == .projectArtifacts ? ItemCategory.projectArtifact.symbol : ModuleID.disk.symbol,
+            itemCount: encoded.count,
+            redactedSensitiveCount: redacted,
+            quickPrompts: quickPrompts,
             privacyGuarantees: baseGuarantees + [L("Sensitive filenames masked")],
             baseContextJSON: encodeJSON(payload)
         )

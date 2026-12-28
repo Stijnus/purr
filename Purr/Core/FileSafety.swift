@@ -207,6 +207,8 @@ enum FileSafety {
                 AppPaths.home.appendingPathComponent("Downloads", isDirectory: true),
                 AppPaths.home.appendingPathComponent("Desktop", isDirectory: true)
             ]
+        case .projectArtifact:
+            roots += [AppPaths.home, URL(fileURLWithPath: "/Volumes"), URL(fileURLWithPath: "/Users/Shared")]
         case .trash:
             roots += [AppPaths.trash]
         case .maintenance:
@@ -270,12 +272,17 @@ enum FileSafety {
         if path.lowercased() == home.lowercased() { return false }
         // Never allow removing top-level standard home directories themselves in
         // either Disk Cleanup or Permanent Delete (items inside remain eligible).
-        if scope == .permanentDelete || scope == .diskCleanup {
+        if scope == .permanentDelete || scope == .diskCleanup || scope == .projectArtifact {
             let lower = path.lowercased()
             let protectedHomeFolders = ["Library", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Applications"]
             for folder in protectedHomeFolders where lower == (home + "/" + folder).lowercased() {
                 return false
             }
+        }
+        if scope == .projectArtifact {
+            // Strictly allow only verified regenerable build/dependency directories
+            // (node_modules, target, .build, .venv, Pods, .next, etc.) inside a real project.
+            guard DiskCleanupScanner.isVerifiedProjectArtifact(url) else { return false }
         }
         if scope == .permanentDelete {
             // Applications may be removed through the Uninstaller, never through the shredder.
@@ -350,6 +357,17 @@ enum FileSafety {
             let info = lstatInfo(url)
             guard info.exists else { return .accessDenied(L("Permission denied")) }
             if let before = item.fingerprint.modified, let after = info.modified, after.timeIntervalSince(before) > 86_400 {
+                return .changed
+            }
+            return nil
+        }
+        // Verified regenerable project artifact directories (e.g. node_modules with 50k+ files):
+        // isPathAllowed already re-verified the artifact marker on disk; verify directory lstat
+        // and modification timestamp without re-walking tens of thousands of dependency files.
+        if item.category == .projectArtifact {
+            let info = lstatInfo(url)
+            guard info.exists && info.isDirectory else { return .missing }
+            if let before = item.fingerprint.modified, let after = info.modified, abs(before.timeIntervalSince(after)) > 1.0 {
                 return .changed
             }
             return nil

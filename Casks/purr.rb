@@ -1,6 +1,6 @@
 cask "purr" do
-  version "1.11.2"
-  sha256 "b27e158b32df2dad7790fc987432fb06251317bb7538df3589a3738cc055a0ba"
+  version "1.12.0"
+  sha256 "024469e82bc3b0c3f88c028b9018ed88bbbbc2fba232285a7d40065ec955865e"
 
   url "https://github.com/Stijnus/purr/releases/download/v#{version}/Purr-#{version}.dmg"
   name "Purr"

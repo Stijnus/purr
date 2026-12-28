@@ -255,7 +255,7 @@ class BaseScanModel: ObservableObject {
 // MARK: - Disk cleanup
 
 final class DiskCleanupModel: BaseScanModel {
-    enum Mode: String { case cleanup, largeFiles, spaceMap, external }
+    enum Mode: String { case cleanup, projectArtifacts, largeFiles, spaceMap, external }
 
     @Published var mode: Mode = .cleanup
     @Published var externalVolume: VolumeInfo?
@@ -265,10 +265,14 @@ final class DiskCleanupModel: BaseScanModel {
     @Published var largeFileType: LargeFileType = .all
     @Published var largeFileAge: LargeFileAge = .any
     @Published var largeFileSort: LargeFileSort = .largest
+    @Published var projectArtifactsRoot: URL?
+    @Published var projectArtifactAge: ProjectArtifactAge = .days30
+    @Published var projectArtifactSort: ProjectArtifactSort = .largest
     @Published var driveChoices: [VolumeInfo] = []
 
     // Preserved per-mode reports so switching tabs never wipes prior results.
     @Published var cleanupReport: ScanReport?
+    @Published var projectArtifactsReport: ScanReport?
     @Published var largeFilesReport: ScanReport?
     @Published var externalReport: ScanReport?
 
@@ -282,6 +286,7 @@ final class DiskCleanupModel: BaseScanModel {
     @Published var spaceMapCache: [String: CachedSpaceMap] = [:]
 
     private var cleanupSelectedIDs: Set<String> = []
+    private var projectArtifactsSelectedIDs: Set<String> = []
     private var largeFilesSelectedIDs: Set<String> = []
     private var externalSelectedIDs: Set<String> = []
     private let cacheStore: ScanCacheStore
@@ -329,6 +334,12 @@ final class DiskCleanupModel: BaseScanModel {
                     largeFileIncludeLibrary = incLib
                 }
             }
+            if let pa = cached.projectArtifactsReport, pa.scannedAt >= cutoff {
+                projectArtifactsReport = pa
+                if let rootPath = cached.projectArtifactsRootPath {
+                    projectArtifactsRoot = URL(fileURLWithPath: rootPath, isDirectory: true)
+                }
+            }
         }
         let maps = cacheStore.loadSpaceMaps()
         if !maps.isEmpty {
@@ -355,17 +366,21 @@ final class DiskCleanupModel: BaseScanModel {
             largeFilesReport: largeFilesReport,
             largeFileRootPath: largeFileRoot?.path,
             largeFileMinimumSizeMB: minimumSizeMB,
-            largeFileIncludeLibrary: largeFileIncludeLibrary
+            largeFileIncludeLibrary: largeFileIncludeLibrary,
+            projectArtifactsReport: projectArtifactsReport,
+            projectArtifactsRootPath: projectArtifactsRoot?.path
         )
         cacheStore.save(payload, for: .diskReports)
     }
 
     func clearCachedResults() {
         cleanupReport = nil
+        projectArtifactsReport = nil
         largeFilesReport = nil
         externalReport = nil
         report = nil
         cleanupSelectedIDs.removeAll()
+        projectArtifactsSelectedIDs.removeAll()
         largeFilesSelectedIDs.removeAll()
         externalSelectedIDs.removeAll()
         selectedIDs.removeAll()
@@ -379,6 +394,7 @@ final class DiskCleanupModel: BaseScanModel {
     private func stashSelectionForCurrentMode() {
         switch mode {
         case .cleanup: cleanupSelectedIDs = selectedIDs
+        case .projectArtifacts: projectArtifactsSelectedIDs = selectedIDs
         case .largeFiles: largeFilesSelectedIDs = selectedIDs
         case .external: externalSelectedIDs = selectedIDs
         case .spaceMap: break
@@ -387,6 +403,25 @@ final class DiskCleanupModel: BaseScanModel {
 
     override func filteredItems(query: String) -> [ScanItem] {
         var base = super.filteredItems(query: query)
+        if mode == .projectArtifacts {
+            if let minDays = projectArtifactAge.minimumAgeDays {
+                let cutoff = Date().addingTimeInterval(-minDays * 86_400)
+                base = base.filter { ($0.projectLastModified ?? $0.fingerprint.modified ?? Date()) <= cutoff }
+            }
+            switch projectArtifactSort {
+            case .largest:
+                base.sort { $0.size == $1.size ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : $0.size > $1.size }
+            case .mostInactive:
+                base.sort {
+                    let da = $0.projectLastModified ?? $0.fingerprint.modified ?? .distantFuture
+                    let db = $1.projectLastModified ?? $1.fingerprint.modified ?? .distantFuture
+                    return da == db ? $0.size > $1.size : da < db
+                }
+            case .name:
+                base.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            }
+            return base
+        }
         guard mode == .largeFiles else { return base }
         if largeFileType != .all {
             base = base.filter { LargeFileType.classify(extension: $0.url.pathExtension) == largeFileType }
@@ -412,6 +447,7 @@ final class DiskCleanupModel: BaseScanModel {
         let mode = self.mode
         let volume = externalVolume?.url
         let root = largeFileRoot
+        let projectRoot = projectArtifactsRoot
         let threshold = max(1, minimumSizeMB) * 1_000_000
         // Scan all types/ages so switching Type/Age/Sort dropdowns filters
         // instantaneously over the cached report without re-walking disk.
@@ -421,10 +457,20 @@ final class DiskCleanupModel: BaseScanModel {
             ageFilter: .any,
             sort: .largest
         )
+        let projectOptions = DiskCleanupScanner.ProjectArtifactOptions(
+            roots: projectRoot.map { [$0] },
+            minimumAgeDays: nil,
+            minimumBytes: 1_000_000,
+            maxDepth: 6,
+            maxDirectories: 25_000,
+            timeBudgetSeconds: 30
+        )
         return { ignore, progress, cancelled in
             switch mode {
             case .cleanup:
                 return DiskCleanupScanner.scan(options: DiskCleanupScanner.Options(), ignoreList: ignore, progress: progress, cancelled: cancelled)
+            case .projectArtifacts:
+                return DiskCleanupScanner.scanProjectArtifacts(options: projectOptions, ignoreList: ignore, progress: progress, cancelled: cancelled)
             case .external:
                 guard let volume else { return ScanReport.empty() }
                 return DiskCleanupScanner.scan(options: DiskCleanupScanner.Options(includeTrash: true, externalVolume: volume), ignoreList: ignore, progress: progress, cancelled: cancelled)
@@ -446,6 +492,8 @@ final class DiskCleanupModel: BaseScanModel {
             extraRoots = [volume.url]
         } else if mode == .largeFiles, let root = largeFileRoot {
             extraRoots = [root]
+        } else if mode == .projectArtifacts, let root = projectArtifactsRoot {
+            extraRoots = [root]
         } else {
             extraRoots = []
         }
@@ -457,6 +505,10 @@ final class DiskCleanupModel: BaseScanModel {
         case .cleanup:
             cleanupReport = report
             cleanupSelectedIDs = []
+            persistDiskReports()
+        case .projectArtifacts:
+            projectArtifactsReport = report
+            projectArtifactsSelectedIDs = []
             persistDiskReports()
         case .largeFiles:
             largeFilesReport = report
@@ -596,6 +648,29 @@ final class DiskCleanupModel: BaseScanModel {
         report = nil
         selectedIDs = []
         externalSelectedIDs = []
+        startScan()
+    }
+
+    func selectProjectArtifactsMode() {
+        if mode != .projectArtifacts {
+            stashSelectionForCurrentMode()
+            mode = .projectArtifacts
+            extraRoots = projectArtifactsRoot.map { [$0] } ?? []
+            report = projectArtifactsReport
+            selectedIDs = projectArtifactsSelectedIDs
+        }
+        if projectArtifactsReport == nil && !isScanning {
+            startProjectArtifactsScan(root: projectArtifactsRoot)
+        }
+    }
+
+    func startProjectArtifactsScan(root: URL?) {
+        if mode != .projectArtifacts { stashSelectionForCurrentMode() }
+        mode = .projectArtifacts
+        projectArtifactsRoot = root
+        extraRoots = root.map { [$0] } ?? []
+        selectedIDs = []
+        projectArtifactsSelectedIDs = []
         startScan()
     }
 
@@ -751,6 +826,10 @@ final class DiskCleanupModel: BaseScanModel {
         if var c = cleanupReport {
             c.items.removeAll(where: matchesRemoved)
             cleanupReport = c
+        }
+        if var pa = projectArtifactsReport {
+            pa.items.removeAll(where: matchesRemoved)
+            projectArtifactsReport = pa
         }
         if var lf = largeFilesReport {
             lf.items.removeAll(where: matchesRemoved)

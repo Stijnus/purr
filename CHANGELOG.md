@@ -6,6 +6,14 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-28
+
+### Added
+
+- **Unused coding project files scanner in Disk Cleanup (Cleanup + new Projects tab)**: recursively scans your coding folders (`~/Developer`, `~/Projects`, `~/Code`, `~/Repos`, `~/workspace`, `~/Work`, `~/GitHub`, `~/src`, `~/Documents`, `~/Desktop`, or any chosen folder) up to 6 levels deep for heavy regenerable dependency and build-cache directories (`node_modules`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.angular`, Rust/Maven `target`, Swift `.build`, Xcode `DerivedData`, CocoaPods `Pods`, `Carthage`, Python `.venv`/`venv`/`__pycache__`, `.gradle`, `.dart_tool`, PHP Composer `vendor`) strictly corroborated by their project manifest/marker.
+- **Project inactivity detection & instant filtering**: estimates each project's last active date from Git refs/index and non-artifact project files so inactive projects (`30+ days`, `14+ days`, `3+ months`, `6+ months`, or `All projects`) can be sorted by size or inactivity and safely moved to the Trash with rebuild hints (`npm install`, `cargo build`, `swift build`, `pod install`, `uv sync`, etc.). Standard Cleanup scans also flag unused project folders inactive 30+ days (≥ 10 MB) under **Unused project files**.
+- **Dedicated `ActionScope.projectArtifact` safety boundary & AI Helper support**: `FileSafety` re-verifies on disk right before moving to Trash that each target is a genuine regenerable project artifact directory and hasn't changed since scan (blocking source files, documents, and project roots). AI Helper in Disk Cleanup → Projects includes project inactivity metadata and tailored prompts, with full Dutch and English localization.
+
 ## [1.11.2] - 2026-12-28
 
 ### Added & Improved
@@ -310,6 +318,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.12.0]: https://github.com/Stijnus/purr/releases/tag/v1.12.0
 [1.11.2]: https://github.com/Stijnus/purr/releases/tag/v1.11.2
 [1.11.1]: https://github.com/Stijnus/purr/releases/tag/v1.11.1
 [1.11.0]: https://github.com/Stijnus/purr/releases/tag/v1.11.0

@@ -3812,6 +3812,134 @@ enum SelfTest {
             return "recursive multi-level subfolder scanning, depth cap, protected/sensitive guards, nested undo and AI Helper subfolder trees verified"
         }
 
+        runner.test("Disk Cleanup scans unused coding project artifacts (node_modules, target, .build, .venv, Pods) safely and enforces projectArtifact scope") {
+            let fm = FileManager.default
+            let devRoot = home.appendingPathComponent("Developer", isDirectory: true)
+            let staleNode = devRoot.appendingPathComponent("old-web-app", isDirectory: true)
+            let activeNode = devRoot.appendingPathComponent("active-web-app", isDirectory: true)
+            let staleRust = devRoot.appendingPathComponent("nested/rust-cli", isDirectory: true)
+            let staleSwift = devRoot.appendingPathComponent("nested/swift-pkg", isDirectory: true)
+            let stalePy = devRoot.appendingPathComponent("nested/py-tool", isDirectory: true)
+            let fakeTarget = devRoot.appendingPathComponent("not-a-project/target", isDirectory: true)
+            let fakeVenv = devRoot.appendingPathComponent("not-a-venv/venv", isDirectory: true)
+
+            try fm.createDirectory(at: staleNode.appendingPathComponent("node_modules/pkg/node_modules", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: staleNode.appendingPathComponent(".next", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: activeNode.appendingPathComponent("node_modules/pkg", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: staleRust.appendingPathComponent("target/debug", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: staleSwift.appendingPathComponent(".build/debug", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: stalePy.appendingPathComponent(".venv/lib", isDirectory: true), withIntermediateDirectories: true)
+            try fm.createDirectory(at: fakeTarget, withIntermediateDirectories: true)
+            try fm.createDirectory(at: fakeVenv, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: devRoot) }
+
+            let payload2MB = Data(repeating: 0x41, count: 1_500_000)
+            let stalePkgJSON = staleNode.appendingPathComponent("package.json")
+            let activePkgJSON = activeNode.appendingPathComponent("package.json")
+            let cargoToml = staleRust.appendingPathComponent("Cargo.toml")
+            let packageSwift = staleSwift.appendingPathComponent("Package.swift")
+            let pyvenvCfg = stalePy.appendingPathComponent(".venv/pyvenv.cfg")
+
+            try Data("{\"name\":\"old\"}".utf8).write(to: stalePkgJSON)
+            try payload2MB.write(to: staleNode.appendingPathComponent("node_modules/pkg/bundle.js"))
+            try payload2MB.write(to: staleNode.appendingPathComponent("node_modules/pkg/node_modules/inner.js"))
+            try payload2MB.write(to: staleNode.appendingPathComponent(".next/cache.bin"))
+
+            try Data("{\"name\":\"active\"}".utf8).write(to: activePkgJSON)
+            try payload2MB.write(to: activeNode.appendingPathComponent("node_modules/pkg/bundle.js"))
+
+            try Data("[package]\nname = \"cli\"".utf8).write(to: cargoToml)
+            try payload2MB.write(to: staleRust.appendingPathComponent("target/debug/bin"))
+
+            try Data("// swift-tools-version: 5.9".utf8).write(to: packageSwift)
+            try payload2MB.write(to: staleSwift.appendingPathComponent(".build/debug/app"))
+
+            try Data("home = /usr/bin".utf8).write(to: pyvenvCfg)
+            try payload2MB.write(to: stalePy.appendingPathComponent(".venv/lib/site.bin"))
+
+            try payload2MB.write(to: fakeTarget.appendingPathComponent("keep.dat"))
+            try payload2MB.write(to: fakeVenv.appendingPathComponent("keep.dat"))
+
+            // Mark stale projects as 60 days old while activeNode stays touched today
+            let oldDate = Date().addingTimeInterval(-60 * 86_400)
+            for p in [
+                stalePkgJSON, staleNode,
+                staleNode.appendingPathComponent("node_modules"),
+                staleNode.appendingPathComponent(".next"),
+                cargoToml, staleRust, staleRust.appendingPathComponent("target"),
+                packageSwift, staleSwift, staleSwift.appendingPathComponent(".build"),
+                pyvenvCfg, stalePy, stalePy.appendingPathComponent(".venv")
+            ] {
+                try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: p.path)
+            }
+
+            // 1. All-ages scan discovers every verified artifact across nested subfolders, ignores unverified target/venv & nested node_modules
+            let allReport = DiskCleanupScanner.scanProjectArtifacts(
+                options: DiskCleanupScanner.ProjectArtifactOptions(roots: [devRoot], minimumAgeDays: nil, minimumBytes: 500_000, maxDepth: 6),
+                ignoreList: [],
+                progress: { _ in },
+                cancelled: { false }
+            )
+            let foundPaths = Set(allReport.items.map { FileSafety.canonicalPath($0.path) })
+            let canon: (URL) -> String = { FileSafety.canonicalPath($0.path) }
+            try expect(foundPaths.contains(canon(staleNode.appendingPathComponent("node_modules"))), "stale node_modules missing: \(foundPaths)")
+            try expect(foundPaths.contains(canon(staleNode.appendingPathComponent(".next"))), "stale .next missing")
+            try expect(foundPaths.contains(canon(activeNode.appendingPathComponent("node_modules"))), "active node_modules missing in all-ages scan")
+            try expect(foundPaths.contains(canon(staleRust.appendingPathComponent("target"))), "nested Rust target missing")
+            try expect(foundPaths.contains(canon(staleSwift.appendingPathComponent(".build"))), "nested Swift .build missing")
+            try expect(foundPaths.contains(canon(stalePy.appendingPathComponent(".venv"))), "nested Python .venv missing")
+            try expect(!foundPaths.contains(canon(fakeTarget)), "unverified target/ without Cargo.toml must NOT be flagged")
+            try expect(!foundPaths.contains(canon(fakeVenv)), "unverified venv/ without pyvenv.cfg must NOT be flagged")
+            try expect(!foundPaths.contains(canon(staleNode.appendingPathComponent("node_modules/pkg/node_modules"))), "nested node_modules inside node_modules must not be double-counted")
+
+            // 2. Stale-only scan (30+ days inactive) excludes activeNode while keeping all stale projects
+            let staleReport = DiskCleanupScanner.scanProjectArtifacts(
+                options: DiskCleanupScanner.ProjectArtifactOptions(roots: [devRoot], minimumAgeDays: 30, minimumBytes: 500_000, maxDepth: 6),
+                ignoreList: [],
+                progress: { _ in },
+                cancelled: { false }
+            )
+            let stalePaths = Set(staleReport.items.map { FileSafety.canonicalPath($0.path) })
+            try expect(stalePaths.contains(canon(staleNode.appendingPathComponent("node_modules"))), "stale node_modules missing from 30d scan")
+            try expect(stalePaths.contains(canon(staleRust.appendingPathComponent("target"))), "stale Rust target missing from 30d scan")
+            try expect(!stalePaths.contains(canon(activeNode.appendingPathComponent("node_modules"))), "recently active project must be excluded by 30d stale filter")
+
+            // 3. FileSafety.projectArtifact refuses non-artifact source/docs/project roots, but allows verified node_modules & blocks modified-after-scan
+            let fakeDocItem = ScanItem.make(url: stalePkgJSON, category: .projectArtifact, size: 16, fingerprint: FileSafety.fingerprint(of: stalePkgJSON)!, location: "old-web-app", scope: .projectArtifact)
+            let fakeProjectRootItem = ScanItem.make(url: staleNode, category: .projectArtifact, size: 100, fingerprint: FileSafety.fingerprint(of: staleNode)!, location: "Developer", scope: .projectArtifact)
+            try expect(FileSafety.validate(fakeDocItem, scope: .projectArtifact) == .outsideScope, "package.json must be refused under projectArtifact scope")
+            try expect(FileSafety.validate(fakeProjectRootItem, scope: .projectArtifact) == .outsideScope, "project root folder must be refused under projectArtifact scope")
+
+            let staleNodeModCanon = canon(staleNode.appendingPathComponent("node_modules"))
+            let staleNodeModItem = staleReport.items.first(where: { FileSafety.canonicalPath($0.path) == staleNodeModCanon })!
+            try expect(FileSafety.validate(staleNodeModItem, scope: .projectArtifact) == nil, "verified stale node_modules should validate cleanly")
+            let trashed = FileSafety.moveToTrash([staleNodeModItem], scope: .projectArtifact, ignoreList: [])
+            try expect(trashed.successCount == 1, "verified node_modules failed to move to Trash: \(trashed.results.first?.message ?? "")")
+            try expect(!fm.fileExists(atPath: staleNodeModItem.path), "trashed node_modules still on disk")
+            try expect(fm.fileExists(atPath: stalePkgJSON.path), "project source package.json must remain intact!")
+
+            // 4. DiskCleanupModel instant inactivity filter & AIHelper .projectArtifacts context
+            try MainActor.assumeIsolated {
+                let app = AppModel()
+                app.disk.mode = .projectArtifacts
+                app.disk.projectArtifactsReport = allReport
+                app.disk.report = allReport
+                app.disk.projectArtifactAge = .days30
+                let activeCanon = canon(activeNode.appendingPathComponent("node_modules"))
+                let filtered30 = app.disk.filteredItems(query: "")
+                try expect(!filtered30.contains { FileSafety.canonicalPath($0.path) == activeCanon }, "30d UI filter should hide active project")
+                app.disk.projectArtifactAge = .all
+                let filteredAll = app.disk.filteredItems(query: "")
+                try expect(filteredAll.contains { FileSafety.canonicalPath($0.path) == activeCanon }, "All filter should include active project")
+
+                let aiCtx = AIHelperContextBuilder.buildModuleContext(app: app, module: .disk)
+                try expect(aiCtx.baseContextJSON.contains("filtered_project_artifacts"), "AI Helper missing projectArtifacts scopeNote")
+                try expect(aiCtx.baseContextJSON.contains("projectLastActivity"), "AI Helper missing projectLastActivity")
+            }
+
+            return "recursive project artifacts (node_modules, target, .build, .venv, .next), inactivity detection, projectArtifact safety scope and AI Helper verified"
+        }
+
         runner.test("Global AI Helper sanitizes paths/secrets/IPs/privacy across all 14 screens and parses streamed read-only advice") {
             // Privacy sanitizer checks: strips home path + real username + masks sensitive files & parent folders
             let sensitiveURL = home.appendingPathComponent("Downloads/google-services.json")

@@ -16,6 +16,8 @@ struct CachedDiskReports: Codable, Sendable {
     var largeFileRootPath: String?
     var largeFileMinimumSizeMB: Int64?
     var largeFileIncludeLibrary: Bool?
+    var projectArtifactsReport: ScanReport? = nil
+    var projectArtifactsRootPath: String? = nil
 }
 
 struct CachedPrivacyScan: Codable, Sendable {

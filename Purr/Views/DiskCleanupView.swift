@@ -19,8 +19,8 @@ struct DiskCleanupView: View {
             let items = visibleItems.filter { $0.category == category }
             guard !items.isEmpty else { return nil }
             let sorted: [ScanItem]
-            if category == .largeFile {
-                // Respect the user's chosen Large Files sort order.
+            if category == .largeFile || (category == .projectArtifact && model.mode == .projectArtifacts) {
+                // Respect the user's chosen Large Files or Projects sort order.
                 sorted = items
             } else {
                 sorted = items.sorted {
@@ -62,6 +62,11 @@ struct DiskCleanupView: View {
                     .padding(.bottom, model.mode == .cleanup ? 0 : 10)
                 if model.mode == .largeFiles {
                     largeFileFilterBar
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 8)
+                } else if model.mode == .projectArtifacts {
+                    projectArtifactsFilterBar
                         .padding(.horizontal, Layout.horizontalPadding)
                         .contentColumn()
                         .padding(.bottom, 8)
@@ -123,6 +128,14 @@ struct DiskCleanupView: View {
     @ViewBuilder
     private var emptyViewForMode: some View {
         switch model.mode {
+        case .projectArtifacts:
+            EmptyStateView(
+                icon: "chevron.left.forwardslash.chevron.right",
+                title: L("Find unused project build & dependency folders"),
+                message: L("Scans your coding folders recursively for regenerable node_modules, target, .build, .venv, Pods, .next and similar folders from inactive projects. Nothing is deleted without confirmation."),
+                actionTitle: L("Scan Code Projects"),
+                action: { model.startProjectArtifactsScan(root: model.projectArtifactsRoot) }
+            )
         case .largeFiles:
             EmptyStateView(
                 icon: "doc.zipper",
@@ -143,7 +156,7 @@ struct DiskCleanupView: View {
             EmptyStateView(
                 icon: "internaldrive",
                 title: L("Scan your Mac to see what can go."),
-                message: L("Read-only scan covering caches, developer & AI tool caches, old installers, logs, crash reports and Trash. Nothing changes until you confirm."),
+                message: L("Read-only scan covering caches, developer & AI tool caches, unused project files (node_modules, target, .venv), old installers, logs, crash reports and Trash. Nothing changes until you confirm."),
                 actionTitle: L("Scan for junk"),
                 action: { model.startScan() }
             )
@@ -185,6 +198,9 @@ struct DiskCleanupView: View {
         HStack(spacing: 6) {
             modePill(.cleanup, title: L("Cleanup"), symbol: "sparkles") {
                 model.selectCleanupMode()
+            }
+            modePill(.projectArtifacts, title: L("Projects"), symbol: "chevron.left.forwardslash.chevron.right") {
+                model.selectProjectArtifactsMode()
             }
             modePill(.largeFiles, title: L("Large files"), symbol: "doc.zipper") {
                 model.selectLargeFilesMode()
@@ -242,6 +258,46 @@ struct DiskCleanupView: View {
         .buttonStyle(.plain)
     }
 
+    private var projectArtifactsFilterBar: some View {
+        HStack(spacing: 8) {
+            Picker(L("Inactivity"), selection: $model.projectArtifactAge) {
+                ForEach(ProjectArtifactAge.allCases) { age in Text(age.title).tag(age) }
+            }
+            .labelsHidden()
+            .frame(width: 158)
+
+            Picker(L("Sort"), selection: $model.projectArtifactSort) {
+                ForEach(ProjectArtifactSort.allCases) { sort in Text(sort.title).tag(sort) }
+            }
+            .labelsHidden()
+            .frame(width: 150)
+
+            Button(L("Choose Folder…")) {
+                chooseProjectArtifactsFolder()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(model.isScanning)
+
+            if model.projectArtifactsRoot != nil {
+                Button(L("Default Folders")) {
+                    model.startProjectArtifactsScan(root: nil)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.isScanning)
+            }
+
+            Spacer()
+            Button(L("Scan Again")) {
+                model.startProjectArtifactsScan(root: model.projectArtifactsRoot)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(model.isScanning)
+        }
+    }
+
     private var largeFileFilterBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -295,6 +351,9 @@ struct DiskCleanupView: View {
         let title: String
         let message: String
         switch model.mode {
+        case .projectArtifacts:
+            title = L("Unused project files")
+            message = L("Find heavy regenerable folders (node_modules, target, .build, .venv, Pods, .next) inside inactive coding projects. Moves safely to Trash.")
         case .largeFiles:
             title = L("Large files")
             message = L("Find your largest files by size, type and age. Preview with Quick Look, move to Trash, or offload to an external drive.")
@@ -306,7 +365,7 @@ struct DiskCleanupView: View {
             message = L("Inspect Trash and temporary files on a connected external drive.")
         case .cleanup:
             title = L("Disk Cleanup")
-            message = L("Caches, developer & AI tool caches, old installers, logs, crash reports and temporary files for your account.")
+            message = L("Caches, developer & AI tool caches, unused project files (node_modules, target, .venv), old installers, logs, crash reports and temporary files.")
         }
         return ModuleHeader(module: .disk, title: title, message: message) {
             Button {
@@ -322,6 +381,7 @@ struct DiskCleanupView: View {
             HeaderMoreMenu {
                 Button(L("Scan for junk")) { model.switchToCleanup() }
                 Divider()
+                Button(L("Scan code projects…")) { chooseProjectArtifactsFolder() }
                 Button(L("Large files…")) { chooseLargeFileFolder() }
                 Button(L("Map custom folder…")) { chooseSpaceMapFolder() }
                 Button(L("Scan external drive…")) { openExternalPicker() }
@@ -339,7 +399,18 @@ struct DiskCleanupView: View {
 
     @ViewBuilder
     private var modeBanner: some View {
-        if model.mode == .largeFiles, let root = model.largeFileRoot {
+        if model.mode == .projectArtifacts {
+            let scopeLabel = model.projectArtifactsRoot.map { PathDisplay.short($0.path) }
+                ?? L("Developer, Projects, Code, Documents & Desktop")
+            BannerView(
+                icon: "chevron.left.forwardslash.chevron.right",
+                title: L("Project artifacts in %@", scopeLabel),
+                message: L("Shows verified regenerable folders (node_modules, target, .build, .venv, Pods, .next) sorted by size or project inactivity. Source code is never touched."),
+                tint: Palette.violet,
+                actionTitle: L("Choose Folder…"),
+                action: { chooseProjectArtifactsFolder() }
+            )
+        } else if model.mode == .largeFiles, let root = model.largeFileRoot {
             BannerView(
                 icon: "doc.zipper",
                 title: L("Large files in %@", root.lastPathComponent),
@@ -361,9 +432,14 @@ struct DiskCleanupView: View {
     }
 
     private func stats(_ report: ScanReport) -> some View {
-        let found = model.items.filter {
-            ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate
-        }.count
+        let filteredEstimate: Int64 = model.mode == .projectArtifacts
+            ? visibleItems.filter { model.isSelectable($0) }.reduce(0) { $0 + $1.size }
+            : model.estimatedBytes
+        let found = model.mode == .projectArtifacts
+            ? visibleItems.filter { model.isSelectable($0) }.count
+            : model.items.filter {
+                ($0.category != .trash || $0.isExternal) && !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate
+            }.count
         let selectableIDs = Set(visibleItems.filter { model.isSelectable($0) }.map(\.id))
         let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedIDs)
         let selected = model.selectedItems()
@@ -384,7 +460,7 @@ struct DiskCleanupView: View {
         }
         return SummaryCard(
             label: L("Estimated removable"),
-            value: Fmt.bytes(model.estimatedBytes),
+            value: Fmt.bytes(filteredEstimate),
             caption: found == 1 ? L("1 item found") : L("%d items found", found),
             facts: facts
         ) {
@@ -407,7 +483,7 @@ struct DiskCleanupView: View {
         List(selection: $model.selectedIDs) {
             ForEach(groups) { group in
                 Section {
-                    if group.category == .largeFile {
+                    if group.category == .largeFile || (group.category == .projectArtifact && model.mode == .projectArtifacts) {
                         ForEach(group.items) { item in
                             ScanItemRow(
                                 item: item,
@@ -455,10 +531,17 @@ struct DiskCleanupView: View {
         .overlay {
             if visibleItems.isEmpty {
                 let isSearching = !app.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let isProjectFilterEmpty = model.mode == .projectArtifacts && !model.items.isEmpty && model.projectArtifactAge != .all
                 EmptyStateView(
                     icon: isSearching ? "magnifyingglass" : "checkmark.seal",
-                    title: isSearching ? L("No results") : L("All clean"),
-                    message: isSearching ? L("Try a different search.") : L("Purr found nothing to remove.")
+                    title: isSearching ? L("No results") : (isProjectFilterEmpty ? L("No inactive project folders match") : L("All clean")),
+                    message: isSearching
+                        ? L("Try a different search.")
+                        : (isProjectFilterEmpty
+                           ? L("Found %d project artifact folders overall, but all were active more recently than the selected inactivity filter.", model.items.count)
+                           : L("Purr found nothing to remove.")),
+                    actionTitle: isProjectFilterEmpty ? L("Show All Projects") : nil,
+                    action: isProjectFilterEmpty ? { model.projectArtifactAge = .all } : nil
                 )
             }
         }
@@ -564,6 +647,19 @@ struct DiskCleanupView: View {
             model.toast(L("No external drive was found."))
         } else {
             showDrivePicker = true
+        }
+    }
+
+    private func chooseProjectArtifactsFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = L("Scan Folder")
+        panel.message = L("Choose a coding projects folder to scan recursively for unused node_modules, target, .build, .venv, Pods and similar build caches.")
+        panel.directoryURL = model.projectArtifactsRoot ?? AppPaths.home.appendingPathComponent("Developer", isDirectory: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            model.startProjectArtifactsScan(root: url)
         }
     }
 

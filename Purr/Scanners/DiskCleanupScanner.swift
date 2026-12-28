@@ -69,14 +69,65 @@ enum LargeFileSort: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum ProjectArtifactAge: String, CaseIterable, Identifiable, Codable, Sendable {
+    case days30, days14, months3, months6, all
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .days14: return L("Inactive 14+ days")
+        case .days30: return L("Inactive 30+ days")
+        case .months3: return L("Inactive 3+ months")
+        case .months6: return L("Inactive 6+ months")
+        case .all: return L("All projects")
+        }
+    }
+
+    var minimumAgeDays: Double? {
+        switch self {
+        case .days14: return 14
+        case .days30: return 30
+        case .months3: return 90
+        case .months6: return 180
+        case .all: return nil
+        }
+    }
+}
+
+enum ProjectArtifactSort: String, CaseIterable, Identifiable, Codable, Sendable {
+    case largest, mostInactive, name
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .largest: return L("Largest first")
+        case .mostInactive: return L("Most inactive first")
+        case .name: return L("Name")
+        }
+    }
+}
+
 enum DiskCleanupScanner {
     struct Options: Sendable {
         var includeTrash = true
         var externalVolume: URL? = nil
         var includeTemporary = true
         var includeDeveloperCaches = true
+        var includeProjectArtifacts = true
+        var projectArtifactStaleDays: Double = 30
         var includeAIData = true
         var includeOldInstallers = true
+    }
+
+    struct ProjectArtifactOptions: Sendable {
+        var roots: [URL]? = nil
+        var minimumAgeDays: Double? = nil
+        var minimumBytes: Int64 = 1_000_000
+        var maxDepth: Int = 6
+        var maxDirectories: Int = 25_000
+        var timeBudgetSeconds: TimeInterval = 25
     }
 
     struct LargeFileOptions: Sendable {
@@ -111,13 +162,33 @@ enum DiskCleanupScanner {
             items += caches
 
             if options.includeDeveloperCaches {
-                progress(ScanProgress(fraction: 0.36, message: L("Scanning %@…", L("Developer caches"))))
+                progress(ScanProgress(fraction: 0.34, message: L("Scanning %@…", L("Developer caches"))))
                 if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
                 let devItems = scanDeveloperCaches(ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
                 // Remove any generic ~/Library/Caches duplicate (such as Homebrew) when claimed by Developer caches.
                 let devPaths = Set(devItems.map { FileSafety.canonicalPathPreservingLastComponent($0.path) })
                 items.removeAll { $0.category == .cache && devPaths.contains(FileSafety.canonicalPathPreservingLastComponent($0.path)) }
                 items += devItems
+            }
+
+            if options.includeProjectArtifacts {
+                progress(ScanProgress(fraction: 0.40, message: L("Scanning %@…", L("Unused project files"))))
+                if cancelled() { return report(started: started, items: items, skipped: skipped, notes: notes) }
+                let projReport = scanProjectArtifacts(
+                    options: ProjectArtifactOptions(
+                        roots: nil,
+                        minimumAgeDays: options.projectArtifactStaleDays,
+                        minimumBytes: 10_000_000,
+                        maxDepth: 6,
+                        maxDirectories: 15_000,
+                        timeBudgetSeconds: 12
+                    ),
+                    ignoreList: ignoreList,
+                    progress: { _ in },
+                    cancelled: cancelled
+                )
+                items += projReport.items
+                skipped += projReport.skipped
             }
 
             if options.includeAIData {
@@ -190,14 +261,15 @@ enum DiskCleanupScanner {
         switch category {
         case .cache: return 0
         case .developerCache: return 1
-        case .aiData: return 2
-        case .oldInstaller: return 3
-        case .logs: return 4
-        case .crashReports: return 5
-        case .temporary: return 6
-        case .largeFile: return 7
-        case .trash: return 8
-        default: return 9
+        case .projectArtifact: return 2
+        case .aiData: return 3
+        case .oldInstaller: return 4
+        case .logs: return 5
+        case .crashReports: return 6
+        case .temporary: return 7
+        case .largeFile: return 8
+        case .trash: return 9
+        default: return 10
         }
     }
 
@@ -347,6 +419,347 @@ enum DiskCleanupScanner {
         cancelled: @escaping @Sendable () -> Bool
     ) -> [ScanItem] {
         scanCuratedTargets(developerTargets, category: .developerCache, ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+    }
+
+    // MARK: Unused coding project build & dependency artifacts (node_modules, target, .build, .venv, Pods, .next, etc.)
+
+    struct ProjectArtifactMatch: Sendable {
+        var ecosystem: String
+        var rebuildHint: String
+        var minimumSizeOverride: Int64? = nil
+    }
+
+    /// Names of regenerable dependency / build-cache directories recognized by the project scanner.
+    static let projectArtifactFolderNames: Set<String> = [
+        "node_modules", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular",
+        "target", ".build", "DerivedData", "Pods", "Carthage",
+        ".venv", "venv", "__pycache__", ".gradle", ".dart_tool", "vendor"
+    ]
+
+    /// Dot-prefixed artifact names that the BFS walker must inspect rather than skipping as hidden folders.
+    private static let dotPrefixedArtifactNames: Set<String> = [
+        ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular",
+        ".build", ".venv", ".gradle", ".dart_tool"
+    ]
+
+    /// Verifies that `url` is a real (non-symlink) directory matching a strictly regenerable
+    /// coding project artifact inside a corroborated project directory.
+    /// Used both during scanning AND by `FileSafety.isPathAllowed(..., scope: .projectArtifact)`.
+    static func matchProjectArtifact(at url: URL) -> ProjectArtifactMatch? {
+        let info = FileSafety.lstatInfo(url)
+        guard info.exists && info.isDirectory && !info.isSymlink else { return nil }
+        let name = url.lastPathComponent
+        guard projectArtifactFolderNames.contains(name) else { return nil }
+
+        let parent = url.deletingLastPathComponent()
+        let fm = FileManager.default
+        func hasSibling(_ sibling: String) -> Bool {
+            fm.fileExists(atPath: parent.appendingPathComponent(sibling).path)
+        }
+        func hasSiblingSuffix(_ suffix: String) -> Bool {
+            guard let list = try? fm.contentsOfDirectory(atPath: parent.path) else { return false }
+            return list.contains { $0.lowercased().hasSuffix(suffix) }
+        }
+
+        switch name {
+        case "node_modules":
+            guard hasSibling("package.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Node.js", rebuildHint: "npm install")
+        case ".next":
+            guard hasSibling("package.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Next.js", rebuildHint: "npm run build")
+        case ".nuxt":
+            guard hasSibling("package.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Nuxt", rebuildHint: "npm run build")
+        case ".svelte-kit":
+            guard hasSibling("package.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "SvelteKit", rebuildHint: "npm run build")
+        case ".turbo":
+            guard hasSibling("package.json") || hasSibling("turbo.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Turborepo", rebuildHint: L("rebuilt automatically"))
+        case ".parcel-cache":
+            guard hasSibling("package.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Parcel", rebuildHint: L("rebuilt automatically"))
+        case ".angular":
+            guard hasSibling("angular.json") || hasSibling("package.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Angular", rebuildHint: "ng build")
+        case "target":
+            if hasSibling("Cargo.toml") {
+                return ProjectArtifactMatch(ecosystem: "Rust", rebuildHint: "cargo build")
+            }
+            if hasSibling("pom.xml") {
+                return ProjectArtifactMatch(ecosystem: "Maven", rebuildHint: "mvn compile")
+            }
+            return nil
+        case ".build":
+            guard hasSibling("Package.swift") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Swift Package", rebuildHint: "swift build")
+        case "DerivedData":
+            guard hasSibling(".git") || hasSiblingSuffix(".xcodeproj") || hasSiblingSuffix(".xcworkspace") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Xcode", rebuildHint: L("rebuilt on next build"))
+        case "Pods":
+            guard hasSibling("Podfile") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "CocoaPods", rebuildHint: "pod install")
+        case "Carthage":
+            guard hasSibling("Cartfile") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Carthage", rebuildHint: "carthage bootstrap")
+        case ".venv", "venv":
+            guard fm.fileExists(atPath: url.appendingPathComponent("pyvenv.cfg").path) else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Python", rebuildHint: "uv sync / pip install")
+        case "__pycache__":
+            let hasPythonProject = hasSibling("pyproject.toml") || hasSibling("requirements.txt") || hasSibling("setup.py") || hasSiblingSuffix(".py")
+            guard hasPythonProject else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Python", rebuildHint: L("recreated automatically"), minimumSizeOverride: 1_000_000)
+        case ".gradle":
+            guard hasSibling("build.gradle") || hasSibling("build.gradle.kts") || hasSibling("settings.gradle") || hasSibling("settings.gradle.kts") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Gradle", rebuildHint: "./gradlew build")
+        case ".dart_tool":
+            guard hasSibling("pubspec.yaml") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "Dart / Flutter", rebuildHint: "flutter pub get")
+        case "vendor":
+            guard hasSibling("composer.json") else { return nil }
+            return ProjectArtifactMatch(ecosystem: "PHP Composer", rebuildHint: "composer install")
+        default:
+            return nil
+        }
+    }
+
+    static func isVerifiedProjectArtifact(_ url: URL) -> Bool {
+        matchProjectArtifact(at: url) != nil
+    }
+
+    /// Standard user-space developer roots scanned when the user doesn't specify a custom folder.
+    static func defaultProjectRoots() -> [URL] {
+        let candidates = [
+            "Developer", "Projects", "Code", "Repos", "workspace", "Workspace",
+            "Work", "GitHub", "src", "Documents", "Desktop"
+        ]
+        var found: [URL] = []
+        var seenCanon = Set<String>()
+        let fm = FileManager.default
+        for name in candidates {
+            let url = AppPaths.home.appendingPathComponent(name, isDirectory: true).standardizedFileURL
+            let info = FileSafety.lstatInfo(url)
+            guard info.exists && info.isDirectory && !info.isSymlink else { continue }
+            guard fm.isReadableFile(atPath: url.path) else { continue }
+            let canon = FileSafety.canonicalPath(url.path).lowercased()
+            if seenCanon.insert(canon).inserted {
+                found.append(url)
+            }
+        }
+        return found
+    }
+
+    /// Estimates when a coding project was last actively worked on using Git refs/index
+    /// and non-artifact project files, falling back to the artifact folder's modification date.
+    static func projectLastActivityDate(projectDir: URL, artifactURL: URL) -> Date? {
+        var latest: Date?
+        func consider(_ date: Date?) {
+            guard let date else { return }
+            if let current = latest {
+                if date > current { latest = date }
+            } else {
+                latest = date
+            }
+        }
+
+        // Fast Git metadata checks (reflects last commit, checkout, pull, or stage).
+        let gitDir = projectDir.appendingPathComponent(".git", isDirectory: true)
+        for rel in ["HEAD", "index", "FETCH_HEAD", "logs/HEAD"] {
+            let info = FileSafety.lstatInfo(gitDir.appendingPathComponent(rel))
+            if info.exists { consider(info.modified) }
+        }
+
+        // Check immediate non-artifact children of the project directory.
+        if let children = try? FileManager.default.contentsOfDirectory(
+            at: projectDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: []
+        ) {
+            for child in children.prefix(80) {
+                let name = child.lastPathComponent
+                if name == ".DS_Store" || name == ".git" || projectArtifactFolderNames.contains(name) {
+                    continue
+                }
+                let info = FileSafety.lstatInfo(child)
+                if info.exists && !info.isSymlink {
+                    consider(info.modified)
+                }
+            }
+        }
+
+        if latest == nil {
+            consider(FileSafety.lstatInfo(artifactURL).modified)
+        }
+        return latest
+    }
+
+    static func scanProjectArtifacts(
+        options: ProjectArtifactOptions = ProjectArtifactOptions(),
+        ignoreList: [String],
+        progress: @escaping @Sendable (ScanProgress) -> Void,
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> ScanReport {
+        let started = Date()
+        let roots = (options.roots ?? defaultProjectRoots()).map(\.standardizedFileURL)
+        var items: [ScanItem] = []
+        var skipped: [SkippedItem] = []
+        var notes: [String] = []
+        let now = Date()
+
+        guard !roots.isEmpty else {
+            notes.append(L("No coding project folders found. Choose a folder to scan for unused node_modules, target, .build, .venv, Pods and other project artifacts."))
+            return ScanReport(scannedAt: now, items: [], skipped: [], notes: notes, duration: Date().timeIntervalSince(started))
+        }
+
+        let libraryCanon = FileSafety.canonicalPath(AppPaths.library.path)
+        let appsCanon = FileSafety.canonicalPath(AppPaths.applications.path)
+        let skippedBundleExtensions: Set<String> = [
+            "app", "photoslibrary", "musiclibrary", "tvlibrary", "framework", "bundle",
+            "xcodeproj", "xcworkspace", "playground", "vmwarevm", "pvm", "utm", "sparsebundle", "dmg", "pkg"
+        ]
+        let skippedSystemNames: Set<String> = [
+            ".git", ".hg", ".svn", ".Trash", ".Trashes", ".Spotlight-V100", ".fseventsd",
+            ".DocumentRevisions-V100", ".TemporaryItems", "Backups.backupdb",
+            "Pictures", "Movies", "Music"
+        ]
+
+        var queue: [(url: URL, depth: Int)] = []
+        var seenCanonDirs = Set<String>()
+        for root in roots {
+            let canon = FileSafety.canonicalPath(root.path).lowercased()
+            if seenCanonDirs.insert(canon).inserted {
+                queue.append((root, 0))
+            }
+        }
+
+        var queueIndex = 0
+        var visitedDirs = 0
+        var budgetReached = false
+        let maxDepth = max(1, min(options.maxDepth, 8))
+
+        while queueIndex < queue.count {
+            if cancelled() { break }
+            if visitedDirs >= options.maxDirectories || Date().timeIntervalSince(started) >= options.timeBudgetSeconds {
+                budgetReached = true
+                break
+            }
+            let current = queue[queueIndex]
+            queueIndex += 1
+            visitedDirs += 1
+            if visitedDirs % 150 == 0 {
+                let frac = min(0.92, 0.06 + Double(visitedDirs) / Double(max(1, options.maxDirectories)) * 0.8)
+                progress(ScanProgress(fraction: frac, message: L("Scanning %@…", current.url.lastPathComponent)))
+            }
+
+            let children = listChildren(of: current.url, category: .projectArtifact, skipped: &skipped)
+            for child in children {
+                if cancelled() { break }
+                if Date().timeIntervalSince(started) >= options.timeBudgetSeconds {
+                    budgetReached = true
+                    break
+                }
+                let name = child.lastPathComponent
+                if name.hasPrefix(".") && !dotPrefixedArtifactNames.contains(name) {
+                    continue
+                }
+                if skippedSystemNames.contains(name) {
+                    continue
+                }
+                let info = FileSafety.lstatInfo(child)
+                guard info.exists && info.isDirectory else { continue }
+                if info.isSymlink { continue }
+                let ext = child.pathExtension.lowercased()
+                if !ext.isEmpty && skippedBundleExtensions.contains(ext) {
+                    continue
+                }
+                let childCanon = FileSafety.canonicalPath(child.path)
+                if FileSafety.isInsideCaseInsensitive(childCanon, root: libraryCanon)
+                    || FileSafety.isInsideCaseInsensitive(childCanon, root: appsCanon) {
+                    continue
+                }
+                if blocksIgnored(child, ignoreList) {
+                    skipped.append(SkippedItem(path: PathDisplay.short(child.path), reason: L("This folder is on the ignore list."), category: .projectArtifact))
+                    continue
+                }
+
+                // Check if this directory is a verified regenerable project artifact.
+                if let match = matchProjectArtifact(at: child) {
+                    let projectDir = child.deletingLastPathComponent()
+                    let activityDate = projectLastActivityDate(projectDir: projectDir, artifactURL: child)
+                    if let minDays = options.minimumAgeDays {
+                        guard let activityDate, now.timeIntervalSince(activityDate) >= minDays * 86_400 else {
+                            // Project was touched recently — skip artifact and do NOT descend inside it.
+                            continue
+                        }
+                    }
+                    let measured = FileSafety.directorySize(child, deadline: 10)
+                    let minBytes = max(options.minimumBytes, match.minimumSizeOverride ?? 0)
+                    guard measured.size >= minBytes else { continue }
+
+                    let fp = FileFingerprint(
+                        size: measured.size,
+                        modified: info.modified,
+                        isDirectory: true,
+                        childCount: measured.count
+                    )
+                    let projectName = projectDir.lastPathComponent
+                    let ageText = activityDate.map { Fmt.relativeDay($0, now: now) } ?? L("Unknown age")
+                    let daysInactive = activityDate.map { Int(max(0, now.timeIntervalSince($0) / 86_400)) }
+                    let activityPhrase: String
+                    if let days = daysInactive, days < 14 {
+                        activityPhrase = L("active %@", ageText)
+                    } else {
+                        activityPhrase = L("inactive %@", ageText)
+                    }
+                    let detail = L("%@ · %@ · rebuild: %@", match.ecosystem, activityPhrase, match.rebuildHint)
+                    let evidence = [
+                        L("Project: %@", projectName),
+                        L("Ecosystem: %@", match.ecosystem),
+                        L("Last project activity: %@", ageText),
+                        L("Rebuild: %@", match.rebuildHint)
+                    ]
+                    var item = ScanItem.make(
+                        url: child,
+                        category: .projectArtifact,
+                        size: measured.size,
+                        fingerprint: fp,
+                        location: PathDisplay.short(projectDir.path),
+                        detail: detail,
+                        evidence: evidence,
+                        projectLastModified: activityDate,
+                        scope: .projectArtifact
+                    )
+                    item.name = "\(projectName) / \(name)"
+                    items.append(item)
+                    // Never descend inside an already-matched artifact (e.g. node_modules inside node_modules).
+                    continue
+                }
+
+                // Do not descend into unverified node_modules or virtualenvs.
+                if name == "node_modules" || name == ".venv" || name == "venv" || name == "__pycache__" {
+                    continue
+                }
+
+                if current.depth < maxDepth {
+                    let lowerCanon = childCanon.lowercased()
+                    if seenCanonDirs.insert(lowerCanon).inserted {
+                        queue.append((child, current.depth + 1))
+                    }
+                }
+            }
+        }
+
+        items.sort {
+            if $0.size != $1.size { return $0.size > $1.size }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+
+        if budgetReached {
+            notes.append(L("Stopped scanning project folders after reaching the scan limit for speed. Choose a specific folder for complete results."))
+        }
+        progress(ScanProgress(fraction: 0.96, message: L("Preparing…")))
+        return ScanReport(scannedAt: now, items: dedupe(items), skipped: skipped, notes: notes, duration: Date().timeIntervalSince(started))
     }
 
     // MARK: AI & local models (user-space only)

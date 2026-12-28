@@ -511,6 +511,23 @@
         }
       }
     },
+    "%@ · %@ · rebuild: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · rebuild: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · opnieuw opbouwen: %@"
+          }
+        }
+      }
+    },
     "%d active": {
       "extractionState": "manual",
       "localizations": {
@@ -4829,6 +4846,23 @@
         }
       }
     },
+    "All projects": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All projects"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle projecten"
+          }
+        }
+      }
+    },
     "All protections on": {
       "extractionState": "manual",
       "localizations": {
@@ -6270,6 +6304,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zijn sommige van deze bestanden risicovol om permanent te verwijderen?"
+          }
+        }
+      }
+    },
+    "Are any of these projects still active or risky to clean?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Are any of these projects still active or risky to clean?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zijn er projecten die nog actief of risicovol zijn om op te ruimen?"
           }
         }
       }
@@ -8093,6 +8144,23 @@
         }
       }
     },
+    "Caches, developer & AI tool caches, unused project files (node_modules, target, .venv), old installers, logs, crash reports and temporary files.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches, developer & AI tool caches, unused project files (node_modules, target, .venv), old installers, logs, crash reports and temporary files."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches, ontwikkelaar- en AI-caches, ongebruikte projectbestanden (node_modules, target, .venv), oude installatieprogramma's, logboeken, crashrapporten en tijdelijke bestanden."
+          }
+        }
+      }
+    },
     "Caches, logs & broken startup files": {
       "extractionState": "manual",
       "localizations": {
@@ -9296,6 +9364,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kies map…"
+          }
+        }
+      }
+    },
+    "Choose a coding projects folder to scan recursively for unused node_modules, target, .build, .venv, Pods and similar build caches.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a coding projects folder to scan recursively for unused node_modules, target, .build, .venv, Pods and similar build caches."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies een map met codeprojecten om recursief te scannen op ongebruikte node_modules, target, .build, .venv, Pods en vergelijkbare buildcaches."
           }
         }
       }
@@ -11799,6 +11884,23 @@
         }
       }
     },
+    "Default Folders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Folders"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standaardmappen"
+          }
+        }
+      }
+    },
     "Default organization preferences (optional)": {
       "extractionState": "manual",
       "localizations": {
@@ -12237,6 +12339,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ontwikkelaarscaches"
+          }
+        }
+      }
+    },
+    "Developer, Projects, Code, Documents & Desktop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer, Projects, Code, Documents & Desktop"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer, Projects, Code, Documenten & Bureaublad"
           }
         }
       }
@@ -13427,6 +13546,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elk onderdeel hieronder legt uit wat uit staat en opent de pagina in Systeeminstellingen waar je het aanzet."
+          }
+        }
+      }
+    },
+    "Ecosystem: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ecosystem: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ecosysteem: %@"
           }
         }
       }
@@ -14910,6 +15046,23 @@
         }
       }
     },
+    "Explaining top %d unused project build & dependency folders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining top %d unused project build & dependency folders"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over top %d ongebruikte build- en afhankelijkheidsmappen"
+          }
+        }
+      }
+    },
     "Explanation ready": {
       "extractionState": "manual",
       "localizations": {
@@ -15352,6 +15505,23 @@
         }
       }
     },
+    "Find heavy regenerable folders (node_modules, target, .build, .venv, Pods, .next) inside inactive coding projects. Moves safely to Trash.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find heavy regenerable folders (node_modules, target, .build, .venv, Pods, .next) inside inactive coding projects. Moves safely to Trash."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vind grote herstelbare mappen (node_modules, target, .build, .venv, Pods, .next) in inactieve codeprojecten. Verplaatst veilig naar de Prullenmand."
+          }
+        }
+      }
+    },
     "Find large files": {
       "extractionState": "manual",
       "localizations": {
@@ -15365,6 +15535,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Grote bestanden zoeken"
+          }
+        }
+      }
+    },
+    "Find unused project build & dependency folders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find unused project build & dependency folders"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoek ongebruikte build- en afhankelijkheidsmappen van projecten"
           }
         }
       }
@@ -15773,6 +15960,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d modellen gevonden."
+          }
+        }
+      }
+    },
+    "Found %d project artifact folders overall, but all were active more recently than the selected inactivity filter.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found %d project artifact folders overall, but all were active more recently than the selected inactivity filter."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d projectartefactmappen gevonden in totaal, maar ze waren allemaal recenter actief dan het gekozen inactiviteitsfilter."
           }
         }
       }
@@ -17375,6 +17579,23 @@
         }
       }
     },
+    "How do I rebuild these later if I reopen an old project?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How do I rebuild these later if I reopen an old project?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoe bouw ik deze later opnieuw op als ik een oud project heropen?"
+          }
+        }
+      }
+    },
     "How long before auto power off.": {
       "extractionState": "manual",
       "localizations": {
@@ -17779,6 +18000,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Installeren in de app vereist een HTTPS ZIP-archief. Gebruik in plaats daarvan Open downloadpagina."
+          }
+        }
+      }
+    },
+    "Inactive 14+ days": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactive 14+ days"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "14+ dagen inactief"
+          }
+        }
+      }
+    },
+    "Inactive 3+ months": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactive 3+ months"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3+ maanden inactief"
+          }
+        }
+      }
+    },
+    "Inactive 30+ days": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactive 30+ days"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30+ dagen inactief"
+          }
+        }
+      }
+    },
+    "Inactive 6+ months": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactive 6+ months"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6+ maanden inactief"
+          }
+        }
+      }
+    },
+    "Inactivity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactivity"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactiviteit"
           }
         }
       }
@@ -19088,6 +19394,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Laatste controle"
+          }
+        }
+      }
+    },
+    "Last project activity: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last project activity: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatste projectactiviteit: %@"
           }
         }
       }
@@ -21659,6 +21982,23 @@
         }
       }
     },
+    "Most inactive first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Most inactive first"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langst inactief eerst"
+          }
+        }
+      }
+    },
     "Mounted, visible volumes. System helper volumes are hidden.": {
       "extractionState": "manual",
       "localizations": {
@@ -22934,6 +23274,23 @@
         }
       }
     },
+    "No coding project folders found. Choose a folder to scan for unused node_modules, target, .build, .venv, Pods and other project artifacts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No coding project folders found. Choose a folder to scan for unused node_modules, target, .build, .venv, Pods and other project artifacts."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen programmeermappen gevonden. Kies een map om te scannen op ongebruikte node_modules, target, .build, .venv, Pods en andere projectartefacten."
+          }
+        }
+      }
+    },
     "No confirmed leftovers were found.": {
       "extractionState": "manual",
       "localizations": {
@@ -23185,6 +23542,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nog geen geschiedenis"
+          }
+        }
+      }
+    },
+    "No inactive project folders match": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No inactive project folders match"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen inactieve projectmappen gevonden"
           }
         }
       }
@@ -28102,6 +28476,57 @@
         }
       }
     },
+    "Project artifacts in %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project artifacts in %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projectartefacten in %@"
+          }
+        }
+      }
+    },
+    "Project: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project: %@"
+          }
+        }
+      }
+    },
+    "Projects": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projects"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projecten"
+          }
+        }
+      }
+    },
     "Prompt to scan a connected drive": {
       "extractionState": "manual",
       "localizations": {
@@ -30125,6 +30550,23 @@
         }
       }
     },
+    "Read-only scan covering caches, developer & AI tool caches, unused project files (node_modules, target, .venv), old installers, logs, crash reports and Trash. Nothing changes until you confirm.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only scan covering caches, developer & AI tool caches, unused project files (node_modules, target, .venv), old installers, logs, crash reports and Trash. Nothing changes until you confirm."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen-lezen scan van caches, ontwikkelaar- en AI-caches, ongebruikte projectbestanden (node_modules, target, .venv), oude installatieprogramma's, logboeken, crashrapporten en Prullenmand. Niets verandert zonder bevestiging."
+          }
+        }
+      }
+    },
     "Read-only scan. Your selection starts empty and nothing changes until you confirm.": {
       "extractionState": "manual",
       "localizations": {
@@ -30461,6 +30903,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Launch Services-database voor gebruiker opnieuw opbouwen"
+          }
+        }
+      }
+    },
+    "Rebuild: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuild: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opnieuw opbouwen: %@"
           }
         }
       }
@@ -33304,6 +33763,23 @@
         }
       }
     },
+    "Scan Code Projects": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan Code Projects"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codeprojecten scannen"
+          }
+        }
+      }
+    },
     "Scan Drive": {
       "extractionState": "manual",
       "localizations": {
@@ -33317,6 +33793,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schijf scannen"
+          }
+        }
+      }
+    },
+    "Scan Folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan Folder"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map scannen"
           }
         }
       }
@@ -33436,6 +33929,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan geannuleerd"
+          }
+        }
+      }
+    },
+    "Scan code projects…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan code projects…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codeprojecten scannen…"
           }
         }
       }
@@ -33844,6 +34354,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scans wijzigen niets. Eerst beoordelen."
+          }
+        }
+      }
+    },
+    "Scans your coding folders recursively for regenerable node_modules, target, .build, .venv, Pods, .next and similar folders from inactive projects. Nothing is deleted without confirmation.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scans your coding folders recursively for regenerable node_modules, target, .build, .venv, Pods, .next and similar folders from inactive projects. Nothing is deleted without confirmation."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scant je programmeermappen recursief op herstelbare node_modules, target, .build, .venv, Pods, .next en vergelijkbare mappen van inactieve projecten. Niets wordt verwijderd zonder bevestiging."
           }
         }
       }
@@ -35259,6 +35786,23 @@
         }
       }
     },
+    "Show All Projects": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All Projects"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle projecten tonen"
+          }
+        }
+      }
+    },
     "Show CPU percentage": {
       "extractionState": "manual",
       "localizations": {
@@ -35544,6 +36088,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toont de grootste %d van %d gevonden grote bestanden."
+          }
+        }
+      }
+    },
+    "Shows verified regenerable folders (node_modules, target, .build, .venv, Pods, .next) sorted by size or project inactivity. Source code is never touched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows verified regenerable folders (node_modules, target, .build, .venv, Pods, .next) sorted by size or project inactivity. Source code is never touched."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toont geverifieerde herstelbare mappen (node_modules, target, .build, .venv, Pods, .next) gesorteerd op grootte of inactiviteit. Broncode wordt nooit aangeraakt."
           }
         }
       }
@@ -36921,6 +37482,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan gestopt na %d items voor snelheid. Kies een submap voor een volledig overzicht."
+          }
+        }
+      }
+    },
+    "Stopped scanning project folders after reaching the scan limit for speed. Choose a specific folder for complete results.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped scanning project folders after reaching the scan limit for speed. Choose a specific folder for complete results."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het scannen van projectmappen is gestopt bij de scanlimiet voor snelheid. Kies een specifieke map voor volledige resultaten."
           }
         }
       }
@@ -41124,6 +41702,23 @@
         }
       }
     },
+    "Unknown age": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown age"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onbekende leeftijd"
+          }
+        }
+      }
+    },
     "Unpacking update…": {
       "extractionState": "manual",
       "localizations": {
@@ -41256,6 +41851,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "6+ mnd ongebruikt"
+          }
+        }
+      }
+    },
+    "Unused project files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unused project files"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongebruikte projectbestanden"
           }
         }
       }
@@ -43215,6 +43827,23 @@
         }
       }
     },
+    "Which unused project folders (node_modules, target, .venv) are safest to remove?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which unused project folders (node_modules, target, .venv) are safest to remove?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welke ongebruikte projectmappen (node_modules, target, .venv) zijn het veiligst om te verwijderen?"
+          }
+        }
+      }
+    },
     "Which updates look most important for security or stability?": {
       "extractionState": "manual",
       "localizations": {
@@ -43759,6 +44388,23 @@
         }
       }
     },
+    "active %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "active %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "actief %@"
+          }
+        }
+      }
+    },
     "and": {
       "extractionState": "manual",
       "localizations": {
@@ -43976,6 +44622,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "in gebruik"
+          }
+        }
+      }
+    },
+    "inactive %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inactive %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inactief %@"
           }
         }
       }
@@ -44792,6 +45455,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "of"
+          }
+        }
+      }
+    },
+    "rebuilt automatically": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rebuilt automatically"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "wordt automatisch opnieuw opgebouwd"
+          }
+        }
+      }
+    },
+    "rebuilt on next build": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rebuilt on next build"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "wordt bij de volgende build opnieuw gemaakt"
+          }
+        }
+      }
+    },
+    "recreated automatically": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "recreated automatically"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "wordt automatisch opnieuw aangemaakt"
           }
         }
       }
