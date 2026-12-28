@@ -67,19 +67,58 @@ struct UpdaterView: View {
             ModuleHeader(
                 module: .updater,
                 title: L("App Updater"),
-                message: L("Checks Sparkle feeds, Homebrew Casks, Electron update manifests and GitHub Releases. Upgrade Homebrew Casks directly or open vendor update pages.")
+                message: headerMessage
             ) {
-                Button {
-                    model.startScan()
-                } label: {
-                    Label(model.lastScan == nil ? L("Check for App Updates") : L("Check Again"), systemImage: "arrow.triangle.2.circlepath")
+                if model.mode == .apps {
+                    Button {
+                        model.startScan()
+                    } label: {
+                        Label(model.lastScan == nil ? L("Check for App Updates") : L("Check Again"), systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                    .controlSize(.large)
+                    .disabled(model.isScanning || model.isUpgrading)
+                } else if model.mode == .homebrew {
+                    Button {
+                        model.startHomebrewScan()
+                    } label: {
+                        Label(model.homebrewSnapshot == nil ? L("Check Homebrew") : L("Refresh Homebrew"), systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                    .controlSize(.large)
+                    .disabled(!model.isBrewInstalled || model.isScanningHomebrew || model.isBrewBusy)
+                } else {
+                    Button {
+                        model.startCLIToolsScan()
+                    } label: {
+                        Label(model.cliToolsSnapshot == nil ? L("Scan CLI Tools") : L("Refresh CLI Tools"), systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                    .controlSize(.large)
+                    .disabled(model.isScanningCLITools || model.isCLIBusy)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Palette.accent)
-                .controlSize(.large)
-                .disabled(model.isScanning || model.isUpgrading)
 
                 HeaderMoreMenu {
+                    if model.mode == .homebrew && model.isBrewInstalled {
+                        Button(L("Update Homebrew (`brew update`)")) { model.requestBrewAction(.updateHomebrew) }
+                        if !model.brewOutdatedPackages.isEmpty {
+                            Button(L("Upgrade All Outdated (%d)", model.brewOutdatedPackages.count)) {
+                                model.requestBrewAction(.upgradeAll(outdatedCount: model.brewOutdatedPackages.count))
+                            }
+                        }
+                        Divider()
+                        Button(L("Clean Up Cache (`brew cleanup`)")) { model.requestBrewAction(.cleanup) }
+                        Button(L("Remove Unused Dependencies (`brew autoremove`)")) { model.requestBrewAction(.autoremove) }
+                        Button(L("Run Diagnostics (`brew doctor`)")) { model.runBrewDoctor() }
+                        if let prefix = model.homebrewSnapshot?.brewPrefix {
+                            Divider()
+                            Button(L("Open Homebrew Folder")) { SystemActions.openFolder(URL(fileURLWithPath: prefix)) }
+                        }
+                        Divider()
+                    }
                     Button(L("Open App Store updates")) { SystemActions.open("macappstore://showUpdatesPage") }
                     Button(L("Open Software Update")) {
                         SystemActions.open("x-apple.systempreferences:com.apple.Software-Update-Settings.extension")
@@ -100,57 +139,115 @@ struct UpdaterView: View {
             .padding(.horizontal, Layout.horizontalPadding)
             .contentColumn()
             .padding(.top, 20)
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
 
-            if model.isScanning || model.isUpgrading {
-                ScanProgressBar(
-                    progress: model.isUpgrading ? 0.5 : model.progress,
-                    phase: model.isUpgrading ? L("Upgrading Homebrew Casks…") : model.phase
-                ) { model.cancel() }
-                    .padding(.horizontal, Layout.horizontalPadding)
-                    .contentColumn()
-                    .padding(.bottom, 10)
-            }
+            modeTabs
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
+                .padding(.bottom, 10)
 
-            if model.lastScan == nil && model.records.isEmpty && !model.isScanning {
-                EmptyStateView(
-                    icon: "arrow.triangle.2.circlepath",
-                    title: L("Check installed apps for updates"),
-                    message: L("Purr reads Sparkle appcasts, Homebrew Casks, Electron manifests and GitHub Releases. App Store and Apple apps route to their supported update pages."),
-                    actionTitle: L("Check for App Updates"),
-                    action: { model.startScan() }
-                )
-            } else {
-                stats
-                    .padding(.horizontal, Layout.horizontalPadding)
-                    .contentColumn()
-                    .padding(.bottom, 10)
-
-                if !availableSources.isEmpty {
-                    sourceFilterBar
+            if model.mode == .apps {
+                if model.isScanning || model.isUpgrading {
+                    ScanProgressBar(
+                        progress: model.isUpgrading ? 0.5 : model.progress,
+                        phase: model.isUpgrading ? L("Upgrading Homebrew Casks…") : model.phase,
+                        onCancel: model.isUpgrading ? nil : { model.cancel() }
+                    )
                         .padding(.horizontal, Layout.horizontalPadding)
                         .contentColumn()
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 10)
                 }
 
-                if model.records.isEmpty && model.isScanning {
-                    VStack(spacing: 10) {
-                        ProgressView().controlSize(.large)
-                        Text(L("Checking installed apps…")).font(.system(size: 12, weight: .medium))
-                        Text(model.phase).font(.system(size: 10.5)).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if model.lastScan == nil && model.records.isEmpty && !model.isScanning {
+                    EmptyStateView(
+                        icon: "arrow.triangle.2.circlepath",
+                        title: L("Check installed apps for updates"),
+                        message: L("Purr reads Sparkle appcasts, Homebrew Casks, Electron manifests and GitHub Releases. App Store and Apple apps route to their supported update pages."),
+                        actionTitle: L("Check for App Updates"),
+                        action: { model.startScan() }
+                    )
                 } else {
-                    content
+                    stats
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 10)
+
+                    if !availableSources.isEmpty {
+                        sourceFilterBar
+                            .padding(.horizontal, Layout.horizontalPadding)
+                            .contentColumn()
+                            .padding(.bottom, 8)
+                    }
+
+                    if model.records.isEmpty && model.isScanning {
+                        VStack(spacing: 10) {
+                            ProgressView().controlSize(.large)
+                            Text(L("Checking installed apps…")).font(.system(size: 12, weight: .medium))
+                            Text(model.phase).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        content
+                    }
                 }
+            } else if model.mode == .homebrew {
+                if model.isScanningHomebrew || model.isBrewBusy {
+                    ScanProgressBar(
+                        progress: model.isBrewBusy ? 0.5 : model.homebrewProgress,
+                        phase: model.isBrewBusy ? model.brewActionPhase : model.homebrewPhase,
+                        onCancel: model.isBrewBusy ? nil : { model.cancelHomebrewScan() }
+                    )
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 10)
+                }
+                HomebrewUpdaterContentView(model: model)
+            } else {
+                if model.isScanningCLITools || model.isCLIBusy {
+                    ScanProgressBar(
+                        progress: model.isCLIBusy ? 0.5 : model.cliToolsProgress,
+                        phase: model.isCLIBusy ? model.cliActionPhase : model.cliToolsPhase,
+                        onCancel: model.isCLIBusy ? nil : { model.cancelCLIToolsScan() }
+                    )
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 10)
+                }
+                CLIToolsUpdaterContentView(model: model)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !model.availableRecords.isEmpty {
+            if model.mode == .apps && !model.availableRecords.isEmpty {
                 let selectedBrew = model.selectedRecords.filter { $0.canUpgradeWithHomebrew }
-                HStack(spacing: 10) {
+                let count = model.selectedRecords.count
+                let showBytes = model.selectedBytes > 0
+                HStack(spacing: 12) {
+                    HStack(spacing: 7) {
+                        Image(systemName: count > 0 ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(count > 0 ? Palette.accent : .secondary)
+                        Text(count == 0
+                             ? L("Nothing selected")
+                             : (showBytes
+                                ? (count == 1
+                                   ? L("1 item selected · %@", Fmt.bytes(model.selectedBytes))
+                                   : L("%d items selected · %@", count, Fmt.bytes(model.selectedBytes)))
+                                : (count == 1
+                                   ? L("1 item selected")
+                                   : L("%d items selected", count))))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(count > 0 ? .primary : .secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    if count > 0 {
+                        Button(L("Clear")) { model.deselectAll() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .fixedSize()
+                    }
+                    Spacer()
                     if !selectedBrew.isEmpty {
                         Button {
                             model.requestHomebrewUpgrade(selectedBrew)
@@ -158,18 +255,47 @@ struct UpdaterView: View {
                             Label(L("Upgrade %d via Homebrew", selectedBrew.count), systemImage: "shippingbox.fill")
                         }
                         .buttonStyle(.bordered)
-                        .disabled(model.isUpgrading || model.isScanning)
+                        .controlSize(.large)
+                        .fixedSize()
+                        .disabled(model.isUpgrading || model.isScanning || model.isBrewBusy)
                     }
-                    SelectionBar(
-                        count: model.selectedRecords.count,
-                        bytes: model.selectedBytes,
-                        primaryTitle: L("Review…"),
-                        primaryIcon: "checklist",
-                        isEnabled: !model.selectedRecords.isEmpty && !model.isOpening && !model.isScanning && !model.isUpgrading,
-                        onPrimary: { model.beginReview() },
-                        onClear: { model.deselectAll() }
-                    )
+                    Button {
+                        model.beginReview()
+                    } label: {
+                        Label(L("Review…"), systemImage: "checklist")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                    .controlSize(.large)
+                    .fixedSize()
+                    .disabled(model.selectedRecords.isEmpty || model.isOpening || model.isScanning || model.isUpgrading)
                 }
+                .padding(.horizontal, Layout.horizontalPadding)
+                .padding(.vertical, 11)
+                .contentColumn()
+                .bottomBarSurface()
+            } else if model.mode == .homebrew && model.homebrewSubTab == .updates && !model.brewOutdatedPackages.isEmpty {
+                SelectionBar(
+                    count: model.selectedBrewPackages.count,
+                    bytes: 0,
+                    showBytes: false,
+                    primaryTitle: L("Upgrade Selected"),
+                    primaryIcon: "arrow.up.circle.fill",
+                    isEnabled: !model.selectedBrewPackages.isEmpty && !model.isBrewBusy && !model.isScanningHomebrew,
+                    onPrimary: { model.requestBrewAction(.upgradePackages(model.selectedBrewPackages)) },
+                    onClear: { model.deselectAllBrew() }
+                )
+            } else if model.mode == .cliTools && !model.selectedCLITools.isEmpty {
+                SelectionBar(
+                    count: model.selectedCLITools.count,
+                    bytes: 0,
+                    showBytes: false,
+                    primaryTitle: L("Update Selected"),
+                    primaryIcon: "arrow.up.circle.fill",
+                    isEnabled: !model.isCLIBusy && !model.isScanningCLITools,
+                    onPrimary: { model.requestCLIAction(.updateTools(model.selectedCLITools)) },
+                    onClear: { model.deselectAllCLI() }
+                )
             }
         }
         .sheet(isPresented: $model.showReview) {
@@ -209,14 +335,93 @@ struct UpdaterView: View {
         }
     }
 
+    private var headerMessage: String {
+        switch model.mode {
+        case .apps:
+            return L("Checks Sparkle feeds, Homebrew Casks, Electron update manifests and GitHub Releases. Upgrade Homebrew Casks directly or open vendor update pages.")
+        case .homebrew:
+            return L("Manage Homebrew CLI, update formulae and casks, search and install new packages, and run Homebrew maintenance.")
+        case .cliTools:
+            return L("Auto-detects standalone CLI coding tools (agy, codex, claude, opencode, …) and global npm, pnpm, uv and pipx packages.")
+        }
+    }
+
+    private var modeTabs: some View {
+        HStack(spacing: 6) {
+            modePill(.apps, title: L("Apps"), symbol: "app.badge.checkmark", badge: model.availableRecords.count)
+            modePill(.homebrew, title: L("Homebrew"), symbol: "shippingbox.fill", badge: model.brewOutdatedPackages.count)
+            modePill(.cliTools, title: L("CLI Tools"), symbol: "terminal.fill", badge: model.cliOutdatedCount)
+            Spacer(minLength: 10)
+            if model.hasAnyUpdateScan {
+                let total = model.totalActionableUpdatesCount
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(total > 0 ? Palette.accent : Palette.green)
+                        .frame(width: 6, height: 6)
+                    Text(total > 0 ? L("%d total updates", total) : L("All up to date"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule()
+                        .fill(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
+                )
+            }
+        }
+        .padding(5)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Palette.card(scheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+        )
+    }
+
+    private func modePill(_ target: UpdaterModel.Mode, title: String, symbol: String, badge: Int) -> some View {
+        let active = model.mode == target
+        return Button {
+            model.selectMode(target)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold))
+                Text(title).font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(active ? Color.white.opacity(0.24) : Palette.accent.opacity(0.16)))
+                        .foregroundStyle(active ? Color.white : Palette.link(scheme))
+                }
+            }
+            .foregroundStyle(active ? Color.white : Color.primary.opacity(0.80))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(active ? Palette.accent : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
     private var sourceFilterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                filterChip(title: L("All channels"), selected: model.sourceFilter == nil) {
+            HStack(spacing: 6) {
+                filterChip(title: L("All channels"), count: model.records.count, selected: model.sourceFilter == nil) {
                     model.sourceFilter = nil
                 }
                 ForEach(availableSources, id: \.self) { src in
-                    filterChip(title: src.shortTitle, selected: model.sourceFilter == src) {
+                    let count = model.records.filter { $0.source == src }.count
+                    filterChip(title: src.shortTitle, count: count, selected: model.sourceFilter == src) {
                         model.sourceFilter = src
                     }
                 }
@@ -224,16 +429,22 @@ struct UpdaterView: View {
         }
     }
 
-    private func filterChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func filterChip(title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(selected ? Palette.accent.opacity(0.16) : Color.primary.opacity(0.05)))
-                .foregroundStyle(selected ? Palette.link(scheme) : .secondary)
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
+                Text("\(count)")
+                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                    .opacity(selected ? 0.9 : 0.65)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(Capsule().fill(selected ? Palette.accent.opacity(0.16) : Color.primary.opacity(0.05)))
+            .foregroundStyle(selected ? Palette.link(scheme) : .secondary)
         }
         .buttonStyle(.plain)
+        .fixedSize()
     }
 
     private var stats: some View {
@@ -661,14 +872,19 @@ struct UpdaterReviewSheet: View {
             HStack(spacing: 8) {
                 Button(L("Select All")) { model.selectAllReview() }
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     .disabled(model.reviewRecords.isEmpty || model.allReviewSelected)
                     .help(L("Select all updates in review (⌘A)"))
                 Button(L("Deselect All")) { model.deselectAllReview() }
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     .disabled(model.reviewIDs.isEmpty)
                     .help(L("Deselect all updates in review (⌘⇧A)"))
-                Spacer()
-                Text(L("%d selected", chosen.count)).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(L("%d selected", chosen.count))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
                 let brewChosen = chosen.filter { $0.canUpgradeWithHomebrew }
                 if !brewChosen.isEmpty {
                     Button(L("Upgrade Homebrew (%d)", brewChosen.count)) {
@@ -678,6 +894,7 @@ struct UpdaterReviewSheet: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .fixedSize()
                 }
                 Button(L("Open Update Pages")) {
                     onClose()
@@ -687,6 +904,7 @@ struct UpdaterReviewSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)
+                .fixedSize()
                 .disabled(chosen.isEmpty)
                 .keyboardShortcut(.defaultAction)
             }
@@ -790,7 +1008,9 @@ struct AppUpdateDetailSheet: View {
                     if let token = record.homebrewCaskToken { infoRow(L("Homebrew cask"), token, monospaced: true) }
                     if let repo = record.githubRepo { infoRow(L("GitHub repository"), repo, monospaced: true) }
                     if let url = record.feedURL { infoRow(L("Update feed"), url.absoluteString, monospaced: true) }
-                    if let url = record.actionURL { infoRow(record.status == .appStore ? L("App Store page") : (record.status == .appleSoftwareUpdate ? L("Software Update page") : L("Update page")), url.absoluteString, monospaced: true) }
+                    if let url = record.actionURL, url != record.feedURL {
+                        infoRow(record.status == .appStore ? L("App Store page") : (record.status == .appleSoftwareUpdate ? L("Software Update page") : L("Update page")), url.absoluteString, monospaced: true)
+                    }
                     if let date = record.releaseDate { infoRow(L("Release date"), Fmt.dateTime(date)) }
                     if let minimum = record.minimumSystemVersion { infoRow(L("Requires macOS"), minimum) }
                     if let error = record.errorMessage {
@@ -807,11 +1027,48 @@ struct AppUpdateDetailSheet: View {
             }
             Divider()
             HStack(spacing: 8) {
-                Button(L("Reveal in Finder")) { model.reveal(record) }
-                    .buttonStyle(.borderless)
-                Button(L("Copy Update Page")) { model.copyDownload(record) }
-                    .buttonStyle(.borderless)
-                    .disabled(record.actionURL == nil)
+                Menu {
+                    Button {
+                        model.reveal(record)
+                    } label: {
+                        Label(L("Reveal in Finder"), systemImage: "folder")
+                    }
+                    if record.actionURL != nil {
+                        Button {
+                            model.copyDownload(record)
+                        } label: {
+                            Label(L("Copy Update Page"), systemImage: "doc.on.doc")
+                        }
+                    }
+                    if record.feedURL != nil, record.feedURL != record.actionURL {
+                        Button {
+                            model.copyFeed(record)
+                        } label: {
+                            Label(L("Copy Feed URL"), systemImage: "link")
+                        }
+                    }
+                    if record.status == .available, record.latestVersion != nil {
+                        Divider()
+                        Button {
+                            model.skipVersion(record)
+                            onClose()
+                        } label: {
+                            Label(L("Skip This Version"), systemImage: "forward.end")
+                        }
+                    }
+                    Divider()
+                    Button {
+                        model.ignore(record)
+                        onClose()
+                    } label: {
+                        Label(L("Add to Ignore List"), systemImage: "eye.slash")
+                    }
+                } label: {
+                    Label(L("More"), systemImage: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
                 Button {
                     onClose()
                     onBeforeOpen?()
@@ -822,17 +1079,10 @@ struct AppUpdateDetailSheet: View {
                     Label(L("Explain with AI"), systemImage: "sparkles")
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
-                Spacer()
-                if record.status == .available, record.latestVersion != nil {
-                    Button(L("Skip This Version")) {
-                        model.skipVersion(record)
-                        onClose()
-                    }
-                    .buttonStyle(.bordered)
-                }
-                Button(L("Add to Ignore List")) { model.ignore(record); onClose() }
-                    .buttonStyle(.borderless)
+                .fixedSize()
+
+                Spacer(minLength: 12)
+
                 if record.canUpgradeWithHomebrew {
                     Button(L("Upgrade with Homebrew…")) {
                         onClose()
@@ -842,6 +1092,7 @@ struct AppUpdateDetailSheet: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .fixedSize()
                 }
                 if record.status.isActionable {
                     Button(record.actionTitle) {
@@ -853,12 +1104,13 @@ struct AppUpdateDetailSheet: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Palette.accent)
+                    .fixedSize()
                 }
             }
             .padding(16)
         }
         .background(Palette.background(scheme))
-        .frame(width: 640, height: 580)
+        .frame(width: 680, height: 560)
     }
 
     private func infoRow(_ label: String, _ value: String, monospaced: Bool = false) -> some View {

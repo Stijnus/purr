@@ -28,8 +28,14 @@ struct OverviewView: View {
                 } else {
                     header
                     heroCard
-                    healthStrip
-                    SecurityOverviewStrip(security: app.security)
+                    VStack(spacing: 10) {
+                        healthStrip
+                        SecurityOverviewStrip(security: app.security)
+                        UpdatesOverviewStrip(updater: app.updater) { mode in
+                            app.updater.selectMode(mode)
+                            app.select(.updater)
+                        }
+                    }
                     resultsByModule
                     HStack(alignment: .top, spacing: 16) {
                         historyCard
@@ -403,7 +409,7 @@ struct OverviewView: View {
                     icon: "arrow.triangle.2.circlepath",
                     tint: ModuleID.updater.tint,
                     title: L("Check app updates"),
-                    detail: app.updater.lastScan == nil ? L("Not checked yet") : L("%d available", app.updater.availableRecords.count)
+                    detail: app.updater.updatesBreakdownNote
                 ) { app.select(.updater) }
                 QuickActionRow(
                     icon: "internaldrive.fill",
@@ -731,6 +737,7 @@ struct GlobalSearchResults: View {
         var name: String
         var detail: String
         var size: Int64?
+        var updaterMode: UpdaterModel.Mode? = nil
     }
 
     private var hits: [Hit] {
@@ -756,7 +763,13 @@ struct GlobalSearchResults: View {
         }
         for record in app.updater.records where record.appName.localizedCaseInsensitiveContains(q) || record.bundleID.localizedCaseInsensitiveContains(q) || (record.latestVersion?.localizedCaseInsensitiveContains(q) ?? false) {
             let detail = record.latestVersion.map { "\(record.bundleID) · \($0)" } ?? record.bundleID
-            results.append(Hit(id: "updater|\(record.id)", module: .updater, item: nil, name: record.appName, detail: detail, size: record.updateSize))
+            results.append(Hit(id: "updater|\(record.id)", module: .updater, item: nil, name: record.appName, detail: detail, size: record.updateSize, updaterMode: .apps))
+        }
+        for pkg in app.updater.brewPackages where pkg.matchesSearch(q) {
+            results.append(Hit(id: "brew|\(pkg.id)", module: .updater, item: nil, name: pkg.title, detail: "Homebrew \(pkg.kind.shortTitle) · \(pkg.versionDisplay)", size: nil, updaterMode: .homebrew))
+        }
+        for tool in app.updater.cliTools where tool.matchesSearch(q) {
+            results.append(Hit(id: "cli|\(tool.id)", module: .updater, item: nil, name: tool.name, detail: "\(tool.source.title) · \(tool.versionDisplay)", size: nil, updaterMode: .cliTools))
         }
         for check in app.optimize.snapshot?.checks ?? [] where check.title.localizedCaseInsensitiveContains(q) || check.detail.localizedCaseInsensitiveContains(q) || check.value.localizedCaseInsensitiveContains(q) {
             results.append(Hit(id: "optcheck|\(check.id)", module: .optimize, item: nil, name: check.title, detail: "\(check.value) · \(check.detail)", size: nil))
@@ -796,6 +809,9 @@ struct GlobalSearchResults: View {
                     ForEach(Array(shownHits.enumerated()), id: \.element.id) { index, hit in
                         Button {
                             let savedQuery = app.searchText
+                            if let mode = hit.updaterMode {
+                                app.updater.selectMode(mode)
+                            }
                             app.select(hit.module)
                             if ![ModuleID.health, .power, .permanentDelete].contains(hit.module) {
                                 app.searchText = savedQuery

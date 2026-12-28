@@ -470,7 +470,7 @@ struct ModuleHeader<Actions: View>: View {
 struct ScanProgressBar: View {
     var progress: Double
     var phase: String
-    var onCancel: () -> Void
+    var onCancel: (() -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -481,9 +481,11 @@ struct ScanProgressBar: View {
                 Text(Fmt.percent(progress))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
-                Button(L("Cancel"), action: onCancel)
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
+                if let onCancel {
+                    Button(L("Cancel"), action: onCancel)
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                }
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -1097,6 +1099,7 @@ struct SkippedList: View {
 struct SelectionBar: View {
     var count: Int
     var bytes: Int64
+    var showBytes: Bool = true
     var primaryTitle: String
     var primaryIcon: String = "trash"
     var isDestructive: Bool = false
@@ -1104,16 +1107,22 @@ struct SelectionBar: View {
     var onPrimary: () -> Void
     var onClear: () -> Void
 
+    private var selectionText: String {
+        guard count > 0 else { return L("Nothing selected") }
+        if showBytes {
+            return count == 1
+                ? L("1 item selected · %@", Fmt.bytes(bytes))
+                : L("%d items selected · %@", count, Fmt.bytes(bytes))
+        }
+        return count == 1 ? L("1 item selected") : L("%d items selected", count)
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 7) {
                 Image(systemName: count > 0 ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(count > 0 ? Palette.accent : .secondary)
-                Text(count == 0
-                     ? L("Nothing selected")
-                     : (count == 1
-                        ? L("1 item selected · %@", Fmt.bytes(bytes))
-                        : L("%d items selected · %@", count, Fmt.bytes(bytes))))
+                Text(selectionText)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(count > 0 ? .primary : .secondary)
                     .monospacedDigit()
@@ -1337,10 +1346,14 @@ struct OutcomeSheet: View {
                                         .foregroundStyle(result.success ? Palette.green : (result.skipped ? Palette.amber : Palette.coral))
                                         .font(.system(size: 10))
                                         .padding(.top, 2)
-                                    VStack(alignment: .leading, spacing: 1) {
+                                    VStack(alignment: .leading, spacing: 2) {
                                         Text(result.path).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                         if let message = result.message {
-                                            Text(message).font(.system(size: 10)).foregroundStyle(.secondary)
+                                            Text(message)
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(.secondary)
+                                                .textSelection(.enabled)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                     }
                                     Spacer()

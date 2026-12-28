@@ -207,6 +207,8 @@ final class AppModel: ObservableObject {
             maintenance.$isScanning.eraseToAnyPublisher(),
             uninstaller.$isScanning.eraseToAnyPublisher(),
             updater.$isScanning.eraseToAnyPublisher(),
+            updater.$isScanningHomebrew.eraseToAnyPublisher(),
+            updater.$isScanningCLITools.eraseToAnyPublisher(),
             privacy.$isScanning.eraseToAnyPublisher(),
             organizer.$isScanning.eraseToAnyPublisher(),
             organizer.$isPlanningAI.eraseToAnyPublisher(),
@@ -435,7 +437,14 @@ final class AppModel: ObservableObject {
         case .optimize: optimize.startScan()
         case .maintenance: maintenance.startScan()
         case .uninstaller: uninstaller.startScan()
-        case .updater: updater.startScan()
+        case .updater:
+            if updater.mode == .homebrew {
+                updater.startHomebrewScan()
+            } else if updater.mode == .cliTools {
+                updater.startCLIToolsScan()
+            } else {
+                updater.startScan()
+            }
         case .privacy: privacy.startScan()
         case .extensions: extensions.startScan()
         case .loginItems: loginItems.startScan()
@@ -460,7 +469,10 @@ final class AppModel: ObservableObject {
         case .uninstaller:
             if uninstaller.isScanning { uninstaller.cancel(); cancelledSelected = true }
             if uninstaller.isScanningLeftovers { uninstaller.cancelLeftoverScan(); cancelledSelected = true }
-        case .updater: if updater.isScanning { updater.cancel(); cancelledSelected = true }
+        case .updater:
+            if updater.isScanning { updater.cancel(); cancelledSelected = true }
+            if updater.isScanningHomebrew { updater.cancelHomebrewScan(); cancelledSelected = true }
+            if updater.isScanningCLITools { updater.cancelCLIToolsScan(); cancelledSelected = true }
         case .privacy: if privacy.isScanning { privacy.cancel(); cancelledSelected = true }
         case .extensions: if extensions.isScanning { extensions.cancel(); cancelledSelected = true }
         case .loginItems: if loginItems.isScanning { loginItems.cancel(); cancelledSelected = true }
@@ -480,6 +492,8 @@ final class AppModel: ObservableObject {
             if uninstaller.isScanning { uninstaller.cancel() }
             if uninstaller.isScanningLeftovers { uninstaller.cancelLeftoverScan() }
             if updater.isScanning { updater.cancel() }
+            if updater.isScanningHomebrew { updater.cancelHomebrewScan() }
+            if updater.isScanningCLITools { updater.cancelCLIToolsScan() }
             if privacy.isScanning { privacy.cancel() }
             if extensions.isScanning { extensions.cancel() }
             if loginItems.isScanning { loginItems.cancel() }
@@ -490,7 +504,7 @@ final class AppModel: ObservableObject {
     // MARK: Global scan
 
     var isAnyModuleScanning: Bool {
-        disk.isScanning || optimize.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || privacy.isScanning || extensions.isScanning || loginItems.isScanning || security.isReading || organizer.isScanning || organizer.isPlanningAI
+        disk.isScanning || optimize.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || updater.isScanningHomebrew || updater.isScanningCLITools || privacy.isScanning || extensions.isScanning || loginItems.isScanning || security.isReading || organizer.isScanning || organizer.isPlanningAI
     }
 
     func startGlobalScan() {
@@ -526,7 +540,7 @@ final class AppModel: ObservableObject {
                     )
                     optimize.startScan(reusing: reuse)
                 }
-                let phases = [disk.isScanning ? disk.phase : "", optimize.isScanning ? optimize.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : "", security.isReading ? security.phase : ""].filter { !$0.isEmpty }
+                let phases = [disk.isScanning ? disk.phase : "", optimize.isScanning ? optimize.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", updater.isScanningHomebrew ? updater.homebrewPhase : "", updater.isScanningCLITools ? updater.cliToolsPhase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : "", security.isReading ? security.phase : ""].filter { !$0.isEmpty }
                 var values: [Double] = [
                     disk.isScanning ? disk.progress : 1,
                     startedOptimize ? (optimize.isScanning ? optimize.progress : 1) : 0,
@@ -539,6 +553,12 @@ final class AppModel: ObservableObject {
                 ]
                 if includeUpdater || updater.isScanning {
                     values.append(updater.isScanning ? updater.progress : 1)
+                }
+                if includeUpdater || updater.isScanningHomebrew {
+                    values.append(updater.isScanningHomebrew ? updater.homebrewProgress : 1)
+                }
+                if includeUpdater || updater.isScanningCLITools {
+                    values.append(updater.isScanningCLITools ? updater.cliToolsProgress : 1)
                 }
                 globalProgress = values.reduce(0, +) / Double(max(1, values.count))
                 if let current = phases.first { globalPhase = current }
@@ -570,6 +590,8 @@ final class AppModel: ObservableObject {
         maintenance.cancel()
         uninstaller.cancel()
         updater.cancel()
+        updater.cancelHomebrewScan()
+        updater.cancelCLIToolsScan()
         privacy.cancel()
         extensions.cancel()
         loginItems.cancel()
@@ -629,7 +651,13 @@ final class AppModel: ObservableObject {
             ModuleSummary(id: .optimize, bytes: optimize.snapshot?.reclaimableBytes ?? 0, itemCount: optimize.snapshot?.attentionCount ?? 0, lastScan: optimize.lastScan, note: optimize.snapshot.map { $0.attentionCount == 0 ? L("All clear") : ($0.attentionCount == 1 ? L("1 check needs attention") : L("%d checks need attention", $0.attentionCount)) } ?? L("No scan results yet.")),
             ModuleSummary(id: .maintenance, bytes: maintenance.estimatedBytes, itemCount: maintenance.findingCount, lastScan: maintenance.lastScan, note: maintenance.report == nil ? L("No scan results yet.") : maintenance.report?.coverageNote),
             ModuleSummary(id: .uninstaller, bytes: uninstaller.apps.reduce(0) { $0 + $1.size }, itemCount: uninstaller.apps.count, lastScan: uninstaller.lastScan, note: uninstaller.lastScan == nil ? L("No scan results yet.") : (uninstaller.apps.isEmpty ? L("No apps were found") : nil)),
-            ModuleSummary(id: .updater, bytes: 0, itemCount: updater.availableRecords.count, lastScan: updater.lastScan, note: updater.lastScan == nil ? L("No scan results yet.") : Fmt.availableUpdates(updater.availableRecords.count)),
+            ModuleSummary(
+                id: .updater,
+                bytes: 0,
+                itemCount: updater.totalActionableUpdatesCount,
+                lastScan: updater.latestAnyUpdateScan,
+                note: updater.updatesBreakdownNote
+            ),
             ModuleSummary(id: .privacy, bytes: privacy.items.filter { !$0.isInformational && !$0.isProtected }.reduce(0) { $0 + $1.size }, itemCount: privacy.items.filter { $0.category != .recentItems && !$0.isInformational && !$0.isProtected }.count, lastScan: privacy.lastScan, note: privacy.report == nil ? L("No scan results yet.") : privacy.report?.coverageNote),
             ModuleSummary(id: .health, bytes: 0, itemCount: health.activeAlerts.count, lastScan: health.snapshot?.readAt, note: health.snapshot == nil ? L("Reading this Mac…") : (health.activeAlerts.isEmpty ? L("All clear") : health.statusHeadline)),
             ModuleSummary(id: .extensions, bytes: 0, itemCount: extensions.records.count, lastScan: extensions.lastScan, note: extensions.lastScan == nil ? L("No scan results yet.") : nil),

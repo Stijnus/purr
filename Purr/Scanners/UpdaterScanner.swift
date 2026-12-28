@@ -17,6 +17,13 @@ enum UpdaterScanner {
         var token: String
         var installedVersions: [String]
         var currentVersion: String
+        var pinned: Bool = false
+    }
+
+    struct HomebrewCaskMetadata: Sendable, Equatable {
+        var token: String
+        var homepage: URL?
+        var autoUpdates: Bool
     }
 
     struct ElectronUpdateConfig: Sendable, Equatable {
@@ -70,6 +77,7 @@ enum UpdaterScanner {
         progress(ScanProgress(fraction: 0.04, message: L("Checking Homebrew Casks…")))
         let caskMap = UninstallerScanner.homebrewCaskMap()
         let brewState = fetchHomebrewOutdated(caskMap: caskMap, cancelled: cancelled)
+        let caskMeta = brewState.available ? fetchHomebrewCaskMetadata(cancelled: cancelled) : [:]
         if brewState.available && !caskMap.isEmpty {
             notes.append(L("Homebrew Cask metadata detected %d managed apps.", caskMap.count))
         }
@@ -101,6 +109,7 @@ enum UpdaterScanner {
                             appAt: url,
                             caskMap: caskMap,
                             brewOutdated: brewState.outdated,
+                            brewCaskMeta: caskMeta,
                             brewChecked: brewState.available
                         ) {
                             return .record(record)
@@ -148,6 +157,7 @@ enum UpdaterScanner {
         appAt url: URL,
         caskMap: [String: String],
         brewOutdated: [String: HomebrewOutdatedCask],
+        brewCaskMeta: [String: HomebrewCaskMetadata],
         brewChecked: Bool
     ) async -> AppUpdateRecord? {
         guard let metadata = CFBundleCopyInfoDictionaryForURL(url as CFURL) as? [String: Any],
@@ -217,17 +227,37 @@ enum UpdaterScanner {
         // 4. Homebrew Cask
         if let token = caskToken, brewChecked {
             record.source = .homebrew
-            record.feedURL = URL(string: "https://formulae.brew.sh/cask/\(token)")
+            let isCoreCask = !token.contains("/")
+            let caskPage = isCoreCask ? URL(string: "https://formulae.brew.sh/cask/\(token)") : nil
+            let meta = brewCaskMeta[token]
+            record.feedURL = caskPage ?? meta?.homepage
+            record.downloadURL = meta?.homepage ?? caskPage
             if let outdated = brewOutdated[token] {
-                let latest = outdated.currentVersion.split(separator: ",").first.map(String.init) ?? outdated.currentVersion
-                record.latestVersion = latest
-                record.downloadURL = URL(string: "https://formulae.brew.sh/cask/\(token)")
-                if !latest.isEmpty && (VersionOrder.isNewer(latest, than: version) || latest != version) {
-                    record.status = .available
-                    record.errorMessage = nil
-                } else {
+                if outdated.pinned {
+                    record.latestVersion = version
                     record.status = .upToDate
-                    record.errorMessage = L("Homebrew reports this cask is current.")
+                    record.errorMessage = L("This Homebrew cask is pinned.")
+                } else {
+                    let latest = outdated.currentVersion.split(separator: ",").first.map(String.init) ?? outdated.currentVersion
+                    let cmp = VersionOrder.compare(latest, version)
+                    let isLatestTag = latest.lowercased() == "latest"
+                    record.latestVersion = latest
+                    if !isLatestTag && !latest.isEmpty && cmp == .orderedDescending {
+                        record.status = .available
+                        record.errorMessage = nil
+                    } else if !isLatestTag && !latest.isEmpty && cmp == .orderedAscending {
+                        // The app bundle on disk is already newer than Homebrew's cask metadata
+                        // (for example after an in-app auto-update). Don't offer a downgrade.
+                        record.latestVersion = version
+                        record.status = .upToDate
+                        record.errorMessage = L("Installed app is newer than the Homebrew cask metadata.")
+                    } else if isLatestTag {
+                        record.status = .upToDate
+                        record.errorMessage = L("Homebrew reports this cask uses a floating 'latest' version.")
+                    } else {
+                        record.status = .upToDate
+                        record.errorMessage = L("Homebrew reports this cask is current.")
+                    }
                 }
             } else {
                 record.latestVersion = version
@@ -346,16 +376,47 @@ enum UpdaterScanner {
             return (false, [:])
         }
         guard let brew = FsTool.brewPath else { return (false, [:]) }
-        let run = Shell.run(brew, ["outdated", "--cask", "--greedy", "--json=v2"], timeout: 25, cancelled: cancelled)
+        let run = Shell.run(brew, ["outdated", "--cask", "--greedy", "--json=v2"], timeout: 25, extraEnvironment: HomebrewScanner.brewEnv, cancelled: cancelled)
         guard run.succeeded, let data = run.stdout.data(using: .utf8) else {
             return (false, [:])
         }
         return (true, parseHomebrewOutdatedJSON(data))
     }
 
+    private static func fetchHomebrewCaskMetadata(
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [String: HomebrewCaskMetadata] {
+        guard !cancelled() else { return [:] }
+        if ProcessInfo.processInfo.environment["PURR_HOME"] != nil,
+           ProcessInfo.processInfo.environment["PURR_BREW_PATH"] == nil {
+            return [:]
+        }
+        guard let brew = FsTool.brewPath else { return [:] }
+        let run = Shell.run(brew, ["info", "--cask", "--installed", "--json=v2"], timeout: 20, extraEnvironment: HomebrewScanner.brewEnv, cancelled: cancelled)
+        guard run.succeeded, let data = run.stdout.data(using: .utf8) else {
+            return [:]
+        }
+        return parseHomebrewCaskMetadataJSON(data)
+    }
+
+    static func parseHomebrewCaskMetadataJSON(_ data: Data) -> [String: HomebrewCaskMetadata] {
+        guard let obj = try? JSONSerialization.jsonObject(with: HomebrewScanner.extractJSONObject(from: data)) as? [String: Any],
+              let casks = obj["casks"] as? [[String: Any]] else {
+            return [:]
+        }
+        var result: [String: HomebrewCaskMetadata] = [:]
+        for entry in casks {
+            guard let token = entry["token"] as? String, !token.isEmpty else { continue }
+            let homepage = (entry["homepage"] as? String).flatMap { URL(string: $0) }
+            let autoUpdates = (entry["auto_updates"] as? Bool) ?? false
+            result[token] = HomebrewCaskMetadata(token: token, homepage: homepage, autoUpdates: autoUpdates)
+        }
+        return result
+    }
+
     /// Pure parser for `brew outdated --cask --greedy --json=v2` output.
     static func parseHomebrewOutdatedJSON(_ data: Data) -> [String: HomebrewOutdatedCask] {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let obj = try? JSONSerialization.jsonObject(with: HomebrewScanner.extractJSONObject(from: data)) as? [String: Any],
               let casks = obj["casks"] as? [[String: Any]] else {
             return [:]
         }
@@ -366,10 +427,12 @@ enum UpdaterScanner {
                 continue
             }
             let installed = entry["installed_versions"] as? [String] ?? []
+            let pinned = (entry["pinned"] as? Bool) ?? false
             result[name] = HomebrewOutdatedCask(
                 token: name,
                 installedVersions: installed,
-                currentVersion: current
+                currentVersion: current,
+                pinned: pinned
             )
         }
         return result
@@ -641,7 +704,21 @@ enum UpdaterScanner {
                       let url = URL(string: urlStr) else { return nil }
                 let lower = name.lowercased()
                 guard lower.hasSuffix(".dmg") || lower.hasSuffix(".zip") || lower.hasSuffix(".pkg") else { return nil }
-                if lower.contains("win") || lower.contains("linux") || lower.contains("x86_64-pc") || lower.contains(".blockmap") {
+                // Strip "darwin" before checking for Windows tokens so macOS assets like
+                // "MyApp-darwin-arm64.dmg" aren't mistakenly rejected.
+                let withoutDarwin = lower.replacingOccurrences(of: "darwin", with: "")
+                let isNonMacOS = withoutDarwin.contains("windows")
+                    || withoutDarwin.contains("win32")
+                    || withoutDarwin.contains("win64")
+                    || withoutDarwin.contains("-win-")
+                    || withoutDarwin.contains("_win_")
+                    || withoutDarwin.contains(".win.")
+                    || withoutDarwin.contains("-win.")
+                    || withoutDarwin.contains("_win.")
+                    || lower.contains("linux")
+                    || lower.contains("x86_64-pc")
+                    || lower.contains(".blockmap")
+                if isNonMacOS {
                     return nil
                 }
                 var score = 0
@@ -993,7 +1070,7 @@ private final class AppcastDelegate: NSObject, XMLParserDelegate {
                 if current?.enclosureURL == nil { current?.excludedByOS = true }
             } else {
                 current?.excludedByOS = false
-                current?.enclosureURL = attribute(attributeDict, "url")
+                current?.enclosureURL = attribute(attributeDict, "url")?.trimmingCharacters(in: .whitespacesAndNewlines)
                 current?.enclosureShortVersion = attribute(attributeDict, "sparkle:shortVersionString")
                 current?.enclosureBuildVersion = attribute(attributeDict, "sparkle:version")
                 current?.enclosureLength = attribute(attributeDict, "length")

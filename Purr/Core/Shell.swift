@@ -14,7 +14,7 @@ enum Shell {
     /// Runs a fixed executable with arguments. No shell is involved, so scan
     /// output cannot smuggle commands. Output is written to a temporary file,
     /// which avoids pipe deadlocks on verbose tools.
-    static func run(_ executable: String, _ arguments: [String] = [], timeout: TimeInterval = 15, cancelled: (() -> Bool)? = nil) -> ProcessResult {
+    static func run(_ executable: String, _ arguments: [String] = [], timeout: TimeInterval = 15, extraEnvironment: [String: String]? = nil, cancelled: (() -> Bool)? = nil) -> ProcessResult {
         guard FileManager.default.isExecutableFile(atPath: executable) else {
             return ProcessResult(status: -1, stdout: "", stderr: "Executable not found: \(executable)", timedOut: false)
         }
@@ -24,7 +24,11 @@ enum Shell {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment
+        var env = ProcessInfo.processInfo.environment
+        if let extraEnvironment {
+            for (k, v) in extraEnvironment { env[k] = v }
+        }
+        process.environment = env
 
         let tempDirectory = FileManager.default.temporaryDirectory
         let outURL = tempDirectory.appendingPathComponent("purr-out-\(UUID().uuidString)")

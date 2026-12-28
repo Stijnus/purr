@@ -108,7 +108,14 @@ extension AppModel {
         case .maintenance: maintenance.selectAll(query: searchText)
         case .privacy: privacy.selectAll(query: searchText)
         case .uninstaller: uninstaller.selectAllApps(query: searchText)
-        case .updater: updater.selectAll(query: searchText)
+        case .updater:
+            if updater.mode == .homebrew {
+                if updater.homebrewSubTab == .updates { updater.selectAllBrew(query: searchText) }
+            } else if updater.mode == .cliTools {
+                updater.selectAllCLI(query: searchText)
+            } else {
+                updater.selectAll(query: searchText)
+            }
         case .organizer:
             if organizer.mode != .history { organizer.selectAll(query: searchText) }
         default: break
@@ -137,7 +144,14 @@ extension AppModel {
         case .maintenance: maintenance.deselectVisible(query: searchText)
         case .privacy: privacy.deselectVisible(query: searchText)
         case .uninstaller: uninstaller.deselectVisibleApps(query: searchText)
-        case .updater: updater.deselectVisible(query: searchText)
+        case .updater:
+            if updater.mode == .homebrew {
+                if updater.homebrewSubTab == .updates { updater.deselectVisibleBrew(query: searchText) }
+            } else if updater.mode == .cliTools {
+                updater.deselectVisibleCLI(query: searchText)
+            } else {
+                updater.deselectVisible(query: searchText)
+            }
         case .organizer:
             if organizer.mode != .history { organizer.deselectVisible(query: searchText) }
         default: break

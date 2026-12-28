@@ -528,6 +528,22 @@
         }
       }
     },
+    "%d CLI": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d CLI"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d CLI"
+          }
+        }
+      }
+    },
     "%d active": {
       "extractionState": "manual",
       "localizations": {
@@ -830,6 +846,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d beschikbaar"
+          }
+        }
+      }
+    },
+    "%d brew": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d brew"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d brew"
           }
         }
       }
@@ -1238,6 +1270,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d items naar de prullenmand verplaatst."
+          }
+        }
+      }
+    },
+    "%d items selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d items selected"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d items geselecteerd"
           }
         }
       }
@@ -1956,6 +2004,22 @@
         }
       }
     },
+    "%d total updates": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d total updates"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d updates in totaal"
+          }
+        }
+      }
+    },
     "%d undoable batches": {
       "extractionState": "manual",
       "localizations": {
@@ -2581,6 +2645,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 item naar de prullenmand verplaatst."
+          }
+        }
+      }
+    },
+    "1 item selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 item selected"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 item geselecteerd"
           }
         }
       }
@@ -4676,6 +4756,22 @@
         }
       }
     },
+    "All Homebrew packages are up to date.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Homebrew packages are up to date."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Homebrew-pakketten zijn up-to-date."
+          }
+        }
+      }
+    },
     "All categories": {
       "extractionState": "manual",
       "localizations": {
@@ -4812,6 +4908,22 @@
         }
       }
     },
+    "All packages up to date": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All packages up to date"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle pakketten zijn up-to-date"
+          }
+        }
+      }
+    },
     "All power settings": {
       "extractionState": "manual",
       "localizations": {
@@ -4927,6 +5039,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alle typen"
+          }
+        }
+      }
+    },
+    "All up to date": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All up to date"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles up-to-date"
           }
         }
       }
@@ -6223,6 +6351,22 @@
         }
       }
     },
+    "Apps, Homebrew & CLI tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps, Homebrew & CLI tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps, Homebrew en CLI-tools"
+          }
+        }
+      }
+    },
     "Arc browser cache — regenerates while browsing.": {
       "extractionState": "manual",
       "localizations": {
@@ -6597,6 +6741,22 @@
         }
       }
     },
+    "Auto-detects standalone CLI coding tools (agy, codex, claude, opencode, …) and global npm, pnpm, uv and pipx packages.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-detects standalone CLI coding tools (agy, codex, claude, opencode, …) and global npm, pnpm, uv and pipx packages."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detecteert automatisch losse CLI-codeertools (agy, codex, claude, opencode, …) en globale npm-, pnpm-, uv- en pipx-pakketten."
+          }
+        }
+      }
+    },
     "Automatic (10% of disk size)": {
       "extractionState": "manual",
       "localizations": {
@@ -6729,6 +6889,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Automatisering"
+          }
+        }
+      }
+    },
+    "Autoremove": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoremove"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-verwijderen"
           }
         }
       }
@@ -7770,6 +7946,70 @@
         }
       }
     },
+    "CLI Tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI Tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI-tools"
+          }
+        }
+      }
+    },
+    "CLI command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI command"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI-commando"
+          }
+        }
+      }
+    },
+    "CLI update complete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI update complete"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI-update voltooid"
+          }
+        }
+      }
+    },
+    "CLI update finished with issues": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI update finished with issues"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI-update voltooid met problemen"
+          }
+        }
+      }
+    },
     "CPU": {
       "extractionState": "manual",
       "localizations": {
@@ -8382,6 +8622,54 @@
         }
       }
     },
+    "Cask (App)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cask (App)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cask (app)"
+          }
+        }
+      }
+    },
+    "Casks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casks"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casks"
+          }
+        }
+      }
+    },
+    "Casks (Apps)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casks (Apps)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casks (apps)"
+          }
+        }
+      }
+    },
     "Category": {
       "extractionState": "manual",
       "localizations": {
@@ -8603,6 +8891,22 @@
         }
       }
     },
+    "Check & Update": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check & Update"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer en bijwerken"
+          }
+        }
+      }
+    },
     "Check Again": {
       "extractionState": "manual",
       "localizations": {
@@ -8633,6 +8937,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Controleer batterij"
+          }
+        }
+      }
+    },
+    "Check Homebrew": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Homebrew"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer Homebrew"
           }
         }
       }
@@ -9670,6 +9990,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Profielen van Chrome, Edge, Opera en Firefox worden alleen gelezen als ze geïnstalleerd zijn."
+          }
+        }
+      }
+    },
+    "Clean Up Cache (`brew cleanup`)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Up Cache (`brew cleanup`)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache opruimen (`brew cleanup`)"
           }
         }
       }
@@ -11051,6 +11387,38 @@
         }
       }
     },
+    "Copy Command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Command"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieer commando"
+          }
+        }
+      }
+    },
+    "Copy Feed URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Feed URL"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieer feed-URL"
+          }
+        }
+      }
+    },
     "Copy Homebrew uninstall command": {
       "extractionState": "manual",
       "localizations": {
@@ -11068,6 +11436,22 @@
         }
       }
     },
+    "Copy Install Command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Install Command"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieer installatiecommando"
+          }
+        }
+      }
+    },
     "Copy JSON": {
       "extractionState": "manual",
       "localizations": {
@@ -11081,6 +11465,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "JSON kopiëren"
+          }
+        }
+      }
+    },
+    "Copy Output": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Output"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieer uitvoer"
           }
         }
       }
@@ -11132,6 +11532,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopieer updatepagina"
+          }
+        }
+      }
+    },
+    "Copy brew command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy brew command"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieer brew-commando"
           }
         }
       }
@@ -11986,6 +12402,86 @@
         }
       }
     },
+    "Dependencies": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dependencies"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afhankelijkheden"
+          }
+        }
+      }
+    },
+    "Dependencies (%d)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dependencies (%d)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afhankelijkheden (%d)"
+          }
+        }
+      }
+    },
+    "Dependency": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dependency"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afhankelijkheid"
+          }
+        }
+      }
+    },
+    "Deprecated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deprecated"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderd"
+          }
+        }
+      }
+    },
+    "Description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Description"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschrijving"
+          }
+        }
+      }
+    },
     "Deselect All": {
       "extractionState": "manual",
       "localizations": {
@@ -12713,6 +13209,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Beeldscherm slaap"
+          }
+        }
+      }
+    },
+    "Doctor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doctor"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doctor"
           }
         }
       }
@@ -14604,6 +15116,22 @@
         }
       }
     },
+    "Executable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executable"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitvoerbaar bestand"
+          }
+        }
+      }
+    },
     "Expand all": {
       "extractionState": "manual",
       "localizations": {
@@ -15076,6 +15604,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uitleg klaar"
+          }
+        }
+      }
+    },
+    "Explicitly Installed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explicitly Installed"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expliciet geïnstalleerd"
+          }
+        }
+      }
+    },
+    "Explicitly Installed Formulae": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explicitly Installed Formulae"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expliciet geïnstalleerde formulae"
           }
         }
       }
@@ -15930,6 +16490,54 @@
         }
       }
     },
+    "Formula (CLI)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formula (CLI)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formula (CLI)"
+          }
+        }
+      }
+    },
+    "Formulae": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formulae"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formulae"
+          }
+        }
+      }
+    },
+    "Formulae (CLI)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formulae (CLI)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formulae (CLI)"
+          }
+        }
+      }
+    },
     "Found %d associated files (%@). Open Purr to review and clean up.": {
       "extractionState": "manual",
       "localizations": {
@@ -16521,6 +17129,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "GitHub-repository"
+          }
+        }
+      }
+    },
+    "Global npm package": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global npm package"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globaal npm-pakket"
+          }
+        }
+      }
+    },
+    "Global package manager tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global package manager tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globale pakketbeheertools"
+          }
+        }
+      }
+    },
+    "Global packages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globale pakketten"
+          }
+        }
+      }
+    },
+    "Global pnpm package": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global pnpm package"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globaal pnpm-pakket"
           }
         }
       }
@@ -17392,6 +18064,22 @@
         }
       }
     },
+    "Homebrew CLI": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew CLI"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew CLI"
+          }
+        }
+      }
+    },
     "Homebrew Cask": {
       "extractionState": "manual",
       "localizations": {
@@ -17426,6 +18114,22 @@
         }
       }
     },
+    "Homebrew Maintenance": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew Maintenance"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew-onderhoud"
+          }
+        }
+      }
+    },
     "Homebrew cask": {
       "extractionState": "manual",
       "localizations": {
@@ -17439,6 +18143,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Homebrew-cask"
+          }
+        }
+      }
+    },
+    "Homebrew caveats": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew caveats"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew-opmerkingen"
           }
         }
       }
@@ -17460,6 +18180,22 @@
         }
       }
     },
+    "Homebrew is not installed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew is not installed"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew is niet geïnstalleerd"
+          }
+        }
+      }
+    },
     "Homebrew reports this cask is current.": {
       "extractionState": "manual",
       "localizations": {
@@ -17473,6 +18209,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Homebrew meldt dat deze cask actueel is."
+          }
+        }
+      }
+    },
+    "Homebrew reports this cask uses a floating 'latest' version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew reports this cask uses a floating 'latest' version."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew meldt dat deze cask een variabele 'latest'-versie gebruikt."
           }
         }
       }
@@ -17524,6 +18276,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Homebrew-upgrade voltooid met problemen"
+          }
+        }
+      }
+    },
+    "Homepage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homepage"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homepage"
           }
         }
       }
@@ -18378,6 +19146,22 @@
         }
       }
     },
+    "Install": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installeren"
+          }
+        }
+      }
+    },
     "Install & Relaunch": {
       "extractionState": "manual",
       "localizations": {
@@ -18459,6 +19243,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Installatie blijft bij de aanbieder of Homebrew"
+          }
+        }
+      }
+    },
+    "Installed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geïnstalleerd"
+          }
+        }
+      }
+    },
+    "Installed app is newer than the Homebrew cask metadata.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed app is newer than the Homebrew cask metadata."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De geïnstalleerde app is nieuwer dan de Homebrew-caskmetadata."
+          }
+        }
+      }
+    },
+    "Installed on": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed on"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geïnstalleerd op"
           }
         }
       }
@@ -18752,6 +19584,22 @@
         }
       }
     },
+    "Invalid Homebrew cask token.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Homebrew cask token."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongeldige Homebrew-casknaam."
+          }
+        }
+      }
+    },
     "Invalid startup agents": {
       "extractionState": "manual",
       "localizations": {
@@ -19003,6 +19851,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bestanden bewaren"
+          }
+        }
+      }
+    },
+    "Keep Homebrew healthy, remove old downloads and unused dependencies.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Homebrew healthy, remove old downloads and unused dependencies."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Houd Homebrew gezond en verwijder oude downloads en ongebruikte afhankelijkheden."
           }
         }
       }
@@ -19411,6 +20275,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Laatste projectactiviteit: %@"
+          }
+        }
+      }
+    },
+    "Last refresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last refresh"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laatst vernieuwd"
           }
         }
       }
@@ -21026,6 +21906,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zorg ervoor dat open documenten in je geselecteerde apps zijn bewaard voordat je doorgaat."
+          }
+        }
+      }
+    },
+    "Manage Homebrew CLI, update formulae and casks, search and install new packages, and run Homebrew maintenance.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Homebrew CLI, update formulae and casks, search and install new packages, and run Homebrew maintenance."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beheer Homebrew CLI, werk formulae en casks bij, zoek en installeer nieuwe pakketten en voer Homebrew-onderhoud uit."
           }
         }
       }
@@ -22883,6 +23779,22 @@
         }
       }
     },
+    "No CLI coding tools detected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No CLI coding tools detected"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen CLI-codeertools gevonden"
+          }
+        }
+      }
+    },
     "No GPU readings reported": {
       "extractionState": "manual",
       "localizations": {
@@ -22896,6 +23808,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geen GPU-metingen gemeld"
+          }
+        }
+      }
+    },
+    "No Homebrew packages found": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Homebrew packages found"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen Homebrew-pakketten gevonden"
           }
         }
       }
@@ -23597,6 +24525,22 @@
         }
       }
     },
+    "No installed packages match": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No installed packages match"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen geïnstalleerde pakketten gevonden"
+          }
+        }
+      }
+    },
     "No internal battery is reported by this Mac.": {
       "extractionState": "manual",
       "localizations": {
@@ -23644,6 +24588,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geen items die overeenkomen met de huidige weergave"
+          }
+        }
+      }
+    },
+    "No known updates waiting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No known updates waiting"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen bekende updates beschikbaar"
           }
         }
       }
@@ -23733,6 +24693,22 @@
         }
       }
     },
+    "No matching CLI tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching CLI tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen overeenkomende CLI-tools"
+          }
+        }
+      }
+    },
     "No matching moves": {
       "extractionState": "manual",
       "localizations": {
@@ -23746,6 +24722,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geen overeenkomende verplaatsingen"
+          }
+        }
+      }
+    },
+    "No matching outdated packages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching outdated packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geen overeenkomende verouderde pakketten"
           }
         }
       }
@@ -24528,6 +25520,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Niet aangesloten"
+          }
+        }
+      }
+    },
+    "Not installed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet geïnstalleerd"
           }
         }
       }
@@ -26147,6 +27155,38 @@
         }
       }
     },
+    "Open Homebrew Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Homebrew Folder"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Homebrew-map"
+          }
+        }
+      }
+    },
+    "Open Homepage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Homepage"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open homepage"
+          }
+        }
+      }
+    },
     "Open LaunchAgents folder": {
       "extractionState": "manual",
       "localizations": {
@@ -26687,6 +27727,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open bij inloggen"
+          }
+        }
+      }
+    },
+    "Open brew.sh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open brew.sh"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open brew.sh"
           }
         }
       }
@@ -27248,6 +28304,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resultaat"
+          }
+        }
+      }
+    },
+    "Outdated CLI packages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated CLI packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderde CLI-pakketten"
+          }
+        }
+      }
+    },
+    "Outdated Casks (Apps)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated Casks (Apps)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderde casks (apps)"
+          }
+        }
+      }
+    },
+    "Outdated Formulae (CLI)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated Formulae (CLI)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderde formulae (CLI)"
+          }
+        }
+      }
+    },
+    "Outdated Homebrew packages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated Homebrew packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderde Homebrew-pakketten"
+          }
+        }
+      }
+    },
+    "Outdated packages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verouderde pakketten"
           }
         }
       }
@@ -27898,6 +29034,54 @@
         }
       }
     },
+    "Pin Formula": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin Formula"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zet formula vast"
+          }
+        }
+      }
+    },
+    "Pinned": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vastgezet"
+          }
+        }
+      }
+    },
+    "Pinned formulae": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned formulae"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vastgezette formulae"
+          }
+        }
+      }
+    },
     "Pinned to %@": {
       "extractionState": "manual",
       "localizations": {
@@ -27945,6 +29129,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Netstroom"
+          }
+        }
+      }
+    },
+    "Popular CLI Tools (Formulae)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Popular CLI Tools (Formulae)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Populaire CLI-tools (formulae)"
+          }
+        }
+      }
+    },
+    "Popular CLI tools & apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Popular CLI tools & apps"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Populaire CLI-tools en apps"
+          }
+        }
+      }
+    },
+    "Popular Mac Apps (Casks)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Popular Mac Apps (Casks)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Populaire Mac-apps (casks)"
           }
         }
       }
@@ -30873,6 +32105,38 @@
         }
       }
     },
+    "Ready to update": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to update"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klaar om bij te werken"
+          }
+        }
+      }
+    },
+    "Ready to upgrade": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to upgrade"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klaar om bij te werken"
+          }
+        }
+      }
+    },
     "Reasoning: %d chars": {
       "extractionState": "manual",
       "localizations": {
@@ -31247,6 +32511,38 @@
         }
       }
     },
+    "Refresh CLI Tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh CLI Tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI-tools vernieuwen"
+          }
+        }
+      }
+    },
+    "Refresh Homebrew": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Homebrew"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew vernieuwen"
+          }
+        }
+      }
+    },
     "Refresh power settings": {
       "extractionState": "manual",
       "localizations": {
@@ -31311,6 +32607,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wordt automatisch opnieuw aangemaakt door macOS of de app."
+          }
+        }
+      }
+    },
+    "Reinstall": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinstall"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opnieuw installeren"
           }
         }
       }
@@ -31668,6 +32980,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 app verwijderen?"
+          }
+        }
+      }
+    },
+    "Remove Unused Dependencies (`brew autoremove`)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Unused Dependencies (`brew autoremove`)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ongebruikte afhankelijkheden verwijderen (`brew autoremove`)"
           }
         }
       }
@@ -33202,6 +34530,22 @@
         }
       }
     },
+    "Run Diagnostics (`brew doctor`)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Diagnostics (`brew doctor`)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostiek uitvoeren (`brew doctor`)"
+          }
+        }
+      }
+    },
     "Run Local AI Plan": {
       "extractionState": "manual",
       "localizations": {
@@ -33249,6 +34593,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan uitvoeren"
+          }
+        }
+      }
+    },
+    "Run brew update": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run brew update"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voer brew update uit"
           }
         }
       }
@@ -33763,6 +35123,22 @@
         }
       }
     },
+    "Scan CLI Tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan CLI Tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan CLI-tools"
+          }
+        }
+      }
+    },
     "Scan Code Projects": {
       "extractionState": "manual",
       "localizations": {
@@ -34205,6 +35581,22 @@
         }
       }
     },
+    "Scanning CLI tools…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning CLI tools…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI-tools scannen…"
+          }
+        }
+      }
+    },
     "Scanning caches and temporary files…": {
       "extractionState": "manual",
       "localizations": {
@@ -34494,6 +35886,22 @@
         }
       }
     },
+    "Search results": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search results"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoekresultaten"
+          }
+        }
+      }
+    },
     "Search results, paths and categories": {
       "extractionState": "manual",
       "localizations": {
@@ -34507,6 +35915,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zoek in resultaten, paden en categorieën"
+          }
+        }
+      }
+    },
+    "Searching Homebrew catalog…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching Homebrew catalog…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew-catalogus doorzoeken…"
           }
         }
       }
@@ -35055,6 +36479,22 @@
         }
       }
     },
+    "Selected CLI tools were updated.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected CLI tools were updated."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geselecteerde CLI-tools zijn bijgewerkt."
+          }
+        }
+      }
+    },
     "Selected Homebrew Casks were upgraded without requiring an administrator password.": {
       "extractionState": "manual",
       "localizations": {
@@ -35187,6 +36627,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selecteert veilige caches, oude logboeken en defecte opstartbestanden voor de prullenmand. Actieve apps en opstartagenten blijven handmatig."
+          }
+        }
+      }
+    },
+    "Self-updating": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Self-updating"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zelf-updatend"
+          }
+        }
+      }
+    },
+    "Self-updating CLI tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Self-updating CLI tool"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zelf-updatende CLI-tool"
           }
         }
       }
@@ -36602,6 +38074,22 @@
         }
       }
     },
+    "Some CLI tools could not be updated. Review the details below.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some CLI tools could not be updated. Review the details below."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sommige CLI-tools konden niet worden bijgewerkt. Bekijk de details hieronder."
+          }
+        }
+      }
+    },
     "Some Homebrew Casks could not be upgraded. Review the details below.": {
       "extractionState": "manual",
       "localizations": {
@@ -37125,6 +38613,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Splitsen op JJJJ-MM"
+          }
+        }
+      }
+    },
+    "Standalone CLI": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standalone CLI"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losse CLI"
+          }
+        }
+      }
+    },
+    "Standalone CLI coding tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standalone CLI coding tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losse CLI-codeertools"
           }
         }
       }
@@ -38196,6 +39716,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "TCP-sockets van apps die als jou draaien, gelezen met lsof. Er wordt niets geblokkeerd of gewijzigd."
+          }
+        }
+      }
+    },
+    "Tap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap"
           }
         }
       }
@@ -39611,6 +41147,22 @@
         }
       }
     },
+    "This Homebrew cask is pinned.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Homebrew cask is pinned."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze Homebrew-cask is vastgezet."
+          }
+        }
+      }
+    },
     "This Mac": {
       "extractionState": "manual",
       "localizations": {
@@ -40835,6 +42387,22 @@
         }
       }
     },
+    "Total detected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total detected"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Totaal gevonden"
+          }
+        }
+      }
+    },
     "Total size": {
       "extractionState": "manual",
       "localizations": {
@@ -41617,6 +43185,22 @@
         }
       }
     },
+    "Uninstall": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwijderen"
+          }
+        }
+      }
+    },
     "Uninstaller": {
       "extractionState": "manual",
       "localizations": {
@@ -41664,6 +43248,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "De verwijderaar sloeg sommige mappen over"
+          }
+        }
+      }
+    },
+    "Uninstall…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwijderen…"
           }
         }
       }
@@ -41732,6 +43332,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Update uitpakken…"
+          }
+        }
+      }
+    },
+    "Unpin": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losmaken"
+          }
+        }
+      }
+    },
+    "Unpin Formula": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin Formula"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maak formula los"
           }
         }
       }
@@ -41923,6 +43555,22 @@
         }
       }
     },
+    "Up-to-date global packages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up-to-date global packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up-to-date globale pakketten"
+          }
+        }
+      }
+    },
     "Update": {
       "extractionState": "manual",
       "localizations": {
@@ -41936,6 +43584,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bijwerken"
+          }
+        }
+      }
+    },
+    "Update All (%d)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update All (%d)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles bijwerken (%d)"
+          }
+        }
+      }
+    },
+    "Update Homebrew": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Homebrew"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew bijwerken"
+          }
+        }
+      }
+    },
+    "Update Homebrew (`brew update`)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Homebrew (`brew update`)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew bijwerken (`brew update`)"
+          }
+        }
+      }
+    },
+    "Update Homebrew?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Homebrew?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew bijwerken?"
+          }
+        }
+      }
+    },
+    "Update Selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Selected"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selectie bijwerken"
           }
         }
       }
@@ -42229,6 +43957,22 @@
         }
       }
     },
+    "Updates available": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates available"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates beschikbaar"
+          }
+        }
+      }
+    },
     "Upgrade": {
       "extractionState": "manual",
       "localizations": {
@@ -42263,6 +44007,54 @@
         }
       }
     },
+    "Upgrade All": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade All"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles bijwerken"
+          }
+        }
+      }
+    },
+    "Upgrade All (%d)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade All (%d)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles bijwerken (%d)"
+          }
+        }
+      }
+    },
+    "Upgrade All Outdated (%d)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade All Outdated (%d)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle verouderde bijwerken (%d)"
+          }
+        }
+      }
+    },
     "Upgrade Homebrew (%d)": {
       "extractionState": "manual",
       "localizations": {
@@ -42276,6 +44068,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Homebrew bijwerken (%d)"
+          }
+        }
+      }
+    },
+    "Upgrade Homebrew packages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade Homebrew packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew-pakketten bijwerken"
+          }
+        }
+      }
+    },
+    "Upgrade Selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade Selected"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selectie bijwerken"
           }
         }
       }
@@ -45374,6 +47198,22 @@
         }
       }
     },
+    "npm (global)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npm (global)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npm (globaal)"
+          }
+        }
+      }
+    },
     "of": {
       "extractionState": "manual",
       "localizations": {
@@ -45455,6 +47295,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "of"
+          }
+        }
+      }
+    },
+    "pipx package": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pipx package"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pipx-pakket"
+          }
+        }
+      }
+    },
+    "pnpm (global)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm (global)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm (globaal)"
           }
         }
       }
@@ -45591,6 +47463,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "gebruikt"
+          }
+        }
+      }
+    },
+    "uv tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uv tool"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uv-tool"
           }
         }
       }

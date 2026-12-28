@@ -6,6 +6,23 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-28
+
+### Added
+
+- **Native Homebrew screen in App Updater (`Apps | Homebrew | CLI Tools`)**: manages Homebrew CLI itself, formulae, and casks directly without a shell — including `brew update`, single/batch/all upgrades, catalog search and install (with popular CLI tools & Mac apps split into separate cards), reinstall, uninstall, formula pin/unpin, `brew cleanup`, `brew autoremove`, and `brew doctor` diagnostics. Automatically groups **Outdated Casks (Apps)** vs **Outdated Formulae (CLI)**, separates **Casks**, **Explicitly Installed Formulae**, and collapsible **Dependencies**, and surfaces a compact **Homebrew Maintenance** strip.
+- **Native CLI Tools updater**: auto-detects standalone CLI coding/terminal agents (`agy`, `codex`, `claude`, `opencode`, `gemini`, `cursor-agent`, `aider`, `amp`, `goose`, `droid`, `crush`, `qwen`, `bun`, `deno`, `rustup`) and global package managers (`npm`, `pnpm`, `uv`, `pipx`) using an enriched GUI-safe `PATH` without double-counting Homebrew or npm-managed binaries. Checks `npm outdated -g --json` automatically (handling npm's exit-code-1 convention), supports single/batch/all updates, uninstall, Reveal in Finder, Copy Command, and collapses up-to-date global packages when updates exist.
+- **Unified Overview Updates strip & auto-scanning**: added `UpdatesOverviewStrip` inside the Overview snapshot block matching `Mac Health` and `Security check-up`, with clickable **Apps**, **Homebrew**, and **CLI Tools** counters. Background Homebrew & CLI Tool scans run automatically on launch (when cache is empty), on **Check for App Updates**, and during **Global Scan**, with deduplicated Overview counts, breakdown notes (`1 app · 13 brew · 6 CLI`), and expanded Overview global search that jumps straight to the matching tab.
+- **Full Dutch (`nl`) localization & regression tests**: added 118 Dutch translations across the new Homebrew, CLI Tools, and Overview strings, plus unit tests covering Homebrew/CLI JSON parsers, banner stripping, pinned casks, `darwin` GitHub assets, SSL error summarization, version ordering, and deduplicated update counts.
+
+### Fixed
+
+- **App Update & Homebrew detail sheet footer truncation**: moved secondary actions (`Reveal in Finder`, `Copy Update Page`, `Copy Feed URL`, `Skip This Version`, `Add to Ignore List`, etc.) into a single-line **`More`** menu with `.fixedSize()` primary buttons and wider sheets so Dutch and English labels never wrap or truncate. Also hides redundant `Update page` rows when identical to `Update feed`.
+- **Homebrew error truncation**: replaced the 240-character error cutoff with smart `HomebrewScanner.summarizeOutput` that prioritizes `Error:` and `curl:` root-cause lines (e.g. `curl: (60) SSL:`) and made `OutcomeSheet` item messages selectable and multi-line.
+- **GitHub Releases rejecting `darwin` macOS assets**: fixed `parseGitHubReleaseJSON` matching `"win"` inside `"darwin"`, which had silently dropped macOS `.dmg`/`.zip` downloads with `darwin` in their filenames.
+- **Homebrew cask metadata, pinned casks, upgrade verification & cross-tab sync**: fetches cask metadata (`homepage`, `auto_updates`) via `brew info --cask --installed --json=v2`, skips `formulae.brew.sh` URLs for third-party tap casks, parses `pinned` on casks, prevents downgrade false positives, strips leading non-JSON Homebrew banner lines, passes `HOMEBREW_NO_ENV_HINTS=1`, detects exit-0 `"Not upgrading"` / `"already installed"` output, verifies live disk versions after upgrades, syncs **Apps** and **Homebrew** caches after actions, and disables dead cancel buttons during active `brew` mutations.
+- **Sparkle & bottom selection bar polish**: trims whitespace on XML `<enclosure url="...">` attributes, aligns **Upgrade X via Homebrew** cleanly inside `.bottomBarSurface()`, and omits `· 0 bytes` in `SelectionBar` for non-byte selections (`showBytes: false`).
+
 ## [1.12.0] - 2026-12-28
 
 ### Added
@@ -318,6 +335,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.13.0]: https://github.com/Stijnus/purr/releases/tag/v1.13.0
 [1.12.0]: https://github.com/Stijnus/purr/releases/tag/v1.12.0
 [1.11.2]: https://github.com/Stijnus/purr/releases/tag/v1.11.2
 [1.11.1]: https://github.com/Stijnus/purr/releases/tag/v1.11.1

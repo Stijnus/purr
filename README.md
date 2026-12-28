@@ -92,12 +92,12 @@ The name is the promise: a healthy Mac, well looked after, purrs.
 
 | Module | What it does |
 | --- | --- |
-| **Overview** | Disk usage, the live Mac Health strip, a read-only Security check-up strip, last scan and results by module. One **Scan** action, and a clear separation between estimated removable bytes, bytes moved to the Trash and macOS's reported free space. When a scan could not read something, Overview says so and the module shows the skipped path and reason. |
+| **Overview** | Disk usage, a unified snapshot block (live **Mac Health**, read-only **Security check-up**, and clickable **Updates** strip across Apps, Homebrew & CLI Tools), last scan, global search across all modules (including Homebrew packages and CLI tools), and results by module. One **Scan** action, and a clear separation between estimated removable bytes, bytes moved to the Trash and macOS's reported free space. When a scan could not read something, Overview says so and the module shows the skipped path and reason. |
 | **Disk Cleanup** | User caches, old logs, crash reports, temporary files and the current user's Trash, grouped by category and location. A separate large-file view scans folders you choose. Trash is emptied only through its own confirmed action. |
 | **Optimize (Speed Up & Optimize)** | Checks real laptop bottlenecks — memory pressure and swap, CPU and thermal throttling (including Spotlight/Time Machine activity), Low Power Mode, disk headroom and local Time Machine snapshots, startup agents, caches and uptime — then lets you review and run safe, non-admin optimizations: quit heavy background apps, reversibly disable user LaunchAgents, move caches and broken startup plists to the Trash, and optionally refresh user Quick Look and Directory Service caches. Verified broken personal LaunchAgents move to the Trash automatically by default (toggle in Settings). Each selectable section has its own Select All / Deselect All. Measures memory and free space before and after. |
 | **Maintenance** | Broken user-owned aliases, invalid personal LaunchAgents, broken preference lists and confirmed leftovers from removed apps. Every finding carries evidence; uncertain items stay informational. Deep scan candidates can be selected explicitly with Select All or one at a time, with the same confirmation before anything moves to the Trash. |
 | **Uninstaller** | Apps from `/Applications`, `~/Applications` and folders you add. Associated files are matched by exact bundle identifier only, including the `SDMHelpData` and Adobe AIR `ELS` leftover roots. Shared containers are excluded. A separate leftover scan covers apps that were already removed; its sheet and the app review both support Select All. Review Select All includes app data, while associations stay disabled under unchecked apps. |
-| **App Updater** | Reads the update feed each app publishes (Sparkle appcast) and recognises App Store and Apple apps. Shows current and latest versions, source, release date, update size and release notes, with a **Review** sheet to choose which updates to open. Purr never downloads or runs an installer. |
+| **App Updater** | Three native tabs — **Apps** (Sparkle, Homebrew Casks, Electron, GitHub Releases, App Store & macOS), **Homebrew** (full CLI formula & cask updates, installed browser, catalog search/install, pin/unpin, cleanup, autoremove & doctor), and **CLI Tools** (auto-detected standalone agents like `agy`, `codex`, `claude`, `opencode`, plus global `npm`, `pnpm`, `uv` and `pipx` packages). Direct no-shell execution with confirmation alerts, smart error summaries, Review sheet, and Skip Version. |
 | **Mac Health** | Live CPU, memory, disk, battery and network pages, plus a persisted Activity page. Trend lines, per-core load, top process lists, quit/force-quit with confirmation, SMART drive data, Eject All and six alert kinds. |
 | **Extensions** | System extensions reported by `systemextensionsctl`, Safari extensions where discoverable, and Chrome, Edge, Opera and Firefox add-ons read from their profiles. Management opens the supported settings surface. |
 | **Login Items** | User LaunchAgents with reversible enable/disable through `launchctl`, plus the macOS background items `sfltool` can report. System daemons are never modified. |
@@ -170,18 +170,35 @@ own protection state only.
 
 ## App Updater
 
-Purr checks the update feed each app publishes and shows what is actually
-available — current → latest version, source, release date, size and notes. The
-final step always belongs to the vendor, the App Store or Software Update.
+App Updater brings GUI apps, Homebrew packages, and terminal coding tools into
+one structured, three-tab native screen (`Apps | Homebrew | CLI Tools`) with live
+counts on every tab and channel filter pill:
+
+- **Apps**: Checks Sparkle appcasts, Homebrew Casks, Electron manifests and
+  GitHub Releases, and routes App Store / Apple apps to their supported system
+  pages. Includes a **Review** sheet, **Skip This Version**, ignore support,
+  and confirmed `brew upgrade --cask` upgrades.
+- **Homebrew**: Manage Homebrew CLI itself, browse and filter all installed
+  packages (**Casks**, **Explicitly Installed Formulae**, and collapsible
+  **Dependencies**), group **Outdated Casks** and **Outdated Formulae**
+  separately, search and install from the Homebrew catalog, pin/unpin formulae,
+  and run maintenance (**Cleanup**, **Autoremove**, **Doctor**).
+- **CLI Tools**: Auto-detects standalone coding/terminal agents (`agy`, `codex`,
+  `claude`, `opencode`, `gemini`, `cursor-agent`, `aider`, `amp`, `goose`,
+  `droid`, `crush`, `qwen`, `bun`, `deno`, `rustup`) and global package managers
+  (`npm`, `pnpm`, `uv`, `pipx`) without double-counting Homebrew or npm-managed
+  tools. Outdated `npm` packages are detected automatically; standalone agents
+  check and update directly when clicked.
 
 | Results | Review |
 | :---: | :---: |
 | <a href="docs/screenshots/app-updater.webp"><img src="docs/screenshots/app-updater.webp" alt="App Updater results showing checked apps, update status and App Store items" width="420"></a> | <a href="docs/screenshots/app-updater-review.webp"><img src="docs/screenshots/app-updater-review.webp" alt="Review app updates sheet with version details and release notes from a sample feed" width="420"></a> |
 
-- Manual by default; automatic checks and inclusion in Scan are opt-in.
-- Any scanned app can be ignored.
-- Apps without a readable feed get an **Open App** action so their own updater can run.
-- After a vendor update, Purr rereads the installed version.
+- Automatic checks run in the background on launch (when cache is empty), on
+  **Check for App Updates**, and during **Global Scan**.
+- Every package action runs directly without a shell and requires confirmation.
+- Failed updates show full root-cause error lines (such as `Error:` or `curl:`)
+  with selectable text instead of truncating mid-URL.
 
 ## Settings
 

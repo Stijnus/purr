@@ -1081,6 +1081,255 @@ enum SelfTest {
             return "Sparkle, App Store, Apple, self-updating, ignored and cancelled apps"
         }
 
+        runner.test("Homebrew scanner parses installed info, outdated packages, search output and deduplicates counts") {
+            try expect(HomebrewScanner.parseBrewVersion("Homebrew 7.0.22\nHomebrew/homebrew-core") == "7.0.22", "brew version parse failed")
+            try expect(HomebrewScanner.isValidPackageToken("jq"), "valid formula rejected")
+            try expect(HomebrewScanner.isValidPackageToken("python@3.13"), "versioned formula rejected")
+            try expect(HomebrewScanner.isValidPackageToken("user/tap/my-tool"), "tap formula rejected")
+            try expect(!HomebrewScanner.isValidPackageToken("--force"), "flag token accepted")
+            try expect(!HomebrewScanner.isValidPackageToken("jq; rm -rf /"), "shell metachar token accepted")
+
+            let installedJSON = """
+            {
+              "formulae": [
+                {
+                  "name": "git",
+                  "full_name": "git",
+                  "tap": "homebrew/core",
+                  "desc": "Distributed revision control system",
+                  "homepage": "https://git-scm.com",
+                  "versions": { "stable": "2.98.0" },
+                  "installed": [{ "version": "2.56.1", "installed_on_request": true, "time": 1793440421 }],
+                  "outdated": true,
+                  "pinned": false,
+                  "deprecated": false,
+                  "disabled": false,
+                  "dependencies": ["gettext", "pcre2"],
+                  "caveats": "Sample caveat"
+                },
+                {
+                  "name": "pcre2",
+                  "full_name": "pcre2",
+                  "tap": "homebrew/core",
+                  "desc": "Perl compatible regular expressions library",
+                  "versions": { "stable": "10.45" },
+                  "installed": [{ "version": "10.44", "installed_on_request": false }],
+                  "outdated": true,
+                  "pinned": true
+                }
+              ],
+              "casks": [
+                {
+                  "token": "raycast",
+                  "full_token": "raycast",
+                  "tap": "homebrew/cask",
+                  "name": ["Raycast"],
+                  "desc": "Control your tools with a few keystrokes",
+                  "homepage": "https://raycast.com/",
+                  "version": "1.90.0,123",
+                  "installed": "1.89.0,120",
+                  "outdated": false,
+                  "auto_updates": true
+                }
+              ]
+            }
+            """
+            let parsed = HomebrewScanner.parseInstalledInfoJSON(Data(installedJSON.utf8))
+            try expect(parsed.count == 3, "expected 3 parsed packages, got \(parsed.count)")
+            let gitPkg = parsed.first { $0.id == "formula:git" }
+            try expect(gitPkg?.isOutdated == true && gitPkg?.installedOnRequest == true && gitPkg?.dependencies.count == 2, "git formula metadata wrong")
+            try expect(gitPkg?.versionDisplay == "2.56.1 → 2.98.0", "git version display wrong")
+            let pcrePkg = parsed.first { $0.id == "formula:pcre2" }
+            try expect(pcrePkg?.isPinned == true && pcrePkg?.installedOnRequest == false, "pcre2 pin/dep flags wrong")
+
+            let outdatedJSON = """
+            {
+              "formulae": [
+                { "name": "git", "installed_versions": ["2.56.1"], "current_version": "2.98.0", "pinned": false },
+                { "name": "pcre2", "installed_versions": ["10.44"], "current_version": "10.45", "pinned": true }
+              ],
+              "casks": [
+                { "name": "raycast", "installed_versions": ["1.89.0"], "current_version": "1.90.0,123" }
+              ]
+            }
+            """
+            let outdatedMap = HomebrewScanner.parseOutdatedJSON(Data(outdatedJSON.utf8))
+            let merged = HomebrewScanner.mergeOutdated(packages: parsed, outdated: outdatedMap)
+            let raycast = merged.first { $0.id == "cask:raycast" }
+            try expect(raycast?.isOutdated == true && raycast?.latestVersion == "1.90.0", "greedy cask merge failed")
+            let mergedPcre = merged.first { $0.id == "formula:pcre2" }
+            try expect(mergedPcre?.isOutdated == false && mergedPcre?.isPinned == true, "pinned formula should not be marked outdated")
+
+            let searchNames = HomebrewScanner.parseSearchOutput("==> Formulae\njq\ngojq\nWarning: ignore me\njq\n")
+            try expect(searchNames == ["jq", "gojq"], "search output parse failed: \(searchNames)")
+
+            try MainActor.assumeIsolated {
+                let model = UpdaterModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.records = [
+                    AppUpdateRecord(
+                        bundleURL: URL(fileURLWithPath: "/Applications/Raycast.app"),
+                        appName: "Raycast",
+                        bundleID: "com.raycast.macos",
+                        currentVersion: "1.89.0",
+                        currentBuild: "120",
+                        latestVersion: "1.90.0",
+                        status: .available,
+                        source: .homebrew,
+                        homebrewCaskToken: "raycast"
+                    )
+                ]
+                model.homebrewSnapshot = HomebrewSnapshot(
+                    brewPath: "/opt/homebrew/bin/brew",
+                    brewVersion: "7.0.22",
+                    brewPrefix: "/opt/homebrew",
+                    packages: merged,
+                    scannedAt: Date()
+                )
+                // Raycast cask is already in availableRecords, so total should be 1 (Raycast) + 1 (git) = 2.
+                try expect(model.totalActionableUpdatesCount == 2, "expected deduplicated count 2, got \(model.totalActionableUpdatesCount)")
+                model.selectAllBrew()
+                try expect(model.selectedBrewIDs == Set(["formula:git", "cask:raycast"]), "brew selectAll wrong")
+                model.deselectAllBrew()
+                try expect(model.selectedBrewIDs.isEmpty, "brew deselectAll failed")
+            }
+
+            // Leading non-JSON Homebrew banner lines should not break JSON parsing.
+            let bannerOutdated = """
+            ==> Downloading Homebrew API data
+            ✔︎ JSON API packages.arm64_golden_gate.jws.json
+            {
+              "formulae": [],
+              "casks": [
+                { "name": "deepseek-harness", "installed_versions": ["0.3.0-rc.5"], "current_version": "0.4.0-rc.1", "pinned": false },
+                { "name": "pinned-app", "installed_versions": ["1.0.0"], "current_version": "2.0.0", "pinned": true }
+              ]
+            }
+            """
+            let parsedBanner = HomebrewScanner.parseOutdatedJSON(Data(bannerOutdated.utf8))
+            try expect(parsedBanner["cask:deepseek-harness"]?.currentVersion == "0.4.0-rc.1", "banner-prefixed cask JSON parse failed")
+            try expect(parsedBanner["cask:pinned-app"]?.pinned == true, "pinned cask flag lost in HomebrewScanner")
+            let updaterBanner = UpdaterScanner.parseHomebrewOutdatedJSON(Data(bannerOutdated.utf8))
+            try expect(updaterBanner["deepseek-harness"]?.pinned == false, "updater outdated parse failed on banner JSON")
+            try expect(updaterBanner["pinned-app"]?.pinned == true, "pinned cask flag lost in UpdaterScanner")
+            try expect(VersionOrder.compare("0.4.0-rc.1", "0.3.0-rc.5") == .orderedDescending, "rc version ordering wrong")
+            try expect(VersionOrder.compare("0.4.0", "0.4.0-rc.1") == .orderedDescending, "stable vs rc ordering wrong")
+            try expect(HomebrewScanner.upgradeOutputSkipped(ProcessResult(status: 0, stdout: "Warning: Not upgrading deepseek-harness", stderr: "", timedOut: false)), "upgradeOutputSkipped missed Not upgrading")
+            try expect(!HomebrewScanner.upgradeOutputSkipped(ProcessResult(status: 0, stdout: "==> Upgrading deepseek-harness\n==> Pouring...", stderr: "", timedOut: false)), "upgradeOutputSkipped false positive")
+            let sslErr = """
+            ==> Fetching downloads for: deepseek-harness
+            ✘ Cask deepseek-harness (0.4.0-rc.1)
+            Error: Download failed on Cask 'deepseek-harness' with message: Download failed: https://download.deepseek.com/dsh-desk/bin/mac-arm64/stable/deepseek-harness-0.4.0-rc.1-mac-arm64.zip
+            curl: (60) SSL: no alternative certificate subject name matches target hostname 'download.deepseek.com'
+            """
+            let summary = HomebrewScanner.summarizeOutput(ProcessResult(status: 1, stdout: "", stderr: sslErr, timedOut: false), fallback: "fallback")
+            try expect(summary.contains("curl: (60) SSL:"), "summarizeOutput dropped curl SSL root cause: \(summary)")
+
+            let caskMetaJSON = """
+            {
+              "casks": [
+                { "token": "deepseek-harness", "homepage": "https://www.deepseek.com/harness/", "auto_updates": true }
+              ]
+            }
+            """
+            let caskMeta = UpdaterScanner.parseHomebrewCaskMetadataJSON(Data(caskMetaJSON.utf8))
+            try expect(caskMeta["deepseek-harness"]?.homepage?.absoluteString == "https://www.deepseek.com/harness/", "cask metadata homepage parse failed")
+            try expect(caskMeta["deepseek-harness"]?.autoUpdates == true, "cask metadata autoUpdates parse failed")
+
+            // GitHub Releases parser must NOT reject macOS "darwin" assets (which contain "win").
+            let ghDarwinJSON = """
+            {
+              "tag_name": "v1.4.0",
+              "html_url": "https://github.com/example/app/releases/tag/v1.4.0",
+              "assets": [
+                { "name": "MyApp-windows-x64.zip", "browser_download_url": "https://github.com/example/app/releases/download/v1.4.0/MyApp-windows-x64.zip", "size": 100 },
+                { "name": "MyApp-darwin-arm64.dmg", "browser_download_url": "https://github.com/example/app/releases/download/v1.4.0/MyApp-darwin-arm64.dmg", "size": 200 },
+                { "name": "MyApp-linux-x64.zip", "browser_download_url": "https://github.com/example/app/releases/download/v1.4.0/MyApp-linux-x64.zip", "size": 300 }
+              ]
+            }
+            """
+            let ghInfo = UpdaterScanner.parseGitHubReleaseJSON(Data(ghDarwinJSON.utf8))
+            try expect(ghInfo?.downloadURL?.lastPathComponent == "MyApp-darwin-arm64.dmg", "GitHub parser wrongly rejected darwin asset: \(ghInfo?.downloadURL?.absoluteString ?? "nil")")
+
+            // CLI tool parsers & deduplication checks
+            try expect(CLIToolScanner.parseVersionOutput("codex-cli 0.180.0") == "0.180.0", "codex version parse failed")
+            try expect(CLIToolScanner.parseVersionOutput("2.1.358 (Claude Code)") == "2.1.358", "claude version parse failed")
+            try expect(CLIToolScanner.parseVersionOutput("1.19.5") == "1.19.5", "opencode version parse failed")
+            try expect(CLIToolScanner.isManagedByPackageManager(resolvedPath: "/Users/me/.npm-global/lib/node_modules/@google/gemini-cli/bundle/gemini.js"), "npm path should be detected as managed")
+            try expect(CLIToolScanner.isManagedByPackageManager(resolvedPath: "/opt/homebrew/Cellar/git/2.56.1/bin/git"), "brew cellar path should be detected as managed")
+            try expect(!CLIToolScanner.isManagedByPackageManager(resolvedPath: "/Users/me/.local/share/claude/versions/2.1.358"), "standalone claude wrongly marked managed")
+            try expect(CLIToolScanner.isValidPackageName("@google/gemini-cli"), "scoped npm package rejected")
+            try expect(!CLIToolScanner.isValidPackageName("--global"), "flag rejected failed")
+
+            let npmLS = """
+            { "dependencies": { "@google/gemini-cli": { "version": "0.50.0" }, "vercel": { "version": "58.4.4" } } }
+            """
+            let parsedNPM = CLIToolScanner.parseNPMLSJSON(Data(npmLS.utf8))
+            try expect(parsedNPM.count == 2 && parsedNPM[0].name == "@google/gemini-cli", "npm ls parse failed")
+
+            let npmOut = """
+            { "@google/gemini-cli": { "current": "0.50.0", "latest": "0.74.1" } }
+            """
+            let parsedOut = CLIToolScanner.parseNPMOutdatedJSON(Data(npmOut.utf8))
+            try expect(parsedOut["@google/gemini-cli"] == "0.74.1", "npm outdated parse failed")
+
+            let uvOut = """
+            ruff v0.8.0
+            - ruff
+            black v24.10.0
+            - black
+            """
+            let parsedUV = CLIToolScanner.parseUVToolList(uvOut)
+            try expect(parsedUV.count == 2 && parsedUV[1].name == "ruff" && parsedUV[1].version == "0.8.0", "uv tool list parse failed")
+
+            let pipxJSON = """
+            { "venvs": { "httpie": { "metadata": { "main_package": { "package_version": "3.2.4" } } } } }
+            """
+            let parsedPipx = CLIToolScanner.parsePipxListJSON(Data(pipxJSON.utf8))
+            try expect(parsedPipx.count == 1 && parsedPipx[0].name == "httpie" && parsedPipx[0].version == "3.2.4", "pipx list parse failed")
+
+            try MainActor.assumeIsolated {
+                let model = UpdaterModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.cliToolsSnapshot = CLIToolsSnapshot(
+                    tools: [
+                        CLIToolRecord(
+                            identifier: "claude",
+                            name: "Claude Code",
+                            source: .standalone,
+                            currentVersion: "2.1.358",
+                            latestVersion: nil,
+                            executablePath: "/Users/me/.local/bin/claude",
+                            description: nil,
+                            isOutdated: false,
+                            homepageURL: nil,
+                            updateExecutable: "/Users/me/.local/bin/claude",
+                            updateArguments: ["update"],
+                            updateCommand: "claude update"
+                        ),
+                        CLIToolRecord(
+                            identifier: "@google/gemini-cli",
+                            name: "@google/gemini-cli",
+                            source: .npm,
+                            currentVersion: "0.50.0",
+                            latestVersion: "0.74.1",
+                            executablePath: "/opt/homebrew/bin/npm",
+                            description: nil,
+                            isOutdated: true,
+                            homepageURL: nil,
+                            updateExecutable: "/opt/homebrew/bin/npm",
+                            updateArguments: ["install", "-g", "@google/gemini-cli@latest"],
+                            updateCommand: "npm install -g @google/gemini-cli@latest"
+                        )
+                    ],
+                    detectedManagers: [.standalone, .npm],
+                    scannedAt: Date()
+                )
+                try expect(model.cliOutdatedCount == 1, "expected 1 outdated CLI tool")
+                try expect(model.totalActionableUpdatesCount == 1, "expected total actionable count 1")
+            }
+
+            return "Homebrew & CLI tool parsers, merge, search, banner stripping, pinned casks, darwin GitHub assets and deduplication verified"
+        }
+
         runner.test("Dutch and English interface strings resolve") {
             let previous = L10n.languageCode
             defer { L10n.languageCode = previous }

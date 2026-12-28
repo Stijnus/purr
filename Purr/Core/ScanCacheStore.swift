@@ -40,6 +40,8 @@ struct CachedUpdaterScan: Codable, Sendable {
     var skipped: [SkippedItem]
     var notes: [String]
     var scannedAt: Date
+    var homebrew: HomebrewSnapshot? = nil
+    var cliTools: CLIToolsSnapshot? = nil
 }
 
 struct CachedExtensionsScan: Codable, Sendable {
