@@ -31,8 +31,10 @@ BUILD=$(xcodebuild -project "$PROJECT" -scheme "$APP_NAME" -configuration Releas
 [[ -n "$VERSION" ]] || { echo "Could not read MARKETING_VERSION" >&2; exit 1; }
 
 echo "==> Building $APP_NAME $VERSION ($BUILD)"
-xcodebuild -project "$PROJECT" -scheme "$APP_NAME" -configuration Release \
-  -derivedDataPath "$DERIVED" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO clean build -quiet
+if [[ "${SKIP_BUILD:-0}" != "1" || ! -d "$DERIVED/Build/Products/Release/$APP_NAME.app" ]]; then
+  xcodebuild -project "$PROJECT" -scheme "$APP_NAME" -configuration Release \
+    -derivedDataPath "$DERIVED" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO clean build -quiet
+fi
 
 rm -rf "$DIST"
 mkdir -p "$DIST"
@@ -55,23 +57,29 @@ if [[ -z "$IDENTITY" ]]; then
   IDENTITY=$(security find-identity -v -p codesigning \
     | awk -F'"' '/Developer ID Application/{print $2; exit}')
 fi
-
-if [[ -n "$IDENTITY" && "$IDENTITY" != *"Developer ID Application"* ]]; then
-  echo "Signing identity must be a Developer ID Application certificate: $IDENTITY" >&2
-  exit 1
+if [[ -z "$IDENTITY" ]]; then
+  IDENTITY=$(security find-identity -v -p codesigning \
+    | awk -F'"' '/Apple Development/{print $2; exit}')
 fi
 
-if [[ -n "$IDENTITY" ]]; then
+if [[ -n "$IDENTITY" && "$IDENTITY" == *"Developer ID Application"* ]]; then
   echo "==> Signing with: $IDENTITY (hardened runtime)"
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
   SIGNED=developer-id
+elif [[ -n "$IDENTITY" && "$IDENTITY" == *"Apple Development"* ]]; then
+  echo "==> Signing with: $IDENTITY (stable local/personal identity)"
+  codesign --force --sign "$IDENTITY" "$APP"
+  SIGNED=apple-development
+elif [[ -n "$IDENTITY" ]]; then
+  echo "Signing identity must be a Developer ID Application or Apple Development certificate: $IDENTITY" >&2
+  exit 1
 else
-  echo "==> No Developer ID identity found — signing ad hoc"
-  echo "WARNING: An ad hoc signature is tied to this exact build. Full Disk Access must be removed and granted again after every update. Use a Developer ID Application certificate for distributed releases." >&2
+  echo "==> No Developer ID or Apple Development identity found — signing ad hoc"
+  echo "WARNING: An ad hoc signature is tied to this exact build. Full Disk Access must be removed and granted again after every update. Use a Developer ID Application or Apple Development certificate so permissions survive updates." >&2
   codesign --force --sign - "$APP"
   SIGNED=adhoc
 fi
-codesign --verify --strict --verbose=2 "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
 if [[ "$SIGNED" == developer-id ]]; then
   if ! codesign -dv --verbose=4 "$APP" 2>&1 | grep -q 'Authority=Developer ID Application'; then
     echo "Signed app does not have a Developer ID Application authority." >&2

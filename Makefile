@@ -11,7 +11,7 @@ DERIVED := .build-release
 APP := build/Purr.app
 BUILT := $(DERIVED)/Build/Products/$(CONFIG)/Purr.app
 
-.PHONY: all build test clean icon release art
+.PHONY: all build install test clean icon release art
 
 all: build
 
@@ -24,6 +24,16 @@ build:
 	ditto "$(BUILT)" "$(APP)"
 	@./scripts/sign-local.sh "$(APP)"
 	@echo "Built $(APP)"
+
+# Build, sign with a stable local identity, install into /Applications, and relaunch.
+install: build
+	@osascript -e 'tell application "Purr" to quit' 2>/dev/null || true
+	@sleep 1
+	@rm -rf /Applications/Purr.app
+	@ditto "$(APP)" /Applications/Purr.app
+	@codesign --verify --deep --strict /Applications/Purr.app
+	@open /Applications/Purr.app
+	@echo "Installed /Applications/Purr.app"
 
 test: build
 	"$(APP)/Contents/MacOS/Purr" --self-test
