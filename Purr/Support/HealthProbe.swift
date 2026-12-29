@@ -185,7 +185,7 @@ enum AppPreview {
             }
             if showSettings, let app = AppModel.current {
                 let window = NSWindow(
-                    contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
+                    contentRect: NSRect(x: 0, y: 0, width: 960, height: 780),
                     styleMask: [.titled, .closable, .miniaturizable, .resizable],
                     backing: .buffered,
                     defer: false
@@ -254,7 +254,8 @@ enum AppPreview {
             } else if request?.accessibility == true {
                 target = NSApp.windows.first { $0.contentView?.frame.width == 500 }
             } else if request?.settingsFromMenu == true {
-                target = NSApp.windows.first { $0.contentView?.frame.width == 780 }
+                target = NSApp.windows.first { ($0.contentView?.frame.width ?? 0) >= 920 && ($0.identifier?.rawValue.contains("Settings") == true || $0.title == L("Settings")) }
+                    ?? NSApp.windows.first { ($0.contentView?.frame.width ?? 0) >= 920 }
             } else if request?.backgroundTest == true {
                 target = NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }
             } else {

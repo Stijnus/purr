@@ -38,8 +38,9 @@ struct PurrApp: App {
         Settings {
             SettingsView(app: app)
                 .environmentObject(app)
-                .frame(width: 780, height: 600)
+                .frame(minWidth: 920, idealWidth: 960, minHeight: 740, idealHeight: 780)
         }
+        .defaultSize(width: 960, height: 780)
     }
 }
 

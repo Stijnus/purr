@@ -4302,7 +4302,7 @@ enum SelfTest {
             mockConfig.protocolClasses = [MockAIProtocol.self]
             let mockSession = URLSession(configuration: mockConfig)
             let sseAdvice = [
-                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"content\":\"{\\\"headline\\\":\\\"Safe cache to remove\\u202E\\\",\\\"summary\\\":\\\"Browser caches\\\\nrebuild automatically.\\\",\\\"verdict\\\":\\\"safe_to_trash\\\",\\\"why_it_matters\\\":\\\"Frees space without deleting user data.\\\",\\\"recommendations\\\":[{\\\"subject\\\":\\\"com.example.cache\\\",\\\"action\\\":\\\"move_to_trash\\\",\\\"risk\\\":\\\"minimal\\\",\\\"why\\\":\\\"Temporary cache only.\\\",\\\"impact\\\":\\\"App recreates it on next launch.\\\"}],\\\"cautions\\\":[\\\"Quit the app first if active.\\\"]}\"}}]}",
+                "data: {\"model\":\"deepseek-flash\",\"choices\":[{\"delta\":{\"content\":\"{\\\"headline\\\":\\\"Safe cache to remove\\u202E\\\",\\\"summary\\\":\\\"Browser caches\\\\nrebuild automatically.\\\",\\\"verdict\\\":\\\"safe_to_trash\\\",\\\"why_it_matters\\\":\\\"Frees space without deleting user data.\\\",\\\"recommendations\\\":[{\\\"subject\\\":\\\"com.example.cache\\\",\\\"target\\\":\\\"~/Library/Caches/com.example.cache\\\",\\\"action\\\":\\\"move_to_trash\\\",\\\"risk\\\":\\\"minimal\\\",\\\"why\\\":\\\"Temporary cache only.\\\",\\\"impact\\\":\\\"App recreates it on next launch.\\\"}],\\\"cautions\\\":[\\\"Quit the app first if active.\\\"]}\"}}]}",
                 "data: {\"model\":\"deepseek-flash\",\"usage\":{\"prompt_tokens\":80,\"completion_tokens\":60},\"choices\":[]}",
                 "data: [DONE]",
                 ""
@@ -4349,10 +4349,89 @@ enum SelfTest {
             try expect(!result.advice.whyItMatters.isEmpty, "Snake_case why_it_matters fallback failed")
             try expect(!result.advice.headline.contains("\u{202E}"), "BiDi char not stripped from AI Helper headline")
             try expect(result.advice.recommendations.count == 1 && result.advice.recommendations[0].action == .remove && result.advice.recommendations[0].risk == .low, "Recommendation synonym parsing failed")
+            try expect(result.advice.recommendations[0].target == "~/Library/Caches/com.example.cache", "Recommendation target parsing failed")
             try expect(result.advice.cautions.count == 1 && result.advice.promptTokens == 80, "Cautions/tokens parsing failed")
             MockAIProtocol.handler = nil
 
-            return "all 14 module contexts, username/sensitive-parent redaction, Keychain-free preview, synonym/newline parsing and streamed advice verified"
+            // Action resolver safety & module binding verification
+            try MainActor.assumeIsolated {
+                let app = AppModel()
+                app.disk.mode = .cleanup
+                let safeURL = home.appendingPathComponent("Library/Caches/com.example.safe")
+                let safeItem = ScanItem.make(
+                    url: safeURL,
+                    category: .cache,
+                    size: 10_240,
+                    fingerprint: FileFingerprint(size: 10_240, modified: nil, isDirectory: true),
+                    location: "Caches",
+                    scope: .diskCleanup
+                )
+                let protectedURL = home.appendingPathComponent("Library/Caches/com.example.protected")
+                var protectedItem = ScanItem.make(
+                    url: protectedURL,
+                    category: .cache,
+                    size: 20_480,
+                    fingerprint: FileFingerprint(size: 20_480, modified: nil, isDirectory: true),
+                    location: "Caches",
+                    scope: .diskCleanup
+                )
+                protectedItem.isProtected = true
+                app.disk.report = ScanReport(scannedAt: Date(), items: [safeItem, protectedItem], skipped: [], duration: 0.1)
+
+                let recSafe = AIHelperRecommendation(subject: "com.example.safe", target: "~/Library/Caches/com.example.safe", action: .remove, risk: .low, why: "Cache", impact: "Rebuilds")
+                let recProtected = AIHelperRecommendation(subject: "com.example.protected", target: "~/Library/Caches/com.example.protected", action: .remove, risk: .high, why: "Protected", impact: "None")
+                let recKeep = AIHelperRecommendation(subject: "com.example.safe", target: "~/Library/Caches/com.example.safe", action: .keep, risk: .low, why: "Keep", impact: "None")
+                let diskAdvice = AIHelperAdvice(
+                    headline: "Test", summary: "Test", verdict: .safeToRemove, whyItMatters: "",
+                    recommendations: [recSafe, recProtected, recKeep],
+                    cautions: [], modelUsed: "test", elapsedSeconds: 0.1, promptTokens: nil, completionTokens: nil, httpStatus: 200, wasStreaming: false
+                )
+                let diskCtx = AIHelperContextBuilder.buildModuleContext(app: app, module: .disk)
+                let diskBundle = AIHelperActionResolver.resolve(advice: diskAdvice, context: diskCtx, app: app)
+                let safeActions = diskBundle.perRecommendation[recSafe.id] ?? []
+                try expect(safeActions.contains(where: { $0.category == .moveToTrash }), "Disk cleanup should bind Trash action for safe item")
+                let protActions = diskBundle.perRecommendation[recProtected.id] ?? []
+                try expect(!protActions.contains(where: { $0.category == .moveToTrash }), "Protected item must never bind Trash action")
+                let keepActions = diskBundle.perRecommendation[recKeep.id] ?? []
+                try expect(keepActions.isEmpty, "Keep recommendation on Disk Cleanup must not bind destructive actions")
+
+                // Updater action binding
+                app.updater.records = [
+                    AppUpdateRecord(
+                        bundleURL: URL(fileURLWithPath: "/Applications/Sample.app"),
+                        appName: "Sample",
+                        bundleID: "com.example.sample",
+                        currentVersion: "1.0",
+                        currentBuild: "1",
+                        latestVersion: "2.0",
+                        latestBuild: "2",
+                        status: .available,
+                        source: .sparkle,
+                        downloadURL: URL(string: "https://example.com/sample.zip")
+                    )
+                ]
+                let updRec = AIHelperRecommendation(subject: "Sample", target: "com.example.sample", action: .update, risk: .low, why: "Security fix", impact: "Updates app")
+                let updAdvice = AIHelperAdvice(
+                    headline: "Update", summary: "Update", verdict: .recommendedAction, whyItMatters: "",
+                    recommendations: [updRec],
+                    cautions: [], modelUsed: "test", elapsedSeconds: 0.1, promptTokens: nil, completionTokens: nil, httpStatus: 200, wasStreaming: false
+                )
+                let updCtx = AIHelperContextBuilder.buildModuleContext(app: app, module: .updater)
+                let updBundle = AIHelperActionResolver.resolve(advice: updAdvice, context: updCtx, app: app)
+                try expect((updBundle.perRecommendation[updRec.id] ?? []).contains(where: { $0.category == .openUpdatePage }), "Updater should bind Open Update Page action")
+                try expect(!updBundle.followUpActions.isEmpty, "Updater should always provide follow-up next-step actions when updates exist")
+
+                // Even with empty recommendations, follow-up actions still surface safe next steps
+                let generalAdvice = AIHelperAdvice(
+                    headline: "Updates available", summary: "You have 1 update waiting.", verdict: .recommendedAction, whyItMatters: "",
+                    recommendations: [],
+                    cautions: [], modelUsed: "test", elapsedSeconds: 0.1, promptTokens: nil, completionTokens: nil, httpStatus: 200, wasStreaming: false
+                )
+                let generalBundle = AIHelperActionResolver.resolve(advice: generalAdvice, context: updCtx, app: app)
+                try expect(generalBundle.followUpActions.contains(where: { $0.category == .openUpdatePage }), "Follow-up actions should appear even when AI returns prose-only explanation")
+            }
+
+            return "all 14 module contexts, username/sensitive-parent redaction, Keychain-free preview, action resolution, synonym/newline parsing and streamed advice verified"
         }
     }
 

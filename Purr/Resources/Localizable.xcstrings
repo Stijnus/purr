@@ -4059,6 +4059,23 @@
         }
       }
     },
+    "Actions require your click — Trash & changes confirm first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions require your click — Trash & changes confirm first."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acties starten alleen op jouw klik — Prullenmand & wijzigingen vragen eerst bevestiging."
+          }
+        }
+      }
+    },
     "Active": {
       "extractionState": "manual",
       "localizations": {
@@ -6550,6 +6567,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stel een vraag (optioneel)"
+          }
+        }
+      }
+    },
+    "Ask a question about this screen (optional)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask a question about this screen (optional)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stel een vraag over dit scherm (optioneel)…"
           }
         }
       }
@@ -9994,6 +10028,23 @@
         }
       }
     },
+    "Clean %d safe items (%@)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean %d safe items (%@)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d veilige items opschonen (%@)…"
+          }
+        }
+      }
+    },
     "Clean Up Cache (`brew cleanup`)": {
       "localizations": {
         "en": {
@@ -10006,6 +10057,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cache opruimen (`brew cleanup`)"
+          }
+        }
+      }
+    },
+    "Clean safe caches (%@)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean safe caches (%@)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veilige caches opschonen (%@)…"
           }
         }
       }
@@ -10163,6 +10231,23 @@
         }
       }
     },
+    "Clear Data (%@)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Data (%@)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gegevens wissen (%@)…"
+          }
+        }
+      }
+    },
     "Clear History…": {
       "extractionState": "manual",
       "localizations": {
@@ -10278,6 +10363,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Downloadgeschiedenis wissen?"
+          }
+        }
+      }
+    },
+    "Clear erase queue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear erase queue"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wachtrij leegmaken"
           }
         }
       }
@@ -12975,6 +13077,23 @@
         }
       }
     },
+    "Disable at Login…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable at Login…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bij inloggen uitschakelen…"
+          }
+        }
+      }
+    },
     "Disabled": {
       "extractionState": "manual",
       "localizations": {
@@ -15455,6 +15574,40 @@
         }
       }
     },
+    "Explaining %d outdated CLI tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d outdated CLI tools"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d verouderde CLI-tools"
+          }
+        }
+      }
+    },
+    "Explaining %d outdated Homebrew packages": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explaining %d outdated Homebrew packages"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitleg over %d verouderde Homebrew-pakketten"
+          }
+        }
+      }
+    },
     "Explaining %d selected apps and their support files": {
       "extractionState": "manual",
       "localizations": {
@@ -16619,6 +16772,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vrij"
+          }
+        }
+      }
+    },
+    "Free Memory…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free Memory…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geheugen vrijmaken…"
           }
         }
       }
@@ -19888,6 +20058,23 @@
         }
       }
     },
+    "Keep in place": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep in place"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laten staan"
+          }
+        }
+      }
+    },
     "Keep network alive": {
       "extractionState": "manual",
       "localizations": {
@@ -19969,6 +20156,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Houdt netwerkverbindingen in leven tijdens slaap."
+          }
+        }
+      }
+    },
+    "Kept in place": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept in place"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blijft staan"
           }
         }
       }
@@ -21328,6 +21532,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lokaal · %@"
+          }
+        }
+      }
+    },
+    "Local · %@ metadata · 0 bytes content · ~ anonymized": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local · %@ metadata · 0 bytes content · ~ anonymized"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokaal · %@ metadata · 0 bytes inhoud · ~ geanonimiseerd"
           }
         }
       }
@@ -23231,6 +23452,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Naar prullenmand"
+          }
+        }
+      }
+    },
+    "Move to Trash (%@)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Trash (%@)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naar prullenmand (%@)…"
           }
         }
       }
@@ -26730,6 +26968,23 @@
         }
       }
     },
+    "Open %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@"
+          }
+        }
+      }
+    },
     "Open Accessibility": {
       "extractionState": "manual",
       "localizations": {
@@ -26866,6 +27121,23 @@
         }
       }
     },
+    "Open App Updater (%d)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open App Updater (%d)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open App-updater (%d)"
+          }
+        }
+      }
+    },
     "Open Applications folder": {
       "extractionState": "manual",
       "localizations": {
@@ -26896,6 +27168,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open batterij-instellingen"
+          }
+        }
+      }
+    },
+    "Open Browser Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Browser Settings"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browserinstellingen openen"
           }
         }
       }
@@ -26947,6 +27236,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open schijfopruiming"
+          }
+        }
+      }
+    },
+    "Open Disk Cleanup (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Disk Cleanup (%@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Schijfopruiming (%@)"
           }
         }
       }
@@ -27663,6 +27969,23 @@
         }
       }
     },
+    "Open all update pages (%d)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open all update pages (%d)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle updatepagina's openen (%d)"
+          }
+        }
+      }
+    },
     "Open app updates": {
       "extractionState": "manual",
       "localizations": {
@@ -27794,6 +28117,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open naar het netwerk"
+          }
+        }
+      }
+    },
+    "Opened": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geopend"
           }
         }
       }
@@ -31255,6 +31595,23 @@
         }
       }
     },
+    "Quick questions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick questions"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snelle vragen"
+          }
+        }
+      }
+    },
     "Quick user cache resets": {
       "extractionState": "manual",
       "localizations": {
@@ -31319,6 +31676,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ stoppen?"
+          }
+        }
+      }
+    },
+    "Quit %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit %@…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ stoppen…"
           }
         }
       }
@@ -31846,6 +32220,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alleen-lezen updatecontrole"
+          }
+        }
+      }
+    },
+    "Read-only · %@ metadata · 0 bytes content · ~ anonymized": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only · %@ metadata · 0 bytes content · ~ anonymized"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen lezen · %@ metadata · 0 bytes inhoud · ~ geanonimiseerd"
           }
         }
       }
@@ -33068,6 +33459,23 @@
         }
       }
     },
+    "Remove from queue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from queue"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uit wachtrij halen"
+          }
+        }
+      }
+    },
     "Remove from scan": {
       "extractionState": "manual",
       "localizations": {
@@ -33132,6 +33540,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verwijderde apps laten alleen een bon achter als ze met een installatieprogramma zijn geïnstalleerd. Purr bevestigt een restant alleen als een ID duidelijk van niemand is en op twee of meer standaardlocaties voorkomt."
+          }
+        }
+      }
+    },
+    "Removed from queue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed from queue"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uit wachtrij gehaald"
           }
         }
       }
@@ -33234,6 +33659,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d bevindingen repareren?"
+          }
+        }
+      }
+    },
+    "Repair %d findings…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repair %d findings…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d bevindingen herstellen…"
+          }
+        }
+      }
+    },
+    "Repair (Trash)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repair (Trash)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herstellen (prullenmand)…"
           }
         }
       }
@@ -34003,6 +34462,23 @@
         }
       }
     },
+    "Revealed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revealed"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getoond"
+          }
+        }
+      }
+    },
     "Reversible": {
       "extractionState": "manual",
       "localizations": {
@@ -34054,6 +34530,23 @@
         }
       }
     },
+    "Review %d optimizations…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review %d optimizations…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d optimalisaties bekijken…"
+          }
+        }
+      }
+    },
     "Review & Apply Moves…": {
       "extractionState": "manual",
       "localizations": {
@@ -34067,6 +34560,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Controleren & uitvoeren…"
+          }
+        }
+      }
+    },
+    "Review & Apply Plan (%d)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review & Apply Plan (%d)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan bekijken & toepassen (%d)…"
+          }
+        }
+      }
+    },
+    "Review Reset…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Reset…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset bekijken…"
           }
         }
       }
@@ -34101,6 +34628,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Prullenmand bekijken"
+          }
+        }
+      }
+    },
+    "Review Uninstall (%d)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Uninstall (%d)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwijderen bekijken (%d)…"
+          }
+        }
+      }
+    },
+    "Review Uninstall…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Uninstall…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwijderen bekijken…"
           }
         }
       }
@@ -34530,6 +35091,23 @@
         }
       }
     },
+    "Run Cache Reset…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Cache Reset…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache-reset uitvoeren…"
+          }
+        }
+      }
+    },
     "Run Diagnostics (`brew doctor`)": {
       "localizations": {
         "en": {
@@ -34609,6 +35187,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voer brew update uit"
+          }
+        }
+      }
+    },
+    "Run locally": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run locally"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokaal uitleggen"
           }
         }
       }
@@ -36659,6 +37254,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zelf-updatende CLI-tool"
+          }
+        }
+      }
+    },
+    "Send & explain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send & explain"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versturen & uitleggen"
           }
         }
       }
@@ -42437,6 +43049,23 @@
         }
       }
     },
+    "Trash %d safe items (%@)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trash %d safe items (%@)…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d veilige items naar prullenmand (%@)…"
+          }
+        }
+      }
+    },
     "Trash contents": {
       "extractionState": "manual",
       "localizations": {
@@ -43588,6 +44217,23 @@
         }
       }
     },
+    "Update %d CLI tools…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update %d CLI tools…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d CLI-tools bijwerken…"
+          }
+        }
+      }
+    },
     "Update All (%d)": {
       "localizations": {
         "en": {
@@ -43600,6 +44246,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alles bijwerken (%d)"
+          }
+        }
+      }
+    },
+    "Update CLI Tool…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update CLI Tool…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI-tool bijwerken…"
           }
         }
       }
@@ -43990,6 +44653,23 @@
         }
       }
     },
+    "Upgrade %d packages…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade %d packages…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d pakketten bijwerken…"
+          }
+        }
+      }
+    },
     "Upgrade %d via Homebrew": {
       "extractionState": "manual",
       "localizations": {
@@ -44003,6 +44683,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d bijwerken via Homebrew"
+          }
+        }
+      }
+    },
+    "Upgrade %d via Homebrew…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade %d via Homebrew…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d bijwerken via Homebrew…"
           }
         }
       }
@@ -44100,6 +44797,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selectie bijwerken"
+          }
+        }
+      }
+    },
+    "Upgrade via Homebrew…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade via Homebrew…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bijwerken via Homebrew…"
           }
         }
       }
@@ -45324,6 +46038,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wat deze meting omvat"
+          }
+        }
+      }
+    },
+    "What would you like to do?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What would you like to do?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat wil je nu doen?"
           }
         }
       }

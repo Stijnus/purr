@@ -96,7 +96,7 @@ struct SettingsView: View {
                 }
                 .padding(12)
             }
-            .frame(width: 184)
+            .frame(width: 196)
             .background(Color.primary.opacity(scheme == .dark ? 0.03 : 0.025))
             Divider()
             ScrollView {
@@ -112,7 +112,7 @@ struct SettingsView: View {
                     case .about: about
                     }
                 }
-                .padding(22)
+                .padding(26)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

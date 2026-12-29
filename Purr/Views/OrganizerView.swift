@@ -839,67 +839,35 @@ struct OrganizerView: View {
                 }
 
                 // 4-step live pipeline indicator
-                HStack(spacing: 6) {
-                    ForEach([OrganizerAIStage.preparing, .connecting, .streaming, .validating], id: \.rawValue) { stage in
-                        let done = trace.stage.rawValue > stage.rawValue || trace.stage == .finished
-                        let current = trace.isActive && trace.stage == stage
-                        HStack(spacing: 4) {
-                            Image(systemName: done ? "checkmark.circle.fill" : (current ? "circle.dotted.circle" : "circle"))
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(done ? Palette.green : (current ? Palette.violet : Color.secondary.opacity(0.45)))
-                            Text(stage.title)
-                                .font(.system(size: 10.5, weight: current ? .semibold : .medium))
-                                .foregroundStyle(done || current ? Color.primary : Color.secondary)
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            Capsule().fill(
-                                current
-                                    ? Palette.violet.opacity(scheme == .dark ? 0.18 : 0.11)
-                                    : (done ? Palette.green.opacity(scheme == .dark ? 0.12 : 0.08) : Color.primary.opacity(0.04))
-                            )
-                        )
-                        if stage != .validating {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    Spacer()
-                }
+                AIStageProgressStrip(
+                    currentStage: trace.stage,
+                    isActive: trace.isActive,
+                    stageLabel: { $0.title }
+                )
 
                 // Live streaming counters & drafted folder chips
                 if trace.isActive && (trace.detectedOperations > 0 || trace.receivedCharacters > 0 || trace.reasoningCharacters > 0) {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 12) {
                             if trace.detectedOperations > 0 {
-                                Pill(
-                                    text: L("%d moves drafted", trace.detectedOperations),
-                                    icon: "arrow.right.doc.on.clipboard",
-                                    tint: Palette.violet
-                                )
+                                Label(L("%d moves drafted", trace.detectedOperations), systemImage: "arrow.right.doc.on.clipboard")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(Palette.violet)
                             }
                             if trace.receivedCharacters > 0 {
-                                Pill(
-                                    text: L("%@ received", Fmt.bytes(Int64(trace.receivedCharacters))),
-                                    icon: "arrow.down.circle",
-                                    tint: Palette.blue
-                                )
+                                Text(L("%@ received", Fmt.bytes(Int64(trace.receivedCharacters))))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.secondary)
                             }
                             if trace.reasoningCharacters > 0 {
-                                Pill(
-                                    text: L("Reasoning: %d chars", trace.reasoningCharacters),
-                                    icon: "brain",
-                                    tint: Palette.cyan
-                                )
+                                Text(L("Reasoning: %d chars", trace.reasoningCharacters))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.secondary)
                             }
                             if trace.excludedSensitiveCount > 0 {
-                                Pill(
-                                    text: L("%d sensitive kept local", trace.excludedSensitiveCount),
-                                    icon: "lock.shield",
-                                    tint: Palette.green
-                                )
+                                Label(L("%d sensitive kept local", trace.excludedSensitiveCount), systemImage: "lock.shield")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(Palette.green)
                             }
                         }
 
@@ -929,40 +897,14 @@ struct OrganizerView: View {
 
                 if isExpanded {
                     if !trace.isActive {
-                        Picker("", selection: $aiDetailsTab) {
-                            Text(L("Activity Log")).tag(0)
-                            Text(L("Sent JSON")).tag(1)
-                            if trace.rawResponseText != nil {
-                                Text(L("AI Reply JSON")).tag(2)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 360)
+                        let tabs: [String] = trace.rawResponseText != nil
+                            ? [L("Activity Log"), L("Sent JSON"), L("AI Reply JSON")]
+                            : [L("Activity Log"), L("Sent JSON")]
+                        AIJSONSegmentedTabs(options: tabs, selection: $aiDetailsTab)
                     }
 
                     if trace.isActive || aiDetailsTab == 0 {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(trace.log) { entry in
-                                HStack(alignment: .top, spacing: 8) {
-                                    Text(String(format: "%4.1fs", entry.offsetSeconds))
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundStyle(.tertiary)
-                                        .frame(width: 38, alignment: .trailing)
-                                    Text(entry.message)
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundStyle(entry.isWarning ? Palette.amberText(scheme) : .secondary)
-                                        .textSelection(.enabled)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                        .padding(9)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
-                        )
+                        AIActivityLogBox(entries: trace.log)
                     } else if aiDetailsTab == 1 {
                         aiCodeBlock(text: trace.sentManifestJSON, label: L("Exact metadata JSON sent to %@", trace.endpointHost))
                     } else if let raw = trace.rawResponseText {
@@ -1001,31 +943,24 @@ struct OrganizerView: View {
     }
 
     private func aiCodeBlock(text: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(label)
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(L("Copy JSON")) {
+                Button {
                     FileSafety.copyPath(text)
                     model.toast(L("Copied"))
+                } label: {
+                    Label(L("Copy JSON"), systemImage: "doc.on.doc")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .controlSize(.mini)
+                .controlSize(.small)
             }
-            ScrollView {
-                Text(text)
-                    .font(.system(size: 10, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding(8)
-            }
-            .frame(maxHeight: 190)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
-            )
+            AIJSONCodeBox(text: text, minHeight: 110, maxHeight: 190)
         }
     }
 
@@ -1549,165 +1484,155 @@ struct AIPayloadReviewSheet: View {
         payloadTab == 0 ? preview.manifestJSON : preview.fullRequestJSON
     }
 
+    private var isLocal: Bool { preview.configuration.isLocalEndpoint }
+    private var accentTint: Color { isLocal ? Palette.green : Palette.violet }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 18) {
+            // Calm Header — single accent + monochrome endpoint chip
+            HStack(spacing: 12) {
                 IconTile(
-                    symbol: preview.configuration.isLocalEndpoint ? "desktopcomputer" : "sparkles",
-                    tint: preview.configuration.isLocalEndpoint ? Palette.green : Palette.violet,
-                    size: 42
+                    symbol: isLocal ? "desktopcomputer" : "sparkles",
+                    tint: accentTint,
+                    size: 38
                 )
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(preview.configuration.isLocalEndpoint
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isLocal
                          ? L("Inspect local AI payload")
                          : L("Review metadata before sending to %@", preview.configuration.endpointHost))
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                    Text(preview.configuration.isLocalEndpoint
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                    Text(isLocal
                          ? L("This request stays on your Mac (%@). Review the exact JSON below.", preview.configuration.endpointHost)
                          : L("Sent only to the AI endpoint you configured — never to Purr's developers. Zero bytes of file content and no Home path."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 8)
+                AIEndpointChip(
+                    text: isLocal ? preview.configuration.trimmedModel : preview.configuration.endpointHost,
+                    icon: isLocal ? "lock.fill" : "cloud",
+                    isLocal: isLocal
+                )
             }
 
-            // Plain-language "Why is Purr sending JSON & where does it go?" box
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "questionmark.circle.fill")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Palette.accent)
-                    Text(L("Why is Purr sending a JSON file?"))
-                        .font(.system(size: 11.5, weight: .semibold))
+            // Calm single summary + sensitive filter card (no rainbow pill soup)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.green)
+                    let summaryParts: [String] = {
+                        var parts = [Fmt.items(preview.itemCount), Fmt.bytes(Int64(preview.estimatedBytes)), L("0 bytes of content")]
+                        if preview.includeSubfolders && preview.scannedSubfolderCount > 0 {
+                            parts.append(preview.scannedSubfolderCount == 1
+                                ? L("1 subfolder scanned")
+                                : L("%d subfolders scanned", preview.scannedSubfolderCount))
+                        }
+                        let flaggedDups = preview.exactDuplicateCount + preview.repeatedDownloadCount
+                        if flaggedDups > 0 {
+                            parts.append(L("%d duplicates flagged", flaggedDups))
+                        }
+                        return parts
+                    }()
+                    Text(summaryParts.joined(separator: " · "))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.88))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
                 }
-                Text(L("The AI model cannot see your Mac's filesystem. Purr sends only this read-only JSON catalog of file names, extensions, sizes and dates so the AI can propose a clean folder layout. Every suggested move is then checked locally by Purr's safety validator before you decide whether to apply it."))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 10)
+
+                Divider().opacity(0.35)
+
                 HStack(spacing: 6) {
                     Text(L("Destination:"))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Text("POST \(preview.endpointURL)")
                         .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
+                    Spacer()
                 }
-                HStack(spacing: 6) {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Palette.green)
-                    Text(preview.configuration.isLocalEndpoint
-                         ? L("Local loopback only · HTTP redirects blocked · API key not required")
-                         : L("HTTPS TLS 1.2+ · HTTP redirects blocked · Keychain API key sent only in Authorization header"))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Palette.accent.opacity(scheme == .dark ? 0.08 : 0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Palette.accent.opacity(0.22), lineWidth: 1)
-                    )
-            )
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Pill(text: preview.configuration.displaySummary, icon: preview.configuration.preset.symbol, tint: Palette.violet)
-                    Pill(text: Fmt.items(preview.itemCount), icon: "doc", tint: Palette.blue)
-                    if preview.includeSubfolders && preview.scannedSubfolderCount > 0 {
-                        let subLabel = preview.maxScannedDepth > 1
-                            ? L("%d subfolders · %d levels", preview.scannedSubfolderCount, preview.maxScannedDepth)
-                            : (preview.scannedSubfolderCount == 1 ? L("1 subfolder scanned") : L("%d subfolders scanned", preview.scannedSubfolderCount))
-                        Pill(text: subLabel, icon: "folder.badge.gearshape", tint: Palette.cyan)
-                    } else if !preview.includeSubfolders && preview.topLevelSubfolderCount > 0 {
-                        Pill(text: L("Top-level files only"), icon: "folder", tint: Color.secondary)
-                    }
-                    Pill(text: Fmt.bytes(Int64(preview.estimatedBytes)), icon: "arrow.up.circle", tint: Palette.accent)
-                    Pill(text: L("0 bytes of content"), icon: "lock.shield", tint: Palette.green)
-                    let flaggedDups = preview.exactDuplicateCount + preview.repeatedDownloadCount
-                    if flaggedDups > 0 {
-                        Pill(text: L("%d duplicates flagged", flaggedDups), icon: "doc.on.doc", tint: Palette.amber)
-                    }
-                }
-            }
-
-            if !preview.configuration.isLocalEndpoint {
-                VStack(alignment: .leading, spacing: 5) {
-                    Toggle(
-                        L("Automatically exclude sensitive filenames (keys, .env, certificates, credentials)"),
-                        isOn: Binding(
-                            get: { preview.excludeSensitiveFiles },
-                            set: { onToggleExcludeSensitive($0) }
+                if !isLocal {
+                    Divider().opacity(0.35)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Toggle(
+                            L("Automatically exclude sensitive filenames (keys, .env, certificates, credentials)"),
+                            isOn: Binding(
+                                get: { preview.excludeSensitiveFiles },
+                                set: { onToggleExcludeSensitive($0) }
+                            )
                         )
-                    )
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11.5, weight: .medium))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 11.5, weight: .medium))
 
-                    if preview.excludedSensitiveCount > 0 {
-                        let sample = preview.excludedSensitiveNames.prefix(5).joined(separator: ", ")
-                        let extra = preview.excludedSensitiveCount > 5 ? " (+\(preview.excludedSensitiveCount - 5))" : ""
-                        HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: "checkmark.shield.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Palette.green)
+                        if preview.excludedSensitiveCount > 0 {
+                            let sample = preview.excludedSensitiveNames.prefix(5).joined(separator: ", ")
+                            let extra = preview.excludedSensitiveCount > 5 ? " (+\(preview.excludedSensitiveCount - 5))" : ""
                             Text(L("Kept off the cloud (%d): %@%@", preview.excludedSensitiveCount, sample, extra))
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.secondary)
+                                .padding(.leading, 20)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
                 }
             }
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Palette.card(scheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+            )
 
             if preview.omittedItemCount > 0 {
-                Text(L("Large folder note: the first %d items are included in this request (%d remaining items will stay untouched).", preview.itemCount, preview.omittedItemCount))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.amberText(scheme))
+                InfoNote(
+                    icon: "info.circle.fill",
+                    title: "",
+                    message: L("Large folder note: the first %d items are included in this request (%d remaining items will stay untouched).", preview.itemCount, preview.omittedItemCount),
+                    tint: Palette.amberText(scheme)
+                )
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Picker("", selection: $payloadTab) {
-                        Text(L("File Metadata JSON")).tag(0)
-                        Text(L("Full HTTP Request Body")).tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 320)
+            // Clean JSON Inspector (no box-in-box nesting)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    AIJSONSegmentedTabs(
+                        options: [L("File Metadata JSON"), L("Full HTTP Request Body")],
+                        selection: $payloadTab
+                    )
                     Spacer()
-                    Button(copied ? L("Copied") : L("Copy JSON")) {
+                    Button {
                         FileSafety.copyPath(activeJSONText)
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                             copied = false
                         }
+                    } label: {
+                        Label(copied ? L("Copied") : L("Copy JSON"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(copied ? Palette.green : Color.secondary)
                     }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
                 }
-                ScrollView {
-                    Text(activeJSONText)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .padding(10)
-                }
-                .frame(minHeight: 190, maxHeight: 270)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
-                        )
-                )
+
+                AIJSONCodeBox(text: activeJSONText, minHeight: 220, maxHeight: 340)
             }
 
             if let validationError = sendValidationError {
@@ -1722,26 +1647,27 @@ struct AIPayloadReviewSheet: View {
                 }
             }
 
-            Divider()
-
             HStack {
                 Button(L("Cancel"), action: onCancel)
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(action: onSend) {
                     Label(
-                        preview.configuration.isLocalEndpoint ? L("Run Local AI Plan") : L("Send Metadata & Generate Plan"),
+                        isLocal ? L("Run Local AI Plan") : L("Send Metadata & Generate Plan"),
                         systemImage: "sparkles"
                     )
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .padding(.horizontal, 4)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(preview.configuration.isLocalEndpoint ? Palette.accent : Palette.violet)
+                .tint(accentTint)
                 .keyboardShortcut(.defaultAction)
                 .disabled(sendValidationError != nil)
             }
         }
-        .padding(22)
-        .frame(width: 660)
+        .padding(24)
+        .frame(width: 740)
+        .background(Palette.background(scheme))
         .preferredColorScheme(appearance)
         .onChange(of: payloadTab) { _, _ in
             copied = false

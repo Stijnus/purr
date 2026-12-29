@@ -6,6 +6,15 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-29
+
+### Added & Improved
+
+- **Prompt-First Calm Dialog redesign for AI Helper & Folder Organizer**: replaced the noisy multi-color pill bar and auto-expanded JSON wall with a calm, single-accent prompt composer, full-text stacked quick-question rows (zero horizontal clipping), a collapsed single-line privacy disclosure bar expanding to syntax-colored JSON (light & dark mode), unified stage progress and activity logs, and matching calm styling in Folder Organizer's `AIPayloadReviewSheet` and live activity panel.
+- **Verified interactive AI follow-up actions across all 14 modules**: AI recommendations and a dedicated **"What would you like to do?"** next-steps bar now bind directly to safe, live `AppModel` actions — including Upgrade via Homebrew…, Update CLI Tool…, Open Update Page / App Store, Move to Trash…, Repair (Trash)…, Quit App…, Disable/Enable Login Item…, Review Uninstall/Reset…, Clear Browser Data…, Free Memory…, Open System Settings, Keep in place (Organizer), Clear erase queue, and Open Module — with guaranteed screen-level and single-item fallbacks even for prose-only explanations. Destructive or state-changing actions always hand off to Purr's native confirmation sheet/alert and never bind to protected, informational, or `keep` items.
+- **Roomier AI Helper, Organizer AI Review & Settings windows**: widened `AIHelperSheet` (`680pt` pre-send / `780pt` wide with `680pt` scroll area for explanations & JSON), widened `AIPayloadReviewSheet` (`740pt`), and expanded the Settings window to a resizable `960 × 780` default (`920 × 740` minimum) so less scrolling is needed.
+- **Full English & Dutch (`nl`) localizations & self-test coverage**: added EN/NL strings for all new prompt-first UI and follow-up action labels, and extended `--self-test` to verify recommendation `target` parsing, safe module action binding, prose-only follow-up actions, and protected-item refusal.
+
 ## [1.13.0] - 2026-12-28
 
 ### Added
@@ -335,6 +344,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.14.0]: https://github.com/Stijnus/purr/releases/tag/v1.14.0
 [1.13.0]: https://github.com/Stijnus/purr/releases/tag/v1.13.0
 [1.12.0]: https://github.com/Stijnus/purr/releases/tag/v1.12.0
 [1.11.2]: https://github.com/Stijnus/purr/releases/tag/v1.11.2

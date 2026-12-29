@@ -1,17 +1,231 @@
 import SwiftUI
+import AppKit
+
+// MARK: - Shared Calm AI UI Components (used by AIHelperSheet & OrganizerView)
+
+struct AIEndpointChip: View {
+    var text: String
+    var icon: String
+    var isLocal: Bool = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(isLocal ? Palette.green : Color.secondary)
+            Text(text)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(isLocal ? Palette.green : Color.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            Capsule().fill(
+                isLocal
+                    ? Palette.green.opacity(scheme == .dark ? 0.14 : 0.10)
+                    : Color.primary.opacity(scheme == .dark ? 0.065 : 0.05)
+            )
+        )
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+struct AIJSONSegmentedTabs: View {
+    var options: [String]
+    @Binding var selection: Int
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { index, title in
+                let active = selection == index
+                Button {
+                    selection = index
+                } label: {
+                    Text(title)
+                        .font(.system(size: 11, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? Color.primary : Color.secondary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(active ? Color.primary.opacity(scheme == .dark ? 0.12 : 0.09) : Color.clear)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                .fill(Color.primary.opacity(scheme == .dark ? 0.045 : 0.035))
+        )
+    }
+}
+
+struct AIJSONCodeBox: View {
+    var text: String
+    var minHeight: CGFloat = 140
+    var maxHeight: CGFloat = 230
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ScrollView {
+            Text(aiSyntaxColoredJSON(text, scheme: scheme))
+                .font(.system(size: 10.5, design: .monospaced))
+                .lineSpacing(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .padding(11)
+        }
+        .frame(minHeight: minHeight, maxHeight: maxHeight)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(scheme == .dark ? Color(red: 0.036, green: 0.050, blue: 0.058) : Color.black.opacity(0.035))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+                )
+        )
+    }
+}
+
+struct AIStageProgressStrip: View {
+    var currentStage: OrganizerAIStage
+    var isActive: Bool
+    var stageLabel: (OrganizerAIStage) -> String
+    var accentTint: Color = Palette.violet
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach([OrganizerAIStage.preparing, .connecting, .streaming, .validating], id: \.rawValue) { stage in
+                let done = currentStage.rawValue > stage.rawValue || currentStage == .finished
+                let current = isActive && currentStage == stage
+                HStack(spacing: 4) {
+                    Image(systemName: done ? "checkmark.circle.fill" : (current ? "circle.dotted.circle" : "circle"))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(done ? Palette.green : (current ? accentTint : Color.secondary.opacity(0.42)))
+                    Text(stageLabel(stage))
+                        .font(.system(size: 10.5, weight: current ? .semibold : .medium))
+                        .foregroundStyle(done || current ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule().fill(current ? accentTint.opacity(0.12) : Color.clear)
+                )
+                if stage != .validating {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 7.5, weight: .semibold))
+                        .foregroundStyle(.quaternary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct AIActivityLogBox: View {
+    var entries: [OrganizerAILogEntry]
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(entries) { entry in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(String(format: "%4.1fs", entry.offsetSeconds))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 38, alignment: .trailing)
+                    Text(entry.message)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(entry.isWarning ? Palette.amberText(scheme) : .secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(scheme == .dark ? Color(red: 0.036, green: 0.050, blue: 0.058) : Color.black.opacity(0.03))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+                )
+        )
+    }
+}
+
+private func aiSyntaxColoredJSON(_ raw: String, scheme: ColorScheme) -> AttributedString {
+    var result = AttributedString()
+    let keyColor: Color = scheme == .dark
+        ? Color(red: 0.44, green: 0.80, blue: 0.78)
+        : Color(red: 0.05, green: 0.45, blue: 0.44)
+    let stringColor: Color = scheme == .dark
+        ? Color(white: 0.88).opacity(0.94)
+        : Color(white: 0.16)
+    let numColor: Color = scheme == .dark
+        ? Color(red: 0.76, green: 0.71, blue: 0.96)
+        : Color(red: 0.36, green: 0.28, blue: 0.72)
+    let punctColor: Color = .secondary.opacity(scheme == .dark ? 0.65 : 0.75)
+
+    let lines = raw.split(separator: "\n", omittingEmptySubsequences: false)
+    for (idx, lineSub) in lines.enumerated() {
+        let line = String(lineSub)
+        if let colonRange = line.range(of: " : ") {
+            let lhs = String(line[..<colonRange.lowerBound])
+            let rhs = String(line[colonRange.upperBound...])
+            var aLhs = AttributedString(lhs)
+            aLhs.foregroundColor = keyColor
+            var aColon = AttributedString(" : ")
+            aColon.foregroundColor = punctColor
+            var aRhs = AttributedString(rhs)
+            let trimmed = rhs.trimmingCharacters(in: CharacterSet(charactersIn: " ,"))
+            if trimmed.first == "\"" {
+                aRhs.foregroundColor = stringColor
+            } else if Double(trimmed) != nil || trimmed == "true" || trimmed == "false" || trimmed == "null" {
+                aRhs.foregroundColor = numColor
+            } else {
+                aRhs.foregroundColor = punctColor
+            }
+            result += aLhs + aColon + aRhs
+        } else {
+            var aLine = AttributedString(line)
+            aLine.foregroundColor = punctColor
+            result += aLine
+        }
+        if idx < lines.count - 1 {
+            result += AttributedString("\n")
+        }
+    }
+    return result
+}
+
+// MARK: - AI Helper Sheet (Prompt-First Calm Dialog)
 
 struct AIHelperSheet: View {
     @ObservedObject var helper: AIHelperModel
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
+    @FocusState private var questionFocused: Bool
     @State private var showJSONPreview = false
     @State private var payloadTab = 0
     @State private var showRunDetails = false
     @State private var detailsTab = 0
     @State private var copied = false
     @State private var copiedDetails = false
+    @State private var hoveredPrompt: String?
 
     private var config: AIConfiguration { app.settings.aiEndpointConfiguration }
+    private var isLocal: Bool { config.isLocalEndpoint }
+    private var accentTint: Color { isLocal ? Palette.green : Palette.violet }
 
     private var validationError: String? {
         let _ = app.settings.aiKeychainRevision
@@ -24,58 +238,44 @@ struct AIHelperSheet: View {
         }
     }
 
+    private var usesScrollableBody: Bool {
+        helper.advice != nil || showJSONPreview || helper.isWorking
+    }
+
+    private var sheetWidth: CGFloat {
+        (helper.advice != nil || showJSONPreview || helper.isWorking) ? 780 : 680
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             header
 
-            Divider().opacity(0.5)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if !app.settings.aiOrganizerEnabled {
-                        disabledOptInCard
-                    } else if let advice = helper.advice {
-                        adviceBody(advice)
-                    } else {
-                        questionSection
-                        if let err = helper.errorMessage {
-                            BannerView(
-                                icon: "exclamationmark.triangle.fill",
-                                title: L("AI explanation unavailable"),
-                                message: err,
-                                tint: Palette.amber
-                            )
-                        }
-                        if let trace = helper.runTrace, helper.isWorking || trace.errorMessage != nil || trace.cancelled {
-                            liveProgressCard(trace)
-                        }
-                        if let preview = helper.preview, !helper.isWorking {
-                            payloadTransparencyCard(preview)
-                        }
-                    }
+            if usesScrollableBody {
+                ScrollView {
+                    mainContent
+                        .padding(.vertical, 1)
                 }
-                .padding(.vertical, 2)
+                .frame(maxHeight: 680)
+            } else {
+                mainContent
             }
-
-            Divider().opacity(0.5)
 
             footer
         }
-        .padding(22)
-        .frame(width: 680, height: 610)
+        .padding(24)
+        .frame(width: sheetWidth)
         .background(Palette.background(scheme))
         .preferredColorScheme(app.settings.appearance.colorScheme)
+        .animation(.easeOut(duration: 0.18), value: showJSONPreview)
+        .animation(.easeOut(duration: 0.18), value: showRunDetails)
+        .animation(.easeOut(duration: 0.2), value: helper.advice != nil)
         .onChange(of: helper.userQuestion) { _, _ in
             if !helper.isWorking {
                 helper.rebuildPreview()
             }
         }
-        .onChange(of: payloadTab) { _, _ in
-            copied = false
-        }
-        .onChange(of: detailsTab) { _, _ in
-            copiedDetails = false
-        }
+        .onChange(of: payloadTab) { _, _ in copied = false }
+        .onChange(of: detailsTab) { _, _ in copiedDetails = false }
         .onChange(of: app.settings.aiProviderPreset) { _, _ in refreshForSettingsChange() }
         .onChange(of: app.settings.aiBaseURL) { _, _ in refreshForSettingsChange() }
         .onChange(of: app.settings.aiModel) { _, _ in refreshForSettingsChange() }
@@ -86,12 +286,40 @@ struct AIHelperSheet: View {
             refreshForSettingsChange()
         }
         .onAppear {
-            showJSONPreview = !config.isLocalEndpoint
+            showJSONPreview = false
             showRunDetails = false
             detailsTab = 0
             copied = false
             copiedDetails = false
             helper.rebuildPreview()
+        }
+    }
+
+    @ViewBuilder
+    private var mainContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !app.settings.aiOrganizerEnabled {
+                disabledOptInCard
+            } else if let advice = helper.advice {
+                adviceBody(advice)
+            } else {
+                questionComposer
+                quickPromptsSection
+                if let err = helper.errorMessage, helper.runTrace?.errorMessage == nil {
+                    BannerView(
+                        icon: "exclamationmark.triangle.fill",
+                        title: L("AI explanation unavailable"),
+                        message: err,
+                        tint: Palette.amber
+                    )
+                }
+                if let trace = helper.runTrace, helper.isWorking || trace.errorMessage != nil || trace.cancelled {
+                    liveProgressCard(trace)
+                }
+                if let preview = helper.preview, !helper.isWorking {
+                    privacyDisclosureSection(preview)
+                }
+            }
         }
     }
 
@@ -103,42 +331,47 @@ struct AIHelperSheet: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 12) {
             IconTile(
                 symbol: helper.context?.symbol ?? "sparkles",
-                tint: config.isLocalEndpoint ? Palette.green : Palette.violet,
-                size: 40
+                tint: accentTint,
+                size: 38
             )
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 7) {
-                    Text(L("AI Helper"))
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                    Pill(text: L("Read-only"), icon: "eye", tint: Palette.accent)
-                    if app.settings.aiOrganizerEnabled {
-                        Pill(
-                            text: config.isLocalEndpoint ? L("Local · %@", config.trimmedModel) : L("Cloud · %@", config.endpointHost),
-                            icon: config.isLocalEndpoint ? "lock.fill" : "cloud",
-                            tint: config.isLocalEndpoint ? Palette.green : Palette.violet
-                        )
-                    }
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("AI Helper"))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
                 if let ctx = helper.context {
-                    Text("\(ctx.title) — \(ctx.subtitle)")
+                    Text("\(ctx.title) · \(ctx.subtitle)")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
-            Spacer()
+            Spacer(minLength: 8)
+            if app.settings.aiOrganizerEnabled {
+                AIEndpointChip(
+                    text: isLocal ? config.trimmedModel : config.endpointHost,
+                    icon: isLocal ? "lock.fill" : "cloud",
+                    isLocal: isLocal
+                )
+            }
             SettingsLink {
                 Image(systemName: "gearshape")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(scheme == .dark ? 0.045 : 0.04))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .simultaneousGesture(TapGesture().onEnded {
                 app.requestedSettingsTab = .ai
                 helper.dismiss()
             })
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
             .help(L("AI Settings"))
         }
     }
@@ -146,17 +379,14 @@ struct AIHelperSheet: View {
     // MARK: - Opt-in Card when AI is Off
 
     private var disabledOptInCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                IconTile(symbol: "sparkles", tint: Palette.violet, size: 38)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L("AI Helper is off by default"))
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    Text(L("Enable AI Assistant in Settings with your own DeepSeek API key or a local Ollama / LM Studio model. Purr stays strictly read-only: AI only explains what items are and why you might remove, move, disable, or keep them — and always shows the exact sanitized JSON before sending anything to the cloud."))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L("AI Helper is off by default"))
+                    .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                Text(L("Enable AI Assistant in Settings with your own DeepSeek API key or a local Ollama / LM Studio model. Purr stays strictly read-only: AI only explains what items are and why you might remove, move, disable, or keep them — and always shows the exact sanitized JSON before sending anything to the cloud."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 SettingsLink {
@@ -171,148 +401,224 @@ struct AIHelperSheet: View {
                 .controlSize(.regular)
             }
         }
-        .card(padding: 16, radius: 14)
+        .card(padding: 18, radius: 13)
     }
 
-    // MARK: - Question & Quick Prompts
+    // MARK: - Hero Question Composer
 
-    private var questionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L("Ask a question (optional)"))
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-            TextField(L("e.g. Why is it safe to remove this, or what happens if I disable it?"), text: $helper.userQuestion)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 12))
-                .disabled(helper.isWorking)
+    private var questionComposer: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(accentTint)
+                .padding(.top, 2)
+            TextField(
+                L("Ask a question about this screen (optional)…"),
+                text: $helper.userQuestion,
+                axis: .vertical
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .lineLimit(2...5)
+            .focused($questionFocused)
+            .disabled(helper.isWorking)
+            .onSubmit {
+                if validationError == nil && !helper.isWorking {
+                    helper.sendApprovedRequest()
+                }
+            }
+            if !helper.userQuestion.isEmpty && !helper.isWorking {
+                Button {
+                    helper.userQuestion = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help(L("Clear"))
+            }
+        }
+        .padding(14)
+        .frame(minHeight: 68, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Palette.cardStrong(scheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    questionFocused ? accentTint.opacity(0.62) : accentTint.opacity(0.32),
+                    lineWidth: questionFocused ? 1.4 : 1.1
+                )
+        )
+    }
 
-            if let prompts = helper.context?.quickPrompts, !prompts.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(prompts, id: \.self) { prompt in
-                            let selected = helper.userQuestion == prompt
-                            Button {
-                                helper.applyQuickPrompt(prompt)
-                            } label: {
-                                Text(prompt)
+    // MARK: - Quick Prompts (Full text, stacked, zero clipping)
+
+    @ViewBuilder
+    private var quickPromptsSection: some View {
+        if let prompts = helper.context?.quickPrompts, !prompts.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(L("Quick questions"))
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.8)
+                    .textCase(.uppercase)
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 2)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(prompts.enumerated()), id: \.offset) { idx, prompt in
+                        let selected = helper.userQuestion == prompt
+                        let hovered = hoveredPrompt == prompt
+                        Button {
+                            helper.applyQuickPrompt(prompt)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "arrow.turn.down.right")
                                     .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        Capsule().fill(
-                                            selected
-                                                ? Palette.violet.opacity(scheme == .dark ? 0.24 : 0.14)
-                                                : Color.primary.opacity(scheme == .dark ? 0.06 : 0.04)
-                                        )
-                                    )
-                                    .overlay(
-                                        Capsule().strokeBorder(
-                                            selected ? Palette.violet.opacity(0.45) : Palette.stroke(scheme),
-                                            lineWidth: 1
-                                        )
-                                    )
+                                    .foregroundStyle(selected ? accentTint : Color.secondary.opacity(0.6))
+                                    .frame(width: 14)
+                                Text(prompt)
+                                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.88))
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(hovered || selected ? Color.secondary : Color.secondary.opacity(0.32))
                             }
-                            .buttonStyle(.plain)
-                            .disabled(helper.isWorking)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 10.5)
+                            .background(
+                                selected
+                                    ? accentTint.opacity(scheme == .dark ? 0.14 : 0.08)
+                                    : (hovered ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(helper.isWorking)
+                        .onHover { hovering in
+                            hoveredPrompt = hovering ? prompt : (hoveredPrompt == prompt ? nil : hoveredPrompt)
+                        }
+                        if idx < prompts.count - 1 {
+                            Divider().opacity(0.35).padding(.leading, 37)
                         }
                     }
                 }
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Palette.card(scheme))
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+                )
             }
         }
     }
 
-    // MARK: - Payload Transparency & Consent Card
+    // MARK: - Calm Privacy & JSON Disclosure Bar
 
-    private func payloadTransparencyCard(_ preview: AIHelperPayloadPreview) -> some View {
+    private func privacyDisclosureSection(_ preview: AIHelperPayloadPreview) -> some View {
         let activeText = payloadTab == 0 ? preview.payloadJSON : preview.fullRequestJSON
+        let bytesStr = Fmt.bytes(Int64(preview.estimatedBytes))
+        let summaryText = isLocal
+            ? L("Local · %@ metadata · 0 bytes content · ~ anonymized", bytesStr)
+            : L("Read-only · %@ metadata · 0 bytes content · ~ anonymized", bytesStr)
+
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Palette.green)
-                Text(config.isLocalEndpoint
-                     ? L("Local-only JSON context (%@)", preview.configuration.endpointHost)
-                     : L("Review sanitized JSON before sending to %@", preview.configuration.endpointHost))
-                    .font(.system(size: 11.5, weight: .semibold))
-                Spacer()
-                Pill(text: Fmt.bytes(Int64(preview.estimatedBytes)), icon: "arrow.up.circle", tint: Palette.accent)
-                Button(showJSONPreview ? L("Hide JSON") : L("Inspect JSON")) {
-                    withAnimation(.easeOut(duration: 0.16)) { showJSONPreview.toggle() }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-            }
-
-            Text(L("Purr sends only this read-only metadata summary so the AI can explain what these items are and why to remove, move, disable, or keep them. The AI cannot touch any files on your Mac."))
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 6) {
-                Text(L("Destination:"))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text("POST \(preview.endpointURL)")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(preview.context.privacyGuarantees, id: \.self) { guarantee in
-                        Pill(text: guarantee, icon: "checkmark.shield", tint: Palette.green)
-                    }
-                    if preview.context.redactedSensitiveCount > 0 {
-                        Pill(
-                            text: L("%d sensitive filenames masked", preview.context.redactedSensitiveCount),
-                            icon: "eye.slash",
-                            tint: Palette.amber
-                        )
-                    }
-                }
-            }
-
-            if showJSONPreview {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Picker("", selection: $payloadTab) {
-                            Text(L("Context JSON")).tag(0)
-                            Text(L("Full HTTP Request Body")).tag(1)
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) { showJSONPreview.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.green)
+                        Text(summaryText)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 4) {
+                            Text(showJSONPreview ? L("Hide JSON") : L("Inspect JSON"))
+                                .font(.system(size: 11, weight: .medium))
+                            Image(systemName: showJSONPreview ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 8.5, weight: .bold))
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 300)
-                        Spacer()
-                        Button(copied ? L("Copied") : L("Copy JSON")) {
-                            FileSafety.copyPath(activeText)
-                            copied = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                                copied = false
-                            }
+                        .foregroundStyle(Palette.link(scheme))
+                        .fixedSize()
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showJSONPreview {
+                    Divider().opacity(0.35)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Text(L("Destination:"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Text("POST \(preview.endpointURL)")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
                         }
-                        .buttonStyle(.borderless)
-                        .controlSize(.mini)
-                    }
-                    ScrollView {
-                        Text(activeText)
-                            .font(.system(size: 10, design: .monospaced))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .padding(9)
-                    }
-                    .frame(minHeight: 150, maxHeight: 220)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+
+                        if preview.context.redactedSensitiveCount > 0 {
+                            InfoNote(
+                                icon: "eye.slash",
+                                title: "",
+                                message: L("%d sensitive filenames masked", preview.context.redactedSensitiveCount),
+                                tint: Palette.amberText(scheme)
                             )
-                    )
+                        }
+
+                        HStack(spacing: 8) {
+                            AIJSONSegmentedTabs(
+                                options: [L("Context JSON"), L("Full HTTP Request Body")],
+                                selection: $payloadTab
+                            )
+                            Spacer()
+                            Button {
+                                FileSafety.copyPath(activeText)
+                                copied = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                    copied = false
+                                }
+                            } label: {
+                                Label(copied ? L("Copied") : L("Copy JSON"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(copied ? Palette.green : Color.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                        }
+
+                        AIJSONCodeBox(text: activeText, minHeight: 145, maxHeight: 225)
+                    }
+                    .padding(13)
                 }
             }
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(scheme == .dark ? 0.035 : 0.025))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+            )
 
             if let err = validationError {
                 HStack(spacing: 6) {
@@ -324,18 +630,9 @@ struct AIHelperSheet: View {
                         .foregroundStyle(Palette.amberText(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.horizontal, 2)
             }
         }
-        .padding(13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Palette.accent.opacity(scheme == .dark ? 0.07 : 0.045))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Palette.accent.opacity(0.20), lineWidth: 1)
-                )
-        )
     }
 
     // MARK: - Live Streaming Progress Card
@@ -343,7 +640,7 @@ struct AIHelperSheet: View {
     private func liveProgressCard(_ trace: AIHelperRunTrace) -> some View {
         TimelineView(.periodic(from: .now, by: trace.isActive ? 0.5 : 3600)) { context in
             let elapsed = trace.elapsed(at: context.date)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 11) {
                 HStack(spacing: 8) {
                     if trace.isActive {
                         ProgressView().controlSize(.small)
@@ -355,14 +652,13 @@ struct AIHelperSheet: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.green)
                     }
                     Text(traceHeadline(trace))
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                     Spacer()
                     if let status = trace.httpStatus {
-                        Pill(
-                            text: trace.isStreaming ? L("HTTP %d · Live", status) : "HTTP \(status)",
-                            tint: (200..<300).contains(status) ? Palette.green : Palette.coral
-                        )
+                        Text(trace.isStreaming ? L("HTTP %d · Live", status) : "HTTP \(status)")
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle((200..<300).contains(status) ? Palette.green : Palette.coral)
                     }
                     Text(Fmt.duration(elapsed))
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -370,70 +666,38 @@ struct AIHelperSheet: View {
                         .monospacedDigit()
                 }
 
-                HStack(spacing: 6) {
-                    ForEach([OrganizerAIStage.preparing, .connecting, .streaming, .validating], id: \.rawValue) { stage in
-                        let done = trace.stage.rawValue > stage.rawValue || trace.stage == .finished
-                        let current = trace.isActive && trace.stage == stage
-                        HStack(spacing: 4) {
-                            Image(systemName: done ? "checkmark.circle.fill" : (current ? "circle.dotted.circle" : "circle"))
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(done ? Palette.green : (current ? Palette.violet : Color.secondary.opacity(0.45)))
-                            Text(stageTitle(stage))
-                                .font(.system(size: 10.5, weight: current ? .semibold : .medium))
-                                .foregroundStyle(done || current ? Color.primary : Color.secondary)
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(current ? Palette.violet.opacity(0.14) : Color.primary.opacity(0.04)))
-                        if stage != .validating {
-                            Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(.tertiary)
-                        }
-                    }
-                    Spacer()
-                }
+                AIStageProgressStrip(
+                    currentStage: trace.stage,
+                    isActive: trace.isActive,
+                    stageLabel: stageTitle,
+                    accentTint: accentTint
+                )
 
                 if trace.isActive && (trace.receivedCharacters > 0 || trace.reasoningCharacters > 0) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 12) {
                         if trace.receivedCharacters > 0 {
-                            Pill(
-                                text: L("%@ received", Fmt.bytes(Int64(trace.receivedCharacters))),
-                                icon: "arrow.down.circle",
-                                tint: Palette.blue
-                            )
+                            Text(L("%@ received", Fmt.bytes(Int64(trace.receivedCharacters))))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
                         }
                         if trace.reasoningCharacters > 0 {
-                            Pill(
-                                text: L("Reasoning: %d chars", trace.reasoningCharacters),
-                                icon: "brain",
-                                tint: Palette.cyan
-                            )
+                            Text(L("Reasoning: %d chars", trace.reasoningCharacters))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(trace.log) { entry in
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(String(format: "%4.1fs", entry.offsetSeconds))
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 38, alignment: .trailing)
-                            Text(entry.message)
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(entry.isWarning ? Palette.amberText(scheme) : .secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .padding(9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035)))
+                AIActivityLogBox(entries: trace.log)
             }
-            .padding(12)
+            .padding(14)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Palette.card(scheme))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.violet.opacity(0.32), lineWidth: 1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(trace.isActive ? accentTint.opacity(0.35) : Palette.stroke(scheme), lineWidth: 1)
+                    )
             )
         }
     }
@@ -461,34 +725,26 @@ struct AIHelperSheet: View {
     // MARK: - Structured Advisory Result
 
     private func adviceBody(_ advice: AIHelperAdvice) -> some View {
+        let _ = helper.actionRevision
         let vTint = verdictTint(advice.verdict)
+        let actionBundle = AIHelperActionResolver.resolve(advice: advice, context: helper.context, app: app)
         return VStack(alignment: .leading, spacing: 14) {
             // Verdict + Summary Card
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
                     Pill(text: advice.verdict.title, icon: advice.verdict.symbol, tint: vTint)
                     Spacer(minLength: 8)
-                    Pill(text: Fmt.duration(advice.elapsedSeconds), icon: "clock", tint: Palette.blue)
-                    if let p = advice.promptTokens, let c = advice.completionTokens {
-                        Pill(text: "\(p + c) tok", icon: "cpu", tint: Palette.cyan)
+                    HStack(spacing: 6) {
+                        Text(Fmt.duration(advice.elapsedSeconds))
+                        if let p = advice.promptTokens, let c = advice.completionTokens {
+                            Text("·")
+                            Text("\(p + c) tok")
+                        }
                     }
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
                 }
-                HStack(spacing: 5) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Palette.violet)
-                    Text(advice.modelUsed)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text("·")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                    Text(advice.wasStreaming ? L("HTTP %d · Live", advice.httpStatus) : "HTTP \(advice.httpStatus)")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                }
+
                 Text(advice.headline)
                     .font(.system(size: 15.5, weight: .bold, design: .rounded))
                     .fixedSize(horizontal: false, vertical: true)
@@ -498,34 +754,100 @@ struct AIHelperSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !advice.whyItMatters.isEmpty {
-                    Divider().opacity(0.45)
+                    Divider().opacity(0.35)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(L("Why it matters & what happens"))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(0.6)
+                            .foregroundStyle(.tertiary)
                             .textCase(.uppercase)
                         Text(advice.whyItMatters)
                             .font(.system(size: 11.5))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(accentTint)
+                    Text(advice.modelUsed)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("·")
+                    Text(advice.wasStreaming ? L("HTTP %d · Live", advice.httpStatus) : "HTTP \(advice.httpStatus)")
+                        .font(.system(size: 10))
+                }
+                .foregroundStyle(.tertiary)
             }
-            .padding(14)
+            .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(vTint.opacity(scheme == .dark ? 0.11 : 0.06))
-                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(vTint.opacity(0.28), lineWidth: 1))
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(vTint.opacity(scheme == .dark ? 0.08 : 0.045))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(vTint.opacity(0.24), lineWidth: 1)
+                    )
             )
 
-            // Recommendations
-            if !advice.recommendations.isEmpty {
+            // Next Steps / Follow-up Actions Card ("What would you like to do?")
+            if !actionBundle.followUpActions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(L("Recommendations"))
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    ForEach(advice.recommendations) { rec in
-                        recommendationCard(rec)
+                    Text(L("What would you like to do?"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.8)
+                        .textCase(.uppercase)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 2)
+
+                    HStack(spacing: 8) {
+                        ForEach(actionBundle.followUpActions) { action in
+                            actionChipButton(action)
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Palette.card(scheme))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+                    )
+                }
+            }
+
+            // Grouped Recommendations Card
+            if !advice.recommendations.isEmpty {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(L("Recommendations"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.8)
+                        .textCase(.uppercase)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 2)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(advice.recommendations.enumerated()), id: \.element.id) { idx, rec in
+                            recommendationRow(rec, actions: actionBundle.perRecommendation[rec.id] ?? [])
+                            if idx < advice.recommendations.count - 1 {
+                                Divider().opacity(0.35).padding(.horizontal, 14)
+                            }
+                        }
+                    }
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Palette.card(scheme))
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+                    )
                 }
             }
 
@@ -534,104 +856,112 @@ struct AIHelperSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 11))
                             .foregroundStyle(Palette.amberText(scheme))
                         Text(L("Things to keep in mind"))
                             .font(.system(size: 11.5, weight: .semibold))
                     }
                     ForEach(advice.cautions, id: \.self) { caution in
-                        HStack(alignment: .top, spacing: 6) {
-                            Circle().fill(Palette.amber).frame(width: 4, height: 4).padding(.top, 6)
+                        HStack(alignment: .top, spacing: 7) {
+                            Circle().fill(Palette.amber).frame(width: 4, height: 4).padding(.top, 5.5)
                             Text(caution)
-                                .font(.system(size: 11))
+                                .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
-                .padding(12)
+                .padding(13)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 11).fill(Palette.amber.opacity(scheme == .dark ? 0.10 : 0.07)))
-                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.amber.opacity(0.25), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Palette.amber.opacity(scheme == .dark ? 0.08 : 0.055)))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.amber.opacity(0.22), lineWidth: 1))
             }
 
-            // Expandable Activity Log & JSON Inspector
+            // Collapsed Activity Log & JSON Inspector Bar
             if let trace = helper.runTrace {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Button(showRunDetails ? L("Hide Activity & JSON") : L("Show Activity & JSON")) {
-                            withAnimation(.easeOut(duration: 0.16)) { showRunDetails.toggle() }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        Spacer()
-                        Text(L("Read-only advice — Purr never changes files automatically."))
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                    }
-                    if showRunDetails {
-                        Picker("", selection: $detailsTab) {
-                            Text(L("Activity Log")).tag(0)
-                            Text(L("Sent JSON")).tag(1)
-                            if trace.rawResponseText != nil { Text(L("AI Reply JSON")).tag(2) }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 340)
-
-                        if detailsTab == 0 {
-                            VStack(alignment: .leading, spacing: 3) {
-                                ForEach(trace.log) { entry in
-                                    HStack(alignment: .top, spacing: 8) {
-                                        Text(String(format: "%4.1fs", entry.offsetSeconds))
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundStyle(.tertiary)
-                                            .frame(width: 38, alignment: .trailing)
-                                        Text(entry.message)
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundStyle(.secondary)
-                                            .textSelection(.enabled)
-                                    }
-                                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) { showRunDetails.toggle() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "lock.shield.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Palette.green)
+                            Text(L("Actions require your click — Trash & changes confirm first."))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 8)
+                            HStack(spacing: 4) {
+                                Text(showRunDetails ? L("Hide Activity & JSON") : L("Show Activity & JSON"))
+                                    .font(.system(size: 11, weight: .medium))
+                                Image(systemName: showRunDetails ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 8.5, weight: .bold))
                             }
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-                        } else {
-                            let code = detailsTab == 1 ? trace.sentPayloadJSON : (trace.rawResponseText ?? "")
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Spacer()
-                                    Button(copiedDetails ? L("Copied") : L("Copy JSON")) {
+                            .foregroundStyle(Palette.link(scheme))
+                            .fixedSize()
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if showRunDetails {
+                        Divider().opacity(0.35)
+                        VStack(alignment: .leading, spacing: 10) {
+                            let tabs: [String] = trace.rawResponseText != nil
+                                ? [L("Activity Log"), L("Sent JSON"), L("AI Reply JSON")]
+                                : [L("Activity Log"), L("Sent JSON")]
+
+                            HStack {
+                                AIJSONSegmentedTabs(options: tabs, selection: $detailsTab)
+                                Spacer()
+                                if detailsTab != 0 {
+                                    let code = detailsTab == 1 ? trace.sentPayloadJSON : (trace.rawResponseText ?? "")
+                                    Button {
                                         FileSafety.copyPath(code)
                                         copiedDetails = true
                                         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                                             copiedDetails = false
                                         }
+                                    } label: {
+                                        Label(copiedDetails ? L("Copied") : L("Copy JSON"), systemImage: copiedDetails ? "checkmark" : "doc.on.doc")
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(copiedDetails ? Palette.green : Color.secondary)
                                     }
                                     .buttonStyle(.borderless)
-                                    .controlSize(.mini)
+                                    .controlSize(.small)
                                 }
-                                ScrollView {
-                                    Text(code)
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .textSelection(.enabled)
-                                        .padding(8)
-                                }
-                                .frame(maxHeight: 160)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                            }
+
+                            if detailsTab == 0 {
+                                AIActivityLogBox(entries: trace.log)
+                            } else {
+                                let code = detailsTab == 1 ? trace.sentPayloadJSON : (trace.rawResponseText ?? "")
+                                AIJSONCodeBox(text: code, minHeight: 120, maxHeight: 180)
                             }
                         }
+                        .padding(13)
                     }
                 }
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(scheme == .dark ? 0.035 : 0.025))
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+                )
             }
         }
     }
 
-    private func recommendationCard(_ rec: AIHelperRecommendation) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .top, spacing: 6) {
+    private func recommendationRow(_ rec: AIHelperRecommendation, actions: [AIHelperResolvedAction]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
                 Text(rec.subject)
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(2)
@@ -657,10 +987,63 @@ struct AIHelperSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if !actions.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(actions) { action in
+                        actionChipButton(action)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 2)
+            }
         }
-        .padding(11)
+        .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(padding: 0, radius: 11)
+    }
+
+    private func actionChipButton(_ action: AIHelperResolvedAction) -> some View {
+        let completed = action.isAlreadyActive || helper.completedActionIDs.contains(action.id)
+        let effectiveTint: Color = completed ? Palette.green : action.tint
+        let labelText = completed ? (action.completedTitle ?? action.title) : action.title
+        let iconName = completed ? "checkmark" : action.symbol
+        return Button {
+            action.execute(app, helper)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: iconName)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(labelText)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(
+                completed
+                    ? Palette.green
+                    : (action.isPrimary ? effectiveTint : Color.secondary)
+            )
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5.5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(
+                        completed
+                            ? Palette.green.opacity(scheme == .dark ? 0.14 : 0.09)
+                            : (action.isPrimary
+                                ? effectiveTint.opacity(scheme == .dark ? 0.13 : 0.085)
+                                : Color.primary.opacity(scheme == .dark ? 0.05 : 0.04))
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(
+                        completed
+                            ? Palette.green.opacity(0.30)
+                            : (action.isPrimary ? effectiveTint.opacity(0.28) : Palette.stroke(scheme)),
+                        lineWidth: 0.75
+                    )
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Footer
@@ -696,12 +1079,14 @@ struct AIHelperSheet: View {
                     helper.sendApprovedRequest()
                 } label: {
                     Label(
-                        config.isLocalEndpoint ? L("Run Local Explanation") : L("Send Metadata & Explain"),
+                        isLocal ? L("Run locally") : L("Send & explain"),
                         systemImage: "sparkles"
                     )
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .padding(.horizontal, 4)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(config.isLocalEndpoint ? Palette.accent : Palette.violet)
+                .tint(accentTint)
                 .keyboardShortcut(.defaultAction)
                 .disabled(validationError != nil)
             }
